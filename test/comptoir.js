@@ -728,6 +728,28 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('GET', { op: 'accueil' });
   egal(r.d.chiffres.retractations, nOuvertes - 2, 'le compteur descend');
 
+  /* 6 ter. en pause, la boutique garde ses pages de service ; le code des vitrines change : tout se republie */
+  r = await api('POST', { op: 'pause', id, pause: true });
+  egal(r.code, 200, 'la boutique se met en pause');
+  for (let i = 0; i < 3; i++) await PUB.suivre(db);
+  const enPause = fichierDeploye('b/lumo/index.html');
+  vrai(/La boutique fait une pause/.test(enPause) && /<a href="\/b\/lumo\/retractation\/">Renoncer au contrat ici<\/a>/.test(enPause), 'en pause : la page le dit et garde « Renoncer au contrat ici »');
+  vrai(/Confirmer la rétractation/.test(fichierDeploye('b/lumo/retractation/index.html') || '') && /content="noindex"/.test(fichierDeploye('b/lumo/cgv/index.html') || '') && !fichierDeploye('b/lumo/flux/google.xml') && !fichierDeploye('b/lumo/sitemap.xml') && !fichierDeploye('b/lumo/merci/index.html'), 'ses pages de service restent, hors des moteurs ; plus de flux, de plan du site ni de page merci');
+  r = await client({ op: 'suivi', boutique: 'lumo', email: 'camille@exemple.fr', numero: 'LUM-1001' }, '92.1.4.1');
+  egal(r.code, 200, 'en pause, le suivi répond toujours');
+  r = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }] }, '92.1.4.2');
+  vrai(r.code >= 400, 'mais on ne commande plus');
+  r = await api('POST', { op: 'pause', id, pause: false });
+  for (let i = 0; i < 3; i++) await PUB.suivre(db);
+  vrai(!/La boutique fait une pause/.test(fichierDeploye('b/lumo/index.html')) && !!fichierDeploye('b/lumo/flux/google.xml'), 'la reprise republie la vraie boutique');
+  for (let i = 0; i < 4 && (await PUB.lireEtat(db)).en_cours; i++) await PUB.suivre(db);
+  const depsV = VC.deploiements.length;
+  await PUB.ecrireEtat(db, { signature: 'ancienne-version' });
+  await PUB.suivre(db);
+  egal([VC.deploiements.length - depsV, (await PUB.lireEtat(db)).en_cours.signature], [1, PUB.SIGNATURE], 'le code des vitrines a changé : les boutiques se republient seules');
+  for (let i = 0; i < 3; i++) await PUB.suivre(db);
+  egal([VC.deploiements.length - depsV, (await PUB.lireEtat(db)).signature], [1, PUB.SIGNATURE], 'une seule fois');
+
   /* 7. les portes */
   r = await api('POST', { op: 'modifier', id, offre: { prix: 1 } }, { origine: 'https://ailleurs.test' });
   egal(r.code, 403, 'un autre site ne modifie rien');
