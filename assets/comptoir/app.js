@@ -103,7 +103,7 @@
     const manque = d.vendeur_manque.length || !d.stripe.branche;
     return '<header class="barre"><a class="logo" href="#/" aria-label="Comptoir, accueil"><span class="logo-signe" aria-hidden="true"></span>Comptoir</a>' +
       '<nav class="nav" aria-label="Sections"><a href="#/" data-vue="boutiques">Boutiques</a><a href="#/radar" data-vue="radar">Radar</a>' +
-      '<a href="#/commandes" data-vue="commandes">Commandes' + (c.a_preparer ? ' <span class="compte">' + c.a_preparer + '</span>' : '') + '</a>' +
+      '<a href="#/commandes" data-vue="commandes">Commandes' + (c.a_preparer ? ' <span class="compte">' + c.a_preparer + '</span>' : '') + (c.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + c.retractations + '</span>' : '') + '</a>' +
       '<a href="#/messages" data-vue="messages">Messages' + (c.messages ? ' <span class="compte">' + c.messages + '</span>' : '') + '</a>' +
       '<a href="#/reglages" data-vue="reglages">Réglages' + (manque ? ' <span class="point" title="À compléter"></span>' : '') + '</a></nav>' +
       '<div class="kpis"><div class="kpi"><span>Ventes 30 j</span><strong>' + eur(c.ventes_30j) + '</strong></div><div class="kpi"><span>Commandes 30 j</span><strong>' + c.commandes_30j + '</strong></div></div>' +
@@ -115,7 +115,7 @@
   function rendreVue() {
     const v = $('#vue');
     if (!v) return;
-    if (S.vue === 'commandes') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Commandes</h1><p class="doux">Les paiements reçus sur toutes les boutiques. Marque l\'expédition avec le suivi : le client reçoit l\'email.</p></div><div id="commandes" class="carte-blanche"><div class="chargement">Chargement…</div></div></div><aside id="tiroir" class="tiroir" hidden></aside>'; chargerCommandes(); return; }
+    if (S.vue === 'commandes') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Commandes</h1><p class="doux">Les paiements reçus sur toutes les boutiques. Marque l\'expédition avec le suivi : le client reçoit l\'email.</p></div><div id="retractations" hidden></div><div id="commandes" class="carte-blanche"><div class="chargement">Chargement…</div></div></div><aside id="tiroir" class="tiroir" hidden></aside>'; chargerCommandes(); return; }
     if (S.vue === 'messages') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Messages</h1><p class="doux">Ce que les clients écrivent depuis la page Contact des boutiques. Réponds depuis ta boîte mail : le bouton prépare la réponse.</p></div><div id="messages" class="carte-blanche"><div class="chargement">Chargement…</div></div></div>'; chargerMessages(); return; }
     if (S.vue === 'reglages') { v.innerHTML = vueReglages(); return; }
     if (S.vue === 'radar') { v.innerHTML = vueRadar(); chargerRadar(); return; }
@@ -464,7 +464,7 @@
   function majOnglets() {
     const z = $('.onglets');
     if (!z) return;
-    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + '</button>').join('');
+    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + '</button>').join('');
   }
   function majPanneau() {
     const z = $('#panneau'), b = S.b;
@@ -479,7 +479,7 @@
     else if (S.onglet === 'design') z.innerHTML = b.da && b.da.direction ? panneauDesign(b) : attenteEquipe('Salomé pose la charte après la plateforme de marque et le nom.');
     else if (S.onglet === 'photos') z.innerHTML = panneauPhotos(b);
     else if (S.onglet === 'reglages') z.innerHTML = panneauVente(b);
-    else if (S.onglet === 'commandes') { z.innerHTML = '<div class="chargement">Chargement…</div>'; lire('commandes', { id: b.id }).then((r) => { if (S.onglet === 'commandes' && S.b && S.b.id === b.id) z.innerHTML = tableCommandes(r.commandes, true); }).catch((e) => { z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }); }
+    else if (S.onglet === 'commandes') { z.innerHTML = '<div class="chargement">Chargement…</div>'; lire('commandes', { id: b.id }).then((r) => { if (S.onglet === 'commandes' && S.b && S.b.id === b.id) { S.retractations = r.retractations || []; z.innerHTML = blocRetractations(S.retractations, true) + tableCommandes(r.commandes, true); } }).catch((e) => { z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }); }
     if (S.onglet === 'design') chargerPolices();
     majAlertes();
   }
@@ -692,11 +692,13 @@
   function tableCommandes(liste, dansBoutique) {
     if (!liste.length) return '<div class="vide"><p>Pas encore de commande.' + (dansBoutique ? ' Elles arrivent ici dès que les ventes sont ouvertes.' : '') + '</p></div>';
     return '<div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th>' + (dansBoutique ? '' : '<th>Boutique</th>') + '<th>Client</th><th class="droite">Montant</th><th>Statut</th></tr></thead><tbody>' +
-      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span></td></tr>').join('') + '</tbody></table></div>';
+      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
   }
   async function chargerCommandes() {
     try {
-      const r = await lire('commandes'); S.commandes = r.commandes; const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(r.commandes, false);
+      const r = await lire('commandes'); S.commandes = r.commandes; S.retractations = r.retractations || []; const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(r.commandes, false);
+      const zr = $('#retractations'); if (zr) { const h = blocRetractations(S.retractations, false); zr.innerHTML = h; zr.hidden = !h; }
+      if (S.tiroirCmd && $('#tiroir') && !$('#tiroir').hidden) ouvrirCommande(S.tiroirCmd);
       if (S.cmdOuvrir) { ouvrirCommande(S.cmdOuvrir); S.cmdOuvrir = null; }
     }
     catch (e) { const z = $('#commandes'); if (z) z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
@@ -706,9 +708,11 @@
     const t = $('#tiroir');
     if (!c || !t) return;
     const a = (c.client || {}).adresse || {}, sv = c.suivi || {};
+    const ret = c.retractation ? (S.retractations || []).find((x) => x.id === c.retractation.id) : null;
+    S.tiroirCmd = id;
     t.hidden = false;
     t.innerHTML = '<div class="tiroir-tete"><div><p class="surtitre">' + esc(c.boutique) + '</p><h2 class="mono">' + esc(c.numero) + '</h2></div><button class="btn fantome icone" data-action="fermer-tiroir" aria-label="Fermer">×</button></div>' +
-      '<div class="tiroir-corps"><div class="fiche"><div class="fiche-ligne"><span class="doux">Payée le</span><span>' + esc(quand(c.created_at)) + (c.test ? ' (test)' : '') + '</span></div><div class="fiche-ligne"><span class="doux">Montant</span><strong class="mono">' + eur(c.montant) + '</strong></div><div class="fiche-ligne"><span class="doux">dont livraison</span><span class="mono">' + eur(c.livraison) + '</span></div></div>' +
+      '<div class="tiroir-corps">' + (ret ? '<ul class="retractations">' + carteRetractation(ret, true) + '</ul>' : '') + '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payée le</span><span>' + esc(quand(c.created_at)) + (c.test ? ' (test)' : '') + '</span></div><div class="fiche-ligne"><span class="doux">Montant</span><strong class="mono">' + eur(c.montant) + '</strong></div><div class="fiche-ligne"><span class="doux">dont livraison</span><span class="mono">' + eur(c.livraison) + '</span></div></div>' +
       '<h3 class="titre-bloc">Articles</h3><ul class="articles">' + (c.lignes || []).map((l) => '<li><span>' + esc(l.produit) + (l.detail ? '<br><span class="doux petit">' + esc(l.detail) + '</span>' : '') + '</span><span class="mono">× ' + l.quantite + '</span><span class="mono">' + eur(l.total) + '</span></li>').join('') + '</ul>' +
       '<h3 class="titre-bloc">Livrer à</h3><p class="adresse">' + esc((c.client || {}).nom || '') + '<br>' + esc(a.ligne1 || '') + (a.ligne2 ? '<br>' + esc(a.ligne2) : '') + '<br>' + esc((a.cp || '') + ' ' + (a.ville || '')) + '<br>' + esc(a.pays || '') + '</p><p class="petit"><a href="mailto:' + esc((c.client || {}).email || '') + '">' + esc((c.client || {}).email || '') + '</a>' + ((c.client || {}).telephone ? ' · ' + esc(c.client.telephone) : '') + '</p>' +
       '<form data-form="commande" data-id="' + c.id + '" class="formulaire"><label class="champ"><span>Statut</span><select name="statut">' + Object.keys(S.d.statuts_commande).map((k) => '<option value="' + k + '"' + (c.statut === k ? ' selected' : '') + '>' + esc(S.d.statuts_commande[k]) + '</option>').join('') + '</select></label>' +
@@ -727,8 +731,48 @@
       if (i >= 0) S.commandes[i] = Object.assign({}, S.commandes[i], r.commande);
       const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(S.commandes, false);
       ouvrirCommande(id);
+      // remboursée : sa rétractation passe en traitée côté tour, on recharge le bloc
+      if (r.commande && r.commande.statut === 'remboursee' && (S.retractations || []).some((x) => x.commande_id === id && x.statut === 'recue')) await chargerCommandes();
       charger().then(majCoquille).catch(() => null);
     } catch (e) { toast(e.message, 'ko'); }
+  }
+
+  /* ── les rétractations (« Renoncer au contrat ici ») ── */
+  const CORRES = { email_different: 'À vérifier : ce n\'est pas l\'email de la commande', introuvable: 'À vérifier : commande introuvable dans cette boutique' };
+  const jourLong = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  function carteRetractation(r, dansBoutique) {
+    const ouverte = r.statut === 'recue', reste = Math.ceil((Date.parse(r.rembourser_avant) - Date.now()) / 86400000);
+    const etiquette = !ouverte ? 'Traitée' : reste > 0 ? 'Rembourser avant le ' + jourLong(r.rembourser_avant) : 'Délai de remboursement dépassé';
+    const numeroOk = /^[A-Z]{3}-\d{4,6}$/.test(r.numero);
+    return '<li class="retractation" data-retractation="' + r.id + '"><div class="retractation-tete"><strong class="mono">' + esc(r.numero) + '</strong><span>' + esc(r.nom) + '</span><span class="doux petit">' + (dansBoutique ? '' : esc(r.boutique) + ' · ') + 'reçue le ' + esc(quand(r.recue_le)) + '</span>' +
+      '<span class="pill ' + (!ouverte ? 'gris' : reste <= 3 ? 'rouge' : 'jaune') + '">' + esc(etiquette) + '</span></div>' +
+      (ouverte && CORRES[r.correspondance] ? '<div class="alerte jaune">' + esc(CORRES[r.correspondance]) + '</div>' : '') +
+      (r.message ? '<p class="message-texte">' + esc(r.message) + '</p>' : '') +
+      '<p class="petit doux">' + (r.accuse.envoye_le ? 'Accusé de réception envoyé le ' + esc(quand(r.accuse.envoye_le)) + ' à ' + esc(r.email) + '.' : '<span class="rouge-texte">L\'accusé de réception n\'est pas encore parti (' + esc(r.accuse.erreur || 'en cours') + ') : la tour réessaie toute seule, ou renvoie-le.</span>') + '</p>' +
+      '<div class="retractation-actions"><a class="btn petit" href="mailto:' + esc(r.email) + '?subject=' + encodeURIComponent('Votre rétractation (commande ' + r.numero + ')') + '">Écrire au client</a>' +
+      (r.commande_id ? '<button class="btn petit fantome" type="button" data-action="voir-commande" data-id="' + r.commande_id + '">Voir la commande</button>' : '') +
+      '<button class="btn petit fantome" type="button" data-action="retractation-accuse" data-id="' + r.id + '">' + (r.accuse.envoye_le ? 'Renvoyer l\'accusé' : 'Envoyer l\'accusé') + '</button>' +
+      (ouverte && r.correspondance !== 'commande' ? '<form class="rattacher" data-form="rattacher" data-id="' + r.id + '"><input name="numero" placeholder="N° de commande" value="' + esc(numeroOk ? r.numero : '') + '" aria-label="Numéro de la commande à rattacher"><button class="btn petit" type="submit">Rattacher</button></form>' : '') +
+      '<button class="btn petit ' + (ouverte ? 'noir' : 'fantome') + '" type="button" data-action="retractation-statut" data-id="' + r.id + '" data-statut="' + (ouverte ? 'traitee' : 'recue') + '">' + (ouverte ? 'Marquer traitée' : 'Rouvrir') + '</button></div></li>';
+  }
+  function blocRetractations(liste, dansBoutique) {
+    const ouvertes = (liste || []).filter((r) => r.statut === 'recue'), faites = (liste || []).filter((r) => r.statut !== 'recue');
+    if (!ouvertes.length && !faites.length) return '';
+    return '<section class="carte-blanche' + (ouvertes.length ? ' retractations-bloc' : '') + '"><div class="section-tete"><h2>Rétractations' + (ouvertes.length ? ' <span class="compte rouge">' + ouvertes.length + '</span>' : '') + '</h2>' +
+      '<p class="doux">Les clients qui renoncent au contrat depuis le lien « Renoncer au contrat ici » de la boutique. Ils ont reçu leur accusé de réception : envoie-leur l\'adresse de retour et rembourse au plus tard 14 jours après la réception de la rétractation (tu peux attendre le produit ou la preuve de son envoi).</p></div>' +
+      (ouvertes.length ? '<ul class="retractations">' + ouvertes.map((r) => carteRetractation(r, dansBoutique)).join('') + '</ul>' : '<p class="doux petit">Rien à traiter.</p>') +
+      (faites.length ? '<details class="retractations-faites"><summary>Traitées (' + faites.length + ')</summary><ul class="retractations">' + faites.map((r) => carteRetractation(r, dansBoutique)).join('') + '</ul></details>' : '') + '</section>';
+  }
+  async function agirRetractation(id, corps, bouton) {
+    if (bouton) bouton.disabled = true;
+    try {
+      const r = await agir('gerer_retractation', Object.assign({ retractation: id }, corps));
+      const rate = !!corps.renvoyer && r.accuse !== 'envoyé';
+      toast(corps.renvoyer ? (rate ? 'Accusé ' + (r.accuse || 'non parti') : 'Accusé de réception envoyé') : corps.rattacher ? 'Rétractation rattachée à ' + r.retractation.numero : corps.statut === 'traitee' ? 'Rétractation traitée' : 'Rétractation rouverte', rate ? 'ko' : 'ok');
+      if (S.vue === 'commandes') await chargerCommandes(); else if (S.b && S.onglet === 'commandes') majPanneau();
+      if (S.b && corps.statut) { S.b.retractations = Math.max(0, (S.b.retractations || 0) + (corps.statut === 'traitee' ? -1 : 1)); majOnglets(); }
+      charger().then(majCoquille).catch(() => null);
+    } catch (e) { toast(e.message, 'ko'); if (bouton) bouton.disabled = false; }
   }
 
   /* ── les messages des clients ── */
@@ -794,6 +838,7 @@
       return;
     }
     if (t === 'commande') return enregistrerCommande(f);
+    if (t === 'rattacher') return agirRetractation(Number(f.dataset.id), { rattacher: f.numero.value.trim().toUpperCase() }, $('button', f));
     if (t === 'radar') return lancerRadar(f);
     if (t === 'cj') {
       try { const r = await agir('cle_cj', { cle: f.cle.value }); S.d.moi.cj = true; S.d.moi.cj_fin = r.cj_fin; toast('CJ branché : Sami et Inès voient les vrais prix', 'ok'); rendreVue(); }
@@ -854,6 +899,9 @@
     if (!a) return;
     const act = a.dataset.action;
     if (act === 'ventes') return;
+    if (act === 'retractation-statut') return agirRetractation(Number(a.dataset.id), { statut: a.dataset.statut }, a);
+    if (act === 'retractation-accuse') return agirRetractation(Number(a.dataset.id), { renvoyer: true }, a);
+    if (act === 'voir-commande') { const id = Number(a.dataset.id); if (S.vue === 'commandes') ouvrirCommande(id); else { S.cmdOuvrir = id; location.hash = '#/commandes'; } return; }
     if (act === 'deconnexion') { try { await agir('deconnexion'); } catch (x) { /* déjà sortie */ } arreterPompe(); S.etat = { connecte: false }; S.d = null; location.hash = ''; rendre(); return; }
     if (act === 'retirer-photo') { const i = Number(a.dataset.i); const p = S.photos.splice(i, 1)[0]; if (p) URL.revokeObjectURL(p.url); $('[data-vignettes]').innerHTML = vignettesDepot(); return; }
     if (act === 'recharger') { S.apercu.signature = null; majApercu(true); return; }
