@@ -1,0 +1,151 @@
+# L'essai des usines du Comptoir : à chaque changement de l'usine 3D ou de l'usine des pubs, GitHub les fait tourner
+# pour de vrai sur un produit d'essai (une gourde modelée ici, usine/essai/produit.py), sans la tour, sans fal, sans rien
+# dépenser : les mêmes machines, les mêmes paquets et les mêmes commandes que les vraies tâches (comptoir-3d.yml,
+# comptoir-pub.yml). Le studio 3D rend les vues de contrôle, les packshots, le modèle de la fiche et la rotation ; l'usine
+# des pubs monte deux pubs avec ces plans ; le contrôle (usine/essai/verifier.js) vérifie formats, durées et niveau
+# sonore. Les fichiers produits restent sept jours dans les artefacts de la tâche, pour les regarder.
+name: Essai des usines du Comptoir
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "usine/rendu3d.js"
+      - "usine/rendu3d.py"
+      - "usine/requirements-3d.txt"
+      - "usine/pub.js"
+      - "usine/polices_pub.py"
+      - "usine/commun.js"
+      - "usine/essai/**"
+      - ".github/workflows/comptoir-essai.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptoir-essai-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  studio-3d:
+    name: "Studio 3D (${{ matrix.partie }})"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: [fixe, tour]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            usine
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: usine/requirements-3d.txt
+
+      # exactement l'installation de comptoir-3d.yml
+      - name: Outils (ffmpeg, bibliothèques de Blender)
+        run: |
+          for essai in 1 2 3; do
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg libxrender1 libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 > /dev/null && break
+            [[ "$essai" == 3 ]] && { echo "paquets introuvables après 3 essais"; exit 1; }
+            echo "liste des paquets incomplète, nouvel essai dans 20 s"; sleep 20
+          done
+          pip install -q -r usine/requirements-3d.txt
+          python3 -c "import bpy; print('Blender', bpy.app.version_string)"
+          nproc; free -g | head -2
+
+      - name: Allègement du modèle (glTF Transform)
+        if: matrix.partie == 'fixe'
+        run: npm install -g --no-audit --no-fund @gltf-transform/cli@4 > /dev/null
+
+      - name: Le produit d'essai
+        run: python3 usine/essai/produit.py --sortie "$RUNNER_TEMP/gourde.glb"
+
+      - name: Rendre
+        working-directory: usine
+        run: |
+          debut=$(date +%s)
+          node rendu3d.js --local "$RUNNER_TEMP/gourde.glb" --partie "${{ matrix.partie }}" --sortie "$RUNNER_TEMP/rendus/${{ matrix.partie }}"
+          echo "Rendu « ${{ matrix.partie }} » en $(( $(date +%s) - debut )) s (qualité réelle)" >> "$GITHUB_STEP_SUMMARY"
+          # les images de travail ne servent plus
+          rm -rf "$RUNNER_TEMP/rendus/${{ matrix.partie }}/plan-${{ matrix.partie }}" "$RUNNER_TEMP"/rendus/${{ matrix.partie }}/*.png
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essai-3d-${{ matrix.partie }}
+          path: ${{ runner.temp }}/rendus/${{ matrix.partie }}
+          retention-days: 7
+          if-no-files-found: error
+
+  pubs:
+    name: Pubs vidéo
+    needs: studio-3d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            usine
+            lib/sites/polices
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # exactement l'installation de comptoir-pub.yml
+      - name: Outils (ffmpeg avec libass, rsvg-convert)
+        run: |
+          for essai in 1 2 3; do
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg librsvg2-bin > /dev/null && break
+            [[ "$essai" == 3 ]] && { echo "paquets introuvables après 3 essais"; exit 1; }
+            echo "liste des paquets incomplète, nouvel essai dans 20 s"; sleep 20
+          done
+          ffmpeg -hide_banner -filters | grep -q " ass " || { echo "ffmpeg sans libass"; exit 1; }
+
+      - name: Polices de la marque (fontTools)
+        run: pip install -q "fonttools>=4.50" brotli
+
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: essai-3d-*
+          path: ${{ runner.temp }}/artefacts
+
+      - name: Monter les deux pubs d'essai
+        working-directory: usine
+        run: |
+          mkdir -p "$RUNNER_TEMP/rendus"
+          mv "$RUNNER_TEMP/artefacts/essai-3d-fixe" "$RUNNER_TEMP/rendus/fixe"
+          mv "$RUNNER_TEMP/artefacts/essai-3d-tour" "$RUNNER_TEMP/rendus/tour"
+          node essai/commande.js --rendus "$RUNNER_TEMP/rendus" --sortie "$RUNNER_TEMP/essai-pubs"
+          debut=$(date +%s)
+          node pub.js --local "$RUNNER_TEMP/essai-pubs/commande.json" --sortie "$RUNNER_TEMP/pubs"
+          echo "Deux pubs montées en $(( $(date +%s) - debut )) s" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Contrôler
+        working-directory: usine
+        run: node essai/verifier.js --rendus "$RUNNER_TEMP/rendus" --pubs "$RUNNER_TEMP/pubs" --complet
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: essai-pubs
+          path: ${{ runner.temp }}/pubs
+          retention-days: 7
