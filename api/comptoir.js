@@ -79,7 +79,7 @@ async function contexteApercu(db, c, b) {
     mode: 'apercu', base: '/b/' + b.slug + '/', origine: 'https://' + (pub.hote || PUB.nomProjet() + '.vercel.app'), api: '/api/comptoir',
     urlImage: (img) => liens[img.chemin] || '', urlImageAbsolue: (img) => liens[img.chemin] || '', urlMarque: (ch) => liens[ch] || '',
     urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f), urlJs: '/api/comptoir?op=vitrine_js&v=' + CLIENT.VERSION,
-    urlModele3d: (f) => (f && f.chemin ? liens[f.chemin] || '' : ''), urlMv: '/api/comptoir?op=mv&v=' + PUB.MV.version,
+    urlModele3d: (f) => (f && f.chemin ? liens[f.chemin] || '' : ''), urlMv: '/api/comptoir?op=mv&v=' + PUB.MV.version, urlMo: '/api/comptoir?op=meshopt',
     vendeur: await PUB.vendeurDe(db, c), test: !!(k && k.mode === 'test'), ventes: K.reglagesDe(b).ventes && !!k, date: new Date()
   };
 }
@@ -99,6 +99,12 @@ async function lecture(req, res, db, q) {
     return res.end(fs.readFileSync(path.join(POLICES, f)));
   }
   // model-viewer (le produit en 3D) pour l'aperçu et le Comptoir : le même fichier que celui des boutiques
+  if (q.op === 'meshopt') {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.end(PUB.MV.meshopt);
+  }
   if (q.op === 'mv') {
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/javascript; charset=utf-8');

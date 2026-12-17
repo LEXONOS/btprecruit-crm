@@ -1093,6 +1093,7 @@
 
   /* ── le studio 3D d'Élise : le vrai produit reconstruit en 3D, vérifié, puis les rendus studio de l'usine ── */
   const ETAT3D = { a_refaire: 'repart de zéro', vues: 'choisit les meilleures photos', modele: 'reconstruit le produit en 3D à partir de ses photos (fal, 2 à 5 minutes)', usine: 'fait les rendus studio à l\'usine (10 à 20 minutes)', verifier: 'compare le modèle 3D aux vraies photos' };
+  const ANGLE3D = { face: 'face', trois_quarts: 'trois-quarts', droite: 'droite', gauche: 'gauche', dos: 'dos', dessus: 'dessus' };
   const PARTIES3D = { fixe: 'contrôle, packshots, fichiers 3D', tour: 'rotation 360°', approche: 'gros plan', revele: 'sortie du noir' };
   function panneau3d(b) {
     const m = b.modele3d, L = b.liens || {}, me = S.d.moi;
@@ -1115,9 +1116,9 @@
     if (m.etat === 'pret' && m.web && m.web.glb && L[m.web.glb.chemin]) h += '<div class="visionneuse-3d" data-cle="' + esc(m.web.glb.chemin) + '" data-glb="' + esc(L[m.web.glb.chemin]) + '"' + (m.web.usdz && L[m.web.usdz.chemin] ? ' data-usdz="' + esc(L[m.web.usdz.chemin]) + '"' : '') + ' data-poster="' + esc(L[(f.packs || [])[0]] || '') + '"><span class="doux petit">Chargement du modèle…</span></div>' +
       '<p class="petit doux centre">Le modèle de la fiche produit : ' + (m.web.glb.taille ? Math.round(m.web.glb.taille / 1024) + ' Ko' : '') + (m.web.usdz ? ', avec sa version iPhone pour la réalité augmentée' : '') + '.</p>';
     // les vraies photos à côté des rendus de contrôle : c'est ce que le contrôle a comparé
-    const ctrl = Object.keys(f.controle || {});
-    if ((m.vues || []).length || ctrl.length) h += '<h3 class="titre-bloc">Les vraies photos, et le modèle 3D sous les mêmes angles</h3><div class="comparaison-3d"><div><p class="surtitre">Les photos utilisées</p><div class="vignettes-3d">' + (m.vues || []).map((x) => '<figure>' + img(x.chemin) + '<figcaption class="petit doux">' + esc(x.angle || '') + '</figcaption></figure>').join('') + '</div></div>' +
-      (ctrl.length ? '<div><p class="surtitre">Le modèle 3D (rendus de contrôle)</p><div class="vignettes-3d">' + ctrl.map((k) => '<figure>' + img(f.controle[k]) + '<figcaption class="petit doux">' + esc(k === '34' ? '3/4' : k) + '</figcaption></figure>').join('') + '</div></div>' : '') + '</div>';
+    const ctrl = ['face', 'droite', 'dos', 'gauche', '34'].filter((k) => (f.controle || {})[k]);
+    if ((m.vues || []).length || ctrl.length) h += '<h3 class="titre-bloc">Les vraies photos, et le modèle 3D sous les mêmes angles</h3><div class="comparaison-3d"><div><p class="surtitre">Les photos utilisées</p><div class="vignettes-3d">' + (m.vues || []).map((x) => '<figure>' + img(x.chemin) + '<figcaption class="petit doux">' + esc(ANGLE3D[x.angle] || x.angle || '') + '</figcaption></figure>').join('') + '</div></div>' +
+      (ctrl.length ? '<div><p class="surtitre">Le modèle 3D (rendus de contrôle)</p><div class="vignettes-3d">' + ctrl.map((k) => '<figure>' + img(f.controle[k]) + '<figcaption class="petit doux">' + esc(k === '34' ? 'trois-quarts' : k) + '</figcaption></figure>').join('') + '</div></div>' : '') + '</div>';
     if ((f.packs || []).length) h += '<h3 class="titre-bloc">Les packshots studio</h3><div class="packs-3d">' + f.packs.map((ch) => '<figure>' + img(ch) + (L[ch] ? '<a class="mini" href="' + esc(L[ch]) + '" target="_blank" rel="noopener" download>JPG</a>' : '') + '</figure>').join('') + '</div>' +
       '<p class="petit doux">' + (m.etat === 'pret' ? 'Ajoutés à la galerie de la boutique (onglet Photos, où tu peux les écarter).' : 'Ajoutés à la galerie seulement si le modèle est validé.') + '</p>';
     const plans = Object.keys(f.plans || {});
@@ -1138,7 +1139,8 @@
     if (!z) return;
     const cle = z.dataset.cle;
     if (S.mv3d && S.mv3d.cle === cle) { z.innerHTML = ''; z.appendChild(S.mv3d.el); return; }
-    mvPret = mvPret || import('/api/comptoir?op=mv&v=4.4.0');
+    // (la géométrie des modèles est compressée : model-viewer active son décodeur intégré après ce petit script)
+    mvPret = mvPret || import('/api/comptoir?op=mv&v=4.4.0').then(() => { const C = customElements.get('model-viewer'); if (C && !C.meshoptDecoderLocation) C.meshoptDecoderLocation = '/api/comptoir?op=meshopt'; });
     mvPret.then(() => {
       if (!z.isConnected) return;
       const el = document.createElement('model-viewer');

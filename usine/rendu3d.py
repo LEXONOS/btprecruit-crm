@@ -32,6 +32,7 @@ def args():
     p.add_argument('--accent', default='#F59E0B')
     p.add_argument('--sombre', default='#14161B')
     p.add_argument('--rapide', action='store_true')
+    p.add_argument('--echantillons', type=int, default=0)   # pour les plans : forcer le nombre d'échantillons
     p.add_argument('--fps', type=int, default=24)
     p.add_argument('--largeur', type=int, default=720)
     return p.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])
@@ -311,7 +312,7 @@ def main():
     if plans:
         L = o.largeur
         H = int(round(L * 16 / 9 / 2) * 2)
-        regler(sc, L, H, 6 if r else 10)
+        regler(sc, L, H, o.echantillons or (6 if r else 10))
         sc.render.fps = o.fps
         duree = {'tour': 4.0, 'approche': 3.0, 'revele': 3.0}
         base = {k: v.data.energy for k, v in lum.items()}

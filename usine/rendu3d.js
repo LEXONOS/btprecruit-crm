@@ -49,11 +49,12 @@ async function partieFixe(dir, glb, usdzUrl, couleurs, rapide) {
   await blender(glb, dir, PARTIES.fixe, couleurs, rapide);
   for (const v of ['face', 'droite', 'dos', 'gauche', '34']) { const p = path.join(dir, 'controle-' + v + '.png'); if (fs.existsSync(p)) { await jpeg(p, p.replace(/\.png$/, '.jpg')); out['controle-' + v + '.jpg'] = p.replace(/\.png$/, '.jpg'); } }
   for (const k of [1, 2, 3, 4]) { const p = path.join(dir, 'pack-' + k + '.png'); if (fs.existsSync(p)) { await jpeg(p, p.replace(/\.png$/, '.jpg')); out['pack-' + k + '.jpg'] = p.replace(/\.png$/, '.jpg'); } }
-  // le modèle allégé pour la fiche produit : textures en WebP 2048 px, rien d'autre de changé (pas de compression de
-  // géométrie : la fiche n'a pas besoin de décodeur)
+  // le modèle allégé pour la fiche produit : géométrie compressée (meshopt, décodée par model-viewer lui-même, sans
+  // aller chercher de décodeur ailleurs), textures en WebP 2048 px, rien d'autre de changé (ni simplifié ni fusionné :
+  // c'est le modèle contrôlé) ; deux à trois fois plus léger
   const web = path.join(dir, 'modele.glb');
   try {
-    await lancer('gltf-transform', ['optimize', glb, web, '--compress', 'false', '--texture-compress', 'webp', '--texture-size', '2048', '--simplify', 'false', '--join', 'false', '--instance', 'false', '--flatten', 'false']);
+    await lancer('gltf-transform', ['optimize', glb, web, '--compress', 'meshopt', '--texture-compress', 'webp', '--texture-size', '2048', '--simplify', 'false', '--join', 'false', '--instance', 'false', '--flatten', 'false']);
   } catch (e) { journal('allègement impossible, modèle tel quel :', e.message.slice(0, 200)); fs.copyFileSync(glb, web); }
   if (fs.statSync(web).size <= MAX_OCTETS) out['modele.glb'] = web;
   if (usdzUrl) { const u = path.join(dir, 'modele.usdz'); try { await telecharger(usdzUrl, u); if (fs.statSync(u).size <= MAX_OCTETS) out['modele.usdz'] = u; } catch (e) { journal('pas de version iPhone :', e.message); } }

@@ -627,13 +627,14 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(VC.deploiements[0].files.some((f) => f.file === 'b/lumo/img/' + b.images[0].sha + '.png'), 'les photos sont du déploiement');
   vrai(VC.deploiements[0].files.some((f) => f.file === 'b/lumo/img/' + packs3[0].sha + '.jpg'), 'les packshots du studio 3D aussi');
   const f3 = VC.deploiements[0].files;
-  vrai(f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(glb3) + '.glb' && f.sha === IM.sha1(glb3)) && f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(usdz3) + '.usdz') && f3.some((f) => f.file === '_c/mv.4.4.0.js') &&
+  vrai(f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(glb3) + '.glb' && f.sha === IM.sha1(glb3)) && f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(usdz3) + '.usdz') && f3.some((f) => f.file === '_c/mv.4.4.0.js') && f3.some((f) => f.file === '_c/meshopt.js') &&
     new RegExp('data-glb="/b/lumo/3d/' + IM.sha1(glb3) + '\\.glb" data-usdz="/b/lumo/3d/' + IM.sha1(usdz3) + '\\.usdz"').test(index), 'le produit en 3D est en ligne : le modèle, sa version iPhone, la visionneuse, tout servi par la boutique');
   vrai(VC.deploiements[0].files.some((f) => /^_c\/f\/youngserif\.woff2$/.test(f.file)), 'les polices de la charte sont servies par la boutique');
   vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg$/.test(f.file)), 'le logo en en-tête et en icône d\'onglet, ses fichiers déployés');
   vrai(fichierDeploye('b/lumo/guides/' + b.guides[0].slug + '/index.html') !== null && /guides\//.test(fichierDeploye('b/lumo/sitemap.xml')) && /## Guides/.test(fichierDeploye('b/lumo/llms.txt')) && fichierDeploye('b/lumo/flux/google.xml') !== null, 'guides, plan du site, llms.txt et flux Shopping en ligne');
   const vj = JSON.parse(fichierDeploye('vercel.json'));
   vrai(/connect-src 'self' https:\/\/tour\.test blob:/.test(JSON.stringify(vj)) && vj.images.sizes.length > 3, 'la boutique ne parle qu\'à la tour, les images sont optimisées');
+  vrai(/script-src 'self' 'wasm-unsafe-eval';/.test(JSON.stringify(vj)) && !/unsafe-eval'[^;]*'unsafe-eval|'unsafe-eval'/.test(JSON.stringify(vj).replace(/'wasm-unsafe-eval'/g, '')), 'les scripts ne viennent que de la boutique ; le WebAssembly du décodeur 3D est permis, jamais un eval de code');
   vrai(vj.headers.some((h) => /\.usdz$/.test(h.source) && h.headers.some((x) => x.value === 'model/vnd.usdz+zip')) && vj.headers.some((h) => /\.glb$/.test(h.source) && h.headers.some((x) => x.value === 'model/gltf-binary')), 'les fichiers 3D partent avec leur type (la réalité augmentée de l\'iPhone l\'exige)');
   // le suivi voit le déploiement prêt
   r = await api('POST', { op: 'avancer', id });
