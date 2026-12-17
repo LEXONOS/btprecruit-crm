@@ -261,6 +261,7 @@
     const resume = { id: b.id, slug: b.slug, nom: b.nom, statut: b.statut, statut_nom: b.statut_nom, produit_nom: b.produit_nom, prix: b.prix, avancement: b.avancement, couleurs: b.couleurs, ventes: b.ventes, image_url: b.image ? (b.liens || {})[b.image] : null, url: b.url };
     if (i >= 0) S.d.boutiques[i] = Object.assign({}, S.d.boutiques[i], resume); else S.d.boutiques.unshift(resume);
     majListe();
+    suivreVideos(); suivre3d();
     if (force || !avant || avant.id !== b.id) { majDetail(); return; }
     majTete(); majChaine(); majBandeau(); majAlertes();
     if (!S.sale && (b.updated_at !== avant.updated_at)) majPanneau();
@@ -460,7 +461,7 @@
   });
 
   /* ── les onglets d'édition ── */
-  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['pub', 'Pub et SEO'], ['reglages', 'Vente'], ['commandes', 'Commandes']];
+  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reglages', 'Vente'], ['commandes', 'Commandes']];
   function majOnglets() {
     const z = $('.onglets');
     if (!z) return;
@@ -474,10 +475,12 @@
     if (S.onglet === 'dossier') z.innerHTML = panneauDossier(b);
     else if (S.onglet === 'marque') z.innerHTML = panneauMarque(b);
     else if (S.onglet === 'pub') { z.innerHTML = panneauPub(b); chargerAudience(b); }
+    else if (S.onglet === 'videos') z.innerHTML = panneauVideos(b);
     else if (S.onglet === 'textes') z.innerHTML = pret ? panneauTextes(b) : attenteEquipe('Basile écrit les textes après la marque et le SEO.');
     else if (S.onglet === 'produit') z.innerHTML = b.offre && b.offre.prix ? panneauProduit(b) : attenteEquipe('Nils lit le produit, puis Ava fixe l\'offre.');
     else if (S.onglet === 'design') z.innerHTML = b.da && b.da.direction ? panneauDesign(b) : attenteEquipe('Salomé pose la charte après la plateforme de marque et le nom.');
     else if (S.onglet === 'photos') z.innerHTML = panneauPhotos(b);
+    else if (S.onglet === 'studio3d') { z.innerHTML = panneau3d(b); montrerModele3d(b); }
     else if (S.onglet === 'reglages') z.innerHTML = panneauVente(b);
     else if (S.onglet === 'commandes') { z.innerHTML = '<div class="chargement">Chargement…</div>'; lire('commandes', { id: b.id }).then((r) => { if (S.onglet === 'commandes' && S.b && S.b.id === b.id) { S.retractations = r.retractations || []; z.innerHTML = blocRetractations(S.retractations, true) + tableCommandes(r.commandes, true); } }).catch((e) => { z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }); }
     if (S.onglet === 'design') chargerPolices();
@@ -638,7 +641,7 @@
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
     return '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
-      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : '') + (i.genere ? '<span class="pill bleu">Mise en scène IA</span>' : '') + '</span>' +
+      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
         '<span class="photo-ordre"><button type="button" class="mini" data-action="photo-haut" aria-label="Monter"' + (k === 0 ? ' disabled' : '') + '>↑</button><button type="button" class="mini" data-action="photo-bas" aria-label="Descendre"' + (k === imgs.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
@@ -806,6 +809,8 @@
       '<form data-form="stripe" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé Stripe</span><input name="cle" type="password" autocomplete="off" placeholder="sk_live_… ou rk_live_…"></label><button class="btn noir" type="submit">Brancher</button>' + (st.branche && st.source === 'compte' ? '<button class="btn fantome" type="button" data-action="stripe-retirer">Retirer ma clé</button>' : '') + '</form></section>' +
       '<section class="carte-blanche"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude ? ' (branchée)' : ' (pas branchée : studio, Réglages, Connexions)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
       '<form data-form="budget" class="formulaire ligne-form"><label class="champ"><span>Budget IA du jour</span><div class="avec-unite"><input name="budget_jour" type="number" min="0.05" max="' + esc(m.budget_max || 200) + '" step="0.5" value="' + esc(m.budget_jour) + '"><span>$</span></div><small>Dépensé aujourd\'hui : ' + usd(m.depense_jour || 0) + '. Partagé avec le studio vidéo.</small></label><button class="btn noir" type="submit">Enregistrer</button></form></section>' +
+      '<section class="carte-blanche"><div class="section-tete"><h2>Les pubs vidéo</h2><p class="doux">Kenza écrit trois pubs par boutique et fait le devis (environ 2 à 4 $). ' + (m.usine ? '' : 'L\'usine de montage n\'est pas branchée : les vidéos ne pourront pas être montées. ') + '</p></div>' +
+      '<label class="interrupteur"><input type="checkbox" data-videos-auto' + (m.videos_auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Préparer les pubs vidéo sans attendre mon accord (voix et musique, dans le budget du jour)</span></label></section>' +
       '<section class="carte-blanche"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
       '<p class="petit doux">Sur cjdropshipping.com : Mon CJ, Authorization, API, puis copie la valeur de la colonne « API Key ». La tour ne commande rien chez CJ : elle cherche et demande des devis de port.</p>' +
       '<form data-form="cj" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…"></label><button class="btn noir" type="submit">Brancher</button>' + (m.cj ? '<button class="btn fantome" type="button" data-action="cj-retirer">Retirer</button>' : '') + '</form></section>' +
@@ -867,6 +872,11 @@
     }
   });
   document.addEventListener('change', async (e) => {
+    if (e.target.matches('[data-videos-auto]')) {
+      try { const r = await agir('videos_auto', { actif: e.target.checked }); S.d.moi.videos_auto = r.videos_auto; toast(r.videos_auto ? 'Kenza préparera les pubs sans attendre' : 'Kenza attendra ton accord', 'ok'); }
+      catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
+      return;
+    }
     const t = e.target;
     if (t.matches('[data-fichiers]')) { ajouterFichiers(t.files); t.value = ''; return; }
     if (t.matches('[data-ajout-photos]')) {
@@ -930,6 +940,20 @@
     if (!b) return;
     try {
       if (act === 'ouvrir-dossier') return ouvrirDossier(b);
+      if (act === 'videos-tourner') {
+        const dv = b.videos.devis || {};
+        if (!(await confirmer('Préparer les ' + b.videos.plan.pubs.length + ' pubs ?', 'Environ ' + dollars(dv.total) + ' sur ton budget IA du jour (fal) pour les voix et la musique ; ce qui ne sert pas est rendu. Les images sont celles du vrai produit (plans 3D et vraies photos). Compte 5 à 15 minutes, montage compris.', 'Préparer'))) return;
+        a.disabled = true;
+        const r = await agir('videos_tourner', { id: b.id });
+        appliquer(r.boutique); toast('Kenza prépare les pubs', 'ok'); return;
+      }
+      if (act === 'modele3d-refaire') {
+        if (!(await confirmer('Refaire le modèle 3D ?', 'Une nouvelle reconstruction à partir des photos gardées : environ ' + dollars(((b.modele3d || {}).prix) || 1.2) + ' chez fal sur ton budget IA du jour, puis les rendus à l\'usine (gratuit). L\'ancien modèle et ses rendus sont effacés.', 'Refaire'))) return;
+        a.disabled = true;
+        const r = await agir('modele3d_refaire', { id: b.id });
+        S.mv3d = null; appliquer(r.boutique); toast('Élise refait le modèle 3D', 'ok'); return;
+      }
+      if (act === 'videos-relancer' || act === 'videos-montage') { a.disabled = true; const r = await agir(act === 'videos-relancer' ? 'videos_relancer' : 'videos_montage', { id: b.id }); appliquer(r.boutique); return; }
       if (act === 'voir-page') { S.apercu.page = a.dataset.page; majApercu(); return; }
       if (act === 'choisir-logo') { const r = await agir('logo_choisir', { id: b.id, index: Number(a.dataset.i) }); S.b = null; appliquer(r.boutique, true); toast('Logo choisi' + (r.publication ? ' · ' + r.publication : ''), 'ok'); demarrerSuivi(); return; }
       if (act === 'prendre-nom') {
@@ -1061,6 +1085,156 @@
         '<div class="histo">' + r.jours.map((j) => '<i style="height:' + Math.round(((j.compteurs || {}).vues || 0) / max * 100) + '%" title="' + esc(j.jour) + ' : ' + ((j.compteurs || {}).vues || 0) + '"></i>').join('') + '</div>' +
         '<p class="petit doux">D\'où ils viennent : ' + src.map((k) => esc(k.slice(4)) + ' ' + tot[k]).join(', ') + '.</p>';
     } catch (x) { /* plus tard */ }
+  }
+
+  /* ── les pubs vidéo de Kenza : le plan, le devis, la préparation, les vidéos ── */
+  const PLAN3D = { tour: 'le produit en 3D tourne sur lui-même', approche: 'gros plan 3D, la caméra s\'approche', revele: 'le produit 3D sort du noir' };
+  const ZOOM = { zoom_avant: 'vraie photo, zoom avant lent', zoom_arriere: 'vraie photo, zoom arrière lent' };
+  const dollars = (x) => (Math.round(Number(x || 0) * 100) / 100).toFixed(2).replace('.', ',') + ' $';
+  function carteVideo(b, p, pub, ancienne) {
+    const L = b.liens || {};
+    const src = L[p.video], img = L[p.vignette];
+    const texte = pub ? [pub.legende, (pub.hashtags || []).join(' ')].filter(Boolean).join('\n\n') : '';
+    return '<figure class="video-carte' + (ancienne ? ' ancienne' : '') + '"><div class="video-cadre">' + (src ? '<video src="' + esc(src) + '"' + (img ? ' poster="' + esc(img) + '"' : '') + ' controls playsinline preload="none"></video>' : '<span class="doux petit">Lien expiré, recharge la page</span>') + '</div>' +
+      '<figcaption><strong>' + esc((pub && pub.nom) || 'Pub ' + p.n) + '</strong><span class="doux petit">' + (p.duree ? String(p.duree).replace('.', ',') + ' s' : '') + (ancienne ? ' · version précédente' : '') + '</span>' +
+      '<span class="video-actions">' + (src ? '<a class="mini" href="' + esc(src) + '" download="' + esc((b.slug || 'pub') + '-' + p.n + '.mp4') + '" target="_blank" rel="noopener">MP4</a>' : '') + (L[p.srt] ? '<a class="mini" href="' + esc(L[p.srt]) + '" download="' + esc((b.slug || 'pub') + '-' + p.n + '.srt') + '" target="_blank" rel="noopener">Sous-titres</a>' : '') + (texte ? '<button type="button" class="mini" data-action="copier" data-texte="' + esc(texte) + '">Copier la légende</button>' : '') + '</span></figcaption></figure>';
+  }
+  function panneauVideos(b) {
+    const v = b.videos || {}, pl = v.plan, t = v.tournage, m = S.d.moi;
+    const avecN = (o) => Object.entries(o || {}).map(([n, p]) => Object.assign({ n: Number(n) }, p)).filter((p) => p.ok && p.video);
+    const anciennes = avecN(v.anciennes);
+    if (!pl) return attenteEquipe('Kenza écrit trois pubs vidéo verticales (TikTok, Reels, Shorts) une fois la boutique en ligne : les angles de Zoé, montés sur les plans 3D du vrai produit et ses vraies photos.') +
+      (anciennes.length ? '<div class="formulaire"><h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div></div>' : '');
+    let h = '<div class="formulaire">';
+    // les vidéos montées
+    const pretes = t && t.etat === 'pret' ? avecN(t.pubs) : [];
+    if (pretes.length) h += '<h3 class="titre-bloc">Les pubs prêtes</h3><div class="videos-grille">' + pretes.map((p) => carteVideo(b, p, pl.pubs.find((x) => x.n === p.n))).join('') + '</div>' +
+      '<p class="petit doux">Verticales 1080 x 1920, son à -14 LUFS, sous-titres incrustés. Les images sont le vrai produit : ses plans 3D (reconstruits depuis ses photos et validés) et ses vraies photos. La voix est une voix de synthèse.</p>';
+    // la préparation en cours, ou arrêtée
+    if (t && (t.etat === 'tournage' || t.etat === 'montage')) {
+      const pr = t.progres || {}, f = (x) => (x ? x[0] + '/' + x[1] : '');
+      h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Kenza</strong> ' + (t.etat === 'montage' ? 'monte les pubs à l\'usine (quelques minutes).' : 'enregistre les voix ' + f(pr.voix) + ' · musique ' + (pr.musique ? 'prête' : 'en cours') + '.') + ' <span class="doux">Dépensé : ' + dollars(t.depense) + ' sur ' + dollars(t.reserve) + ' réservés.</span></p></div>';
+    } else if (t && t.etat === 'erreur') {
+      h += '<div class="bandeau rouge"><p>' + esc(t.erreur || 'La préparation s\'est arrêtée.') + '</p><span class="video-actions"><button type="button" class="btn" data-action="videos-relancer">Relancer</button>' + (t.montage ? '<button type="button" class="btn fantome" data-action="videos-montage">Relancer seulement le montage</button>' : '') + '</span></div>';
+    }
+    if (t && (t.avertissements || []).length) h += '<p class="petit doux">' + t.avertissements.map(esc).join(' · ') + '</p>';
+    // le devis et le feu vert
+    const prets = v.plans3d || [], manque3d = pl.banque.some((p) => p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0);
+    if (!t || t.etat === 'pret') {
+      const dv = v.devis || {}, d = dv.detail || {};
+      const manque = !m.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !m.usine ? 'L\'usine de montage n\'est pas branchée (jeton GitHub de la tour).' : manque3d ? 'Ces pubs utilisent les plans 3D du produit : le studio 3D ne les a pas encore (onglet Studio 3D).' : '';
+      h += '<div class="devis-videos"><div><p class="surtitre">' + (t ? 'Refaire les pubs' : 'Préparer les pubs') + '</p><p><strong class="mono">' + dollars(dv.total) + '</strong> pour les ' + pl.pubs.length + ' pubs</p>' +
+        '<p class="petit doux">Les voix (' + (dv.caracteres || 0) + ' caractères, ' + dollars(d.voix) + ') et une musique (' + dollars(d.musique) + '), chez fal. Les images ne coûtent rien de plus : ce sont les plans 3D déjà rendus et les vraies photos. Pris sur ton budget IA du jour ; ce qui ne sert pas est rendu.</p></div>' +
+        (manque ? '<p class="petit rouge-texte">' + esc(manque) + '</p>' : '<div class="video-actions"><button type="button" class="btn noir" data-action="videos-tourner">' + (t ? 'Refaire' : 'Préparer') + ' les ' + pl.pubs.length + ' pubs</button></div>') + '</div>';
+    }
+    if (anciennes.length && !pretes.length) h += '<h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div>';
+    // le plan de Kenza : chaque plan est le vrai produit (un plan 3D ou une vraie photo)
+    const L = b.liens || {}, f3 = ((b.modele3d || {}).fichiers || {}).plans || {};
+    const imageDe = (p) => { if (!p) return null; if (p.source === 'plan3d') { const x = f3[p.plan3d]; return x && x.vignette ? L[x.vignette] : null; } const s = (pl.sources || [])[p.image]; return s ? L[s.chemin] : null; };
+    const srcDe = (id) => imageDe(pl.banque.find((x) => x.id === id));
+    h += '<h3 class="titre-bloc">Les plans du vrai produit (réutilisés dans chaque pub)</h3><div class="banque">' + pl.banque.map((p) => '<figure><span class="banque-img">' + (imageDe(p) ? '<img src="' + esc(imageDe(p)) + '" alt="" loading="lazy">' : '') + '<b>' + esc(p.id) + '</b>' + (p.source === 'plan3d' ? '<i class="pill bleu">3D</i>' : '') + '</span><figcaption class="petit"><strong>' + esc(p.idee || '') + '</strong><br><span class="doux">' + esc(p.source === 'plan3d' ? PLAN3D[p.plan3d] || 'plan 3D' : ZOOM[p.mouvement] || 'vraie photo') + (p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0 ? ' · pas encore rendu' : '') + '</span></figcaption></figure>').join('') + '</div>';
+    h += pl.pubs.map((p) => '<article class="script"><div class="script-tete"><strong>' + esc(p.nom) + '</strong><span class="doux petit">' + esc(p.angle || '') + ' · environ ' + String(p.duree).replace('.', ',') + ' s · voix ' + esc(p.voix) + '</span></div>' +
+      '<p class="accroche-ecran">' + esc(p.accroche || '') + '</p><ol class="repliques">' + p.repliques.map((r) => '<li><span class="banque-mini">' + (srcDe(r.plan) ? '<img src="' + esc(srcDe(r.plan)) + '" alt="" loading="lazy">' : '') + '</span><span>' + esc(r.texte) + (r.ecran ? ' <span class="pill contour">' + esc(r.ecran) + '</span>' : '') + '</span></li>').join('') + '</ol>' +
+      '<p class="petit"><strong>Fin :</strong> ' + esc(p.cta) + '</p>' + (p.legende ? '<p class="petit doux">' + esc(p.legende) + ' ' + esc((p.hashtags || []).join(' ')) + '</p>' : '') + '</article>').join('');
+    return h + '</div>';
+  }
+
+  /* ── le studio 3D d'Élise : le vrai produit reconstruit en 3D, vérifié, puis les rendus studio de l'usine ── */
+  const ETAT3D = { a_refaire: 'repart de zéro', vues: 'choisit les meilleures photos', modele: 'reconstruit le produit en 3D à partir de ses photos (fal, 2 à 5 minutes)', usine: 'fait les rendus studio à l\'usine (10 à 20 minutes)', verifier: 'compare le modèle 3D aux vraies photos' };
+  const ANGLE3D = { face: 'face', trois_quarts: 'trois-quarts', droite: 'droite', gauche: 'gauche', dos: 'dos', dessus: 'dessus' };
+  const PARTIES3D = { fixe: 'contrôle, packshots, fichiers 3D', tour: 'rotation 360°', approche: 'gros plan', revele: 'sortie du noir' };
+  function panneau3d(b) {
+    const m = b.modele3d, L = b.liens || {}, me = S.d.moi;
+    if (!m) return attenteEquipe('Élise reconstruit le vrai produit en 3D à partir de ses photos, vérifie qu\'il leur ressemble, puis l\'usine fait les rendus studio : packshots, rotation 360°, gros plans, et le produit en 3D sur la fiche (réalité augmentée sur téléphone).');
+    const f = m.fichiers || {}, v = m.verdict || {}, img = (ch) => (ch && L[ch] ? '<img src="' + esc(L[ch]) + '" alt="" loading="lazy">' : '');
+    let h = '<div class="formulaire">';
+    if (ETAT3D[m.etat]) {
+      const parties = m.etat === 'usine' ? ' <span class="doux">' + Object.keys(PARTIES3D).map((k) => PARTIES3D[k] + ' ' + (m.parties[k] === 'ok' ? '✓' : m.parties[k] === 'echec' ? '✕' : '…')).join(' · ') + '</span>' : '';
+      h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Élise</strong> ' + esc(ETAT3D[m.etat]) + '.' + parties + '</p></div>';
+    } else if (m.etat === 'pret') {
+      h += '<div class="bandeau vert"><p><strong>Modèle fidèle au vrai produit' + (v.note != null ? ' (' + v.note + '/10)' : '') + '.</strong> ' + esc(v.resume || '') + '</p></div>';
+    } else if (m.etat === 'rejete') {
+      h += '<div class="bandeau jaune"><p><strong>Modèle écarté' + (v.note != null ? ' (' + v.note + '/10)' : '') + ' :</strong> il ne ressemblait pas assez au vrai produit, il n\'est utilisé nulle part. ' + esc(v.resume || '') + '</p>' + ((v.ecarts || []).length ? '<ul class="petit">' + v.ecarts.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '<p class="petit doux">Le plus efficace : ajouter des photos nettes du produit sous d\'autres angles (onglet Photos), puis refaire.</p></div>';
+    } else if (m.etat === 'impossible') {
+      h += '<div class="bandeau jaune"><p>' + esc(m.raison || 'Pas de modèle 3D pour ce produit.') + '</p></div>';
+    } else if (m.etat === 'erreur') {
+      h += '<div class="bandeau rouge"><p>' + esc(m.erreur || 'Le studio 3D s\'est arrêté.') + '</p></div>';
+    }
+    // le produit en 3D, à tourner du doigt (le même fichier que la fiche produit)
+    if (m.etat === 'pret' && m.web && m.web.glb && L[m.web.glb.chemin]) h += '<div class="visionneuse-3d" data-cle="' + esc(m.web.glb.chemin) + '" data-glb="' + esc(L[m.web.glb.chemin]) + '"' + (m.web.usdz && L[m.web.usdz.chemin] ? ' data-usdz="' + esc(L[m.web.usdz.chemin]) + '"' : '') + ' data-poster="' + esc(L[(f.packs || [])[0]] || '') + '"><span class="doux petit">Chargement du modèle…</span></div>' +
+      '<p class="petit doux centre">Le modèle de la fiche produit : ' + (m.web.glb.taille ? Math.round(m.web.glb.taille / 1024) + ' Ko' : '') + (m.web.usdz ? ', avec sa version iPhone pour la réalité augmentée' : '') + '.</p>';
+    // les vraies photos à côté des rendus de contrôle : c'est ce que le contrôle a comparé
+    const ctrl = ['face', 'droite', 'dos', 'gauche', '34'].filter((k) => (f.controle || {})[k]);
+    if ((m.vues || []).length || ctrl.length) h += '<h3 class="titre-bloc">Les vraies photos, et le modèle 3D sous les mêmes angles</h3><div class="comparaison-3d"><div><p class="surtitre">Les photos utilisées</p><div class="vignettes-3d">' + (m.vues || []).map((x) => '<figure>' + img(x.chemin) + '<figcaption class="petit doux">' + esc(ANGLE3D[x.angle] || x.angle || '') + '</figcaption></figure>').join('') + '</div></div>' +
+      (ctrl.length ? '<div><p class="surtitre">Le modèle 3D (rendus de contrôle)</p><div class="vignettes-3d">' + ctrl.map((k) => '<figure>' + img(f.controle[k]) + '<figcaption class="petit doux">' + esc(k === '34' ? 'trois-quarts' : k) + '</figcaption></figure>').join('') + '</div></div>' : '') + '</div>';
+    if ((f.packs || []).length) h += '<h3 class="titre-bloc">Les packshots studio</h3><div class="packs-3d">' + f.packs.map((ch) => '<figure>' + img(ch) + (L[ch] ? '<a class="mini" href="' + esc(L[ch]) + '" target="_blank" rel="noopener" download>JPG</a>' : '') + '</figure>').join('') + '</div>' +
+      '<p class="petit doux">' + (m.etat === 'pret' ? 'Ajoutés à la galerie de la boutique (onglet Photos, où tu peux les écarter).' : 'Ajoutés à la galerie seulement si le modèle est validé.') + '</p>';
+    const plans = Object.keys(f.plans || {});
+    if (plans.length) h += '<h3 class="titre-bloc">Les plans animés (Kenza les monte dans les pubs)</h3><div class="videos-grille">' + plans.map((k) => { const p = f.plans[k]; return '<figure class="video-carte"><div class="video-cadre">' + (L[p.video] ? '<video src="' + esc(L[p.video]) + '"' + (L[p.vignette] ? ' poster="' + esc(L[p.vignette]) + '"' : '') + ' controls playsinline muted loop preload="none"></video>' : '') + '</div><figcaption><strong>' + esc(PARTIES3D[k] || k) + '</strong><span class="doux petit">' + (p.duree ? String(p.duree).replace('.', ',') + ' s' : '') + '</span>' + (L[p.video] ? '<span class="video-actions"><a class="mini" href="' + esc(L[p.video]) + '" target="_blank" rel="noopener" download>MP4</a></span>' : '') + '</figcaption></figure>'; }).join('') + '</div>';
+    // refaire
+    if (!ETAT3D[m.etat] || m.etat === 'a_refaire') {
+      const manque = !me.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !me.usine ? 'L\'usine n\'est pas branchée (jeton GitHub de la tour).' : '';
+      h += '<div class="devis-videos"><div><p class="surtitre">Refaire le modèle</p><p class="petit doux">Une nouvelle reconstruction à partir des photos gardées : environ ' + dollars(m.prix || 1.2) + ' chez fal sur ton budget IA du jour, puis les rendus à l\'usine (gratuit). Le contrôle de fidélité recommence aussi.</p></div>' +
+        (manque ? '<p class="petit rouge-texte">' + esc(manque) + '</p>' : '<div class="video-actions"><button type="button" class="btn" data-action="modele3d-refaire">Refaire le modèle 3D</button></div>') + '</div>';
+    }
+    return h + '</div>';
+  }
+  // model-viewer (servi par la tour, le même que celui des boutiques), chargé la première fois qu'on ouvre l'onglet ;
+  // le même élément est gardé d'un rafraîchissement à l'autre pour ne pas perdre la rotation en cours
+  let mvPret = null;
+  function montrerModele3d(b) {
+    const z = $('.visionneuse-3d');
+    if (!z) return;
+    const cle = z.dataset.cle;
+    if (S.mv3d && S.mv3d.cle === cle) { z.innerHTML = ''; z.appendChild(S.mv3d.el); return; }
+    // (la géométrie des modèles est compressée : model-viewer active son décodeur intégré après ce petit script)
+    mvPret = mvPret || import('/api/comptoir?op=mv&v=4.4.0').then(() => { const C = customElements.get('model-viewer'); if (C && !C.meshoptDecoderLocation) C.meshoptDecoderLocation = '/api/comptoir?op=meshopt'; });
+    mvPret.then(() => {
+      if (!z.isConnected) return;
+      const el = document.createElement('model-viewer');
+      el.setAttribute('src', z.dataset.glb);
+      if (z.dataset.usdz) el.setAttribute('ios-src', z.dataset.usdz);
+      if (z.dataset.poster) el.setAttribute('poster', z.dataset.poster);
+      ['camera-controls', 'auto-rotate', 'ar'].forEach((a) => el.setAttribute(a, ''));
+      el.setAttribute('ar-modes', 'webxr scene-viewer quick-look');
+      el.setAttribute('shadow-intensity', '1'); el.setAttribute('environment-image', 'neutral'); el.setAttribute('alt', (b.nom || 'Le produit') + ' en 3D');
+      z.innerHTML = ''; z.appendChild(el);
+      S.mv3d = { cle, el };
+    }).catch(() => { z.innerHTML = '<span class="doux petit">La visionneuse 3D n\'a pas pu se charger.</span>'; mvPret = null; });
+  }
+  // la reconstruction avance tant que la page la regarde (hors fabrication : refaite depuis l'onglet)
+  async function suivre3d() {
+    const b = S.b, m = b && b.modele3d;
+    const actif = (x) => x && ['vues', 'modele', 'usine', 'verifier', 'a_refaire'].indexOf(x.etat) >= 0;
+    if (!actif(m) || b.prochaine === 'rendus' || b.statut === 'fabrication' || S.pompe3d) return;
+    const id = b.id;
+    S.pompe3d = true;
+    try {
+      while (S.b && S.b.id === id && S.vue === 'boutiques' && actif(S.b.modele3d)) {
+        await attendre(S.b.modele3d.etat === 'usine' ? 30000 : 15000);
+        if (!S.b || S.b.id !== id) break;
+        const r = await agir('modele3d_avancer', { id }).catch(() => null);
+        if (r && r.boutique && S.b && S.b.id === id) appliquer(r.boutique);
+      }
+    } finally { S.pompe3d = false; }
+  }
+
+  // la préparation (voix, musique, montage) avance tant que la page la regarde (sinon le passage régulier, toutes les 5 minutes)
+  async function suivreVideos() {
+    const b = S.b, t = b && (b.videos || {}).tournage;
+    if (!t || (t.etat !== 'tournage' && t.etat !== 'montage') || S.videosPompe) return;
+    const id = b.id;
+    S.videosPompe = true;
+    try {
+      while (S.b && S.b.id === id && S.vue === 'boutiques') {
+        const x = (S.b.videos || {}).tournage;
+        if (!x || (x.etat !== 'tournage' && x.etat !== 'montage')) break;
+        await attendre(x.etat === 'montage' ? 15000 : 6000);
+        if (!S.b || S.b.id !== id) break;
+        const r = await agir('videos_avancer', { id }).catch(() => null);
+        if (r && r.boutique && S.b && S.b.id === id) appliquer(r.boutique);
+      }
+    } finally { S.videosPompe = false; }
   }
 
   /* ── le radar d'Inès : les produits qui se vendent, avec leurs chiffres ── */

@@ -29,6 +29,9 @@ const LV = require('../lib/comptoir/livrables');
 const RD = require('../lib/comptoir/radar');
 const CJ = require('../lib/comptoir/cj');
 const CRO = require('../lib/comptoir/equipe/croissance');
+const VI = require('../lib/comptoir/equipe/videos');
+const M3 = require('../lib/comptoir/equipe/modele3d');
+const G = require('../lib/studio/github');
 const { open } = require('../lib/db');
 const { court, nettoie } = require('../lib/util');
 
@@ -56,7 +59,7 @@ function repondrePublic(res, code, obj) {
 async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
 async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
-  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b)), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' } }).catch(() => 0);
@@ -64,18 +67,20 @@ async function vue(db, c, b) {
   return K.publique(b, {
     liens, url: b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null, en_ligne: !!b.publie_le && b.statut === 'en_ligne',
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
-    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr
+    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b)
   });
 }
 async function contexteApercu(db, c, b) {
   const pub = await PUB.lireEtat(db);
   const imgs = (b.images || []).filter((i) => i && i.chemin);
-  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b)), 6 * 3600).catch(() => ({}));
+  const w3 = ((b.modele3d || {}).etat === 'pret' && (b.modele3d || {}).web) || {};
+  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean)), 6 * 3600).catch(() => ({}));
   const k = P.cleDe(c);
   return {
     mode: 'apercu', base: '/b/' + b.slug + '/', origine: 'https://' + (pub.hote || PUB.nomProjet() + '.vercel.app'), api: '/api/comptoir',
     urlImage: (img) => liens[img.chemin] || '', urlImageAbsolue: (img) => liens[img.chemin] || '', urlMarque: (ch) => liens[ch] || '',
     urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f), urlJs: '/api/comptoir?op=vitrine_js&v=' + CLIENT.VERSION,
+    urlModele3d: (f) => (f && f.chemin ? liens[f.chemin] || '' : ''), urlMv: '/api/comptoir?op=mv&v=' + PUB.MV.version, urlMo: '/api/comptoir?op=meshopt',
     vendeur: await PUB.vendeurDe(db, c), test: !!(k && k.mode === 'test'), ventes: K.reglagesDe(b).ventes && !!k, date: new Date()
   };
 }
@@ -93,6 +98,19 @@ async function lecture(req, res, db, q) {
     res.statusCode = 200;
     res.setHeader('Content-Type', 'font/woff2'); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); res.setHeader('Access-Control-Allow-Origin', '*');
     return res.end(fs.readFileSync(path.join(POLICES, f)));
+  }
+  // model-viewer (le produit en 3D) pour l'aperçu et le Comptoir : le même fichier que celui des boutiques
+  if (q.op === 'meshopt') {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+    return res.end(PUB.MV.meshopt);
+  }
+  if (q.op === 'mv') {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', q.v === PUB.MV.version ? 'public, max-age=31536000, immutable' : 'no-cache');
+    return res.end(require('fs').readFileSync(PUB.MV.fichier));
   }
   if (q.op === 'vitrine_js') {
     res.statusCode = 200;
@@ -121,7 +139,7 @@ async function lecture(req, res, db, q) {
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
     const trente = Date.now() - 30 * 86400000;
     return json(res, 200, {
-      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null },
+      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
       poles: K.POLES,
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
       chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm, retractations: nr },
@@ -340,6 +358,11 @@ async function action(req, res, db, e) {
     await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { budget_jour: reglages.budget_jour }), journal: C.ligneJournal(c, 'Budget IA du jour réglé depuis le Comptoir', reglages.budget_jour + ' $'), updated_at: iso() }, { eq: { id: c.id } });
     return json(res, 200, { ok: true, budget_jour: reglages.budget_jour });
   }
+  if (op === 'videos_auto') {
+    const actif = e.actif === true;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_videos_auto: actif }), journal: C.ligneJournal(c, actif ? 'Vidéos du Comptoir : tournage sans attendre (dans le budget du jour)' : 'Vidéos du Comptoir : tournage sur accord'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, videos_auto: actif });
+  }
   if (op === 'radar') {
     const r = await RD.creer(db, c, e);
     if (r.erreur) return json(res, 409, { erreur: r.erreur });
@@ -421,6 +444,30 @@ async function action(req, res, db, e) {
     await PUB.suivre(db).catch(() => null);
     return json(res, 200, { ok: true, avance: false, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
   }
+  // Les pubs vidéo de Kenza : tourner (le devis est réservé sur le budget du jour), suivre, relancer
+  if (op === 'videos_tourner' || op === 'videos_avancer' || op === 'videos_relancer' || op === 'videos_montage') {
+    try {
+      if (op === 'videos_tourner') b = await VI.lancer(db, c, b);
+      else if (op === 'videos_relancer') b = await VI.relancer(db, c, b);
+      else if (op === 'videos_montage') b = await VI.relancerMontage(db, c, b);
+      let avance = false;
+      if (op !== 'videos_montage') { const r = await VI.avancer(db, c, b); b = r.b; avance = r.avance; }
+      return json(res, 200, { ok: true, avance, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
+    } catch (x) {
+      if (x && x.code && /^fal/.test(x.code)) return json(res, 409, { erreur: x.message });
+      return json(res, 409, { erreur: court(x.message, 300) });
+    }
+  }
+  // Le studio 3D d'Élise : refaire le modèle (le vrai produit, depuis ses photos), suivre sa construction
+  if (op === 'modele3d_refaire' || op === 'modele3d_avancer') {
+    try {
+      if (op === 'modele3d_refaire') b = await M3.refaire(db, b);
+      const r = await M3.horsChaine(db, c, b);
+      return json(res, 200, { ok: true, avance: !!(r && r.avance), boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
+    } catch (x) {
+      return json(res, 409, { erreur: court(x.message, 300) });
+    }
+  }
   if (op === 'logo_choisir') {
     const lg = ((b.identite || {}).logos || []);
     const i = Number(e.index);
@@ -439,7 +486,7 @@ async function action(req, res, db, e) {
     if (K.MISSIONS.indexOf(e.etape) < 0) return json(res, 400, { erreur: 'étape inconnue' });
     // une boutique déjà en ligne reste visible telle quelle pendant que l'équipe refait : la nouvelle version remplace
     // l'ancienne à la fin de la chaîne
-    b = await CH.refaire(db, b, e.etape);
+    try { b = await CH.refaire(db, b, e.etape); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
   }
   if (op === 'modifier') {

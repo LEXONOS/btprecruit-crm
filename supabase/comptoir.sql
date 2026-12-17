@@ -128,6 +128,21 @@ create index if not exists hq_comptoir_idees_createur on public.hq_comptoir_idee
 create index if not exists hq_comptoir_idees_statut on public.hq_comptoir_idees (statut);
 alter table public.hq_comptoir_idees enable row level security;
 
+-- Les pubs vidéo de Kenza (décembre 2026) : le plan, le tournage, les vidéos montées
+alter table public.hq_boutiques add column if not exists videos jsonb not null default '{}'::jsonb;
+-- l'espace « comptoir » reçoit aussi les vidéos montées (MP4) et leurs sous-titres ; 50 Mo par fichier
+update storage.buckets
+   set allowed_mime_types = array['image/jpeg', 'image/png', 'image/webp', 'image/svg+xml', 'video/mp4', 'text/plain'],
+       file_size_limit = 52428800
+ where id = 'comptoir';
+
+-- Le studio 3D du Comptoir : le modèle du vrai produit, ses rendus et le contrôle de fidélité (modele3d.js)
+alter table public.hq_boutiques add column if not exists modele3d jsonb;
+-- le stockage accepte aussi les modèles 3D (la fiche produit et sa version iPhone pour la réalité augmentée)
+update storage.buckets
+   set allowed_mime_types = (select array_agg(distinct t) from unnest(coalesce(allowed_mime_types, array[]::text[]) || array['model/gltf-binary', 'model/vnd.usdz+zip']) as t)
+ where id = 'comptoir';
+
 -- La rétractation en ligne (17 décembre 2026) : le lien « Renoncer au contrat ici » de chaque boutique, obligatoire
 -- depuis le 19 juin 2026 (article L. 221-21 et D. 221-5 du Code de la consommation). Le client donne son nom, sa
 -- commande et l'adresse où recevoir l'accusé, confirme, et reçoit aussitôt l'accusé de réception (contenu de la

@@ -1,11 +1,15 @@
 // La porte de l'usine : la seule entrée de la tour ouverte sans session. Elle n'accepte que l'usine (GitHub Actions),
 // qui présente le secret partagé posé par la tour (HQ_USINE_SECRET), et elle ne fait que trois choses : donner la
-// commande d'une vidéo, donner les liens d'envoi de ses fichiers, recevoir son compte rendu. Deux usines : le Studio 3D
-// (commande, televerser, fini) et le montage du studio des créatrices (montage, montage_televerser, montage_fini).
+// commande d'un travail, donner les liens d'envoi de ses fichiers, recevoir son compte rendu. Quatre usines : le Studio
+// 3D des vidéos (commande, televerser, fini), le montage du studio des créatrices (montage, montage_televerser,
+// montage_fini), les pubs vidéo du Comptoir (pub, pub_televerser, pub_fini) et le studio 3D des produits du Comptoir
+// (rendu3d, rendu3d_televerser, rendu3d_partie).
 'use strict';
 const crypto = require('crypto');
 const F = require('../lib/studio/fabrication');
 const FC = require('../lib/createurs/fabrication');
+const VI = require('../lib/comptoir/equipe/videos');
+const M3 = require('../lib/comptoir/equipe/modele3d');
 const { open } = require('../lib/db');
 
 function json(res, code, obj) {
@@ -31,6 +35,16 @@ module.exports = async function (req, res) {
     if (!db) return json(res, 503, { erreur: 'base non branchée' });
     if (req.method === 'GET') {
       const q = req.query || Object.fromEntries(new URL(req.url || '/', 'http://x').searchParams);
+      if (q.op === 'pub') {
+        if (!okId(q.boutique)) return json(res, 400, { erreur: 'demande invalide' });
+        const c = await VI.commande(db, Number(q.boutique));
+        return json(res, c.code, c);
+      }
+      if (q.op === 'rendu3d') {
+        if (!okId(q.boutique) || M3.PARTIES.indexOf(q.partie) < 0) return json(res, 400, { erreur: 'demande invalide' });
+        const c = await M3.commande(db, Number(q.boutique), q.partie);
+        return c ? json(res, 200, c) : json(res, 409, { erreur: 'rien à rendre pour cette boutique' });
+      }
       if (['commande', 'montage'].indexOf(q.op) < 0 || !okId(q.video) || !okLangue(q.langue)) return json(res, 400, { erreur: 'demande invalide' });
       const c = q.op === 'montage' ? await FC.commande(db, Number(q.video), q.langue) : await F.commande(db, Number(q.video), q.langue);
       return json(res, c.code, c);
@@ -39,6 +53,16 @@ module.exports = async function (req, res) {
       let b = req.body;
       if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = {}; } }
       b = b || {};
+      if (b.op === 'pub_televerser' || b.op === 'pub_fini') {
+        if (!okId(b.boutique) || typeof b.jeton !== 'string' || !/^[a-f0-9]{24}$/.test(b.jeton)) return json(res, 400, { erreur: 'demande invalide' });
+        const r = b.op === 'pub_televerser' ? await VI.liensEnvoi(db, Number(b.boutique), b.jeton, Number(b.n), b.fichiers) : await VI.fin(db, Number(b.boutique), b.jeton, b);
+        return json(res, r.code, r);
+      }
+      if (b.op === 'rendu3d_televerser' || b.op === 'rendu3d_partie') {
+        if (!okId(b.boutique) || typeof b.jeton !== 'string' || !/^[a-f0-9]{24}$/.test(b.jeton) || M3.PARTIES.indexOf(b.partie) < 0) return json(res, 400, { erreur: 'demande invalide' });
+        const r = b.op === 'rendu3d_televerser' ? await M3.liensEnvoi(db, Number(b.boutique), b.jeton, b.partie, b.fichiers) : await M3.partie(db, Number(b.boutique), b.jeton, b);
+        return json(res, r.code, r);
+      }
       if (!okId(b.video) || !okLangue(b.langue) || typeof b.jeton !== 'string') return json(res, 400, { erreur: 'demande invalide' });
       if (b.op === 'televerser') { const r = await F.liensEnvoi(db, Number(b.video), b.langue, b.jeton, b.fichiers); return json(res, r.code, r); }
       if (b.op === 'fini') { const r = await F.fin(db, Number(b.video), b.langue, b.jeton, b); return json(res, r.code, r); }

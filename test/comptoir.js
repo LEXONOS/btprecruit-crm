@@ -38,6 +38,12 @@ const comptoir = require('../api/comptoir');
 const FAL = require('../lib/createurs/fal');
 const CJ = require('../lib/comptoir/cj');
 const E = require('../lib/comptoir/economie');
+const G = require('../lib/studio/github');
+const VID = require('../lib/comptoir/equipe/videos');
+const usine = require('../api/usine');
+const PUBV = require('../usine/pub');
+process.env.HQ_USINE_SECRET = 'u'.repeat(40);
+process.env.HQ_GITHUB_TOKEN = 'ghp_test_usine';
 const SEOM = require('../lib/comptoir/equipe/seo');
 const CRO = require('../lib/comptoir/equipe/croissance');
 const DAm = require('../lib/comptoir/directions');
@@ -115,7 +121,8 @@ function sortieDe(outil, prompt) {
   if (outil === 'naming') return { candidats: [{ nom: 'Lumina', type: 'evocateur', raison: 'lumière', conflit: true, risques: 'Marque de luminaires existante', score: 9 }, { nom: 'Lumo', type: 'invente', raison: 'lumière, court', conflit: false, score: 9 }, { nom: 'Liseo', type: 'evocateur', raison: 'lire', score: 8 }, { nom: 'Lumo', type: 'invente', raison: 'doublon', score: 1 }], slogan: 'La lumière qui lit avec vous', slogans_alternatifs: ['Lisez, il dort'], ton: { description: 'Calme et précis.', on_dit: ['Une lumière sur la page.'], on_ne_dit_pas: ['Révolutionnaire !'] }, lexique: { mots_marque: ['page', 'soir'], mots_bannis: ['révolutionnaire'] }, conflits: [{ nom: 'Lumina', constat: 'Luminaires', url: 'https://lumina.test' }] };
   if (outil === 'charte') return { direction: 'atelier', accent: '#C2410C', raison: 'Un objet de chevet chaleureux.', palette: [{ role: 'principale', nom: 'Encre du soir', hex: '#241F1A', usage: 'textes' }, { role: 'accent', nom: 'Braise', hex: '#C2410C', usage: 'boutons' }, { role: 'fond', nom: 'Papier', hex: '#F6F1E8', usage: 'fond' }, { role: 'neutre', nom: 'faux', hex: 'rouge', usage: 'x' }], typo_titres: 'youngserif', typo_texte: 'albert', typo_logo: 'fraunces', logo_poids: 640, logo_casse: 'normale', logo_espacement: -0.01, hero: 'immersif', photo: { lumiere: 'Lumière chaude de fin de soirée', decors: ['Chambre', 'Livre ouvert'], cadrages: ['Plongée sur la page'], a_eviter: ['Studio blanc'] }, iconographie: 'Traits fins', regles: { faire: ['Beaucoup d\'air'], ne_pas_faire: ['Fonds criards'] } };
   if (outil === 'logos') return { pistes: [{ nom: 'La goutte de lumière', idee: 'Une goutte qui éclaire une page', forme: 'symbole', symbole_prompt: 'a drop of light over an open book', couleur: 'accent', pourquoi: 'La lumière qui tombe sur la page.' }, { nom: 'Le L', idee: 'Un L en faisceau', forme: 'monogramme', symbole_prompt: 'letter L as a light beam', couleur: 'les_deux', pourquoi: 'Simple.' }, { nom: 'Le nom seul', idee: 'Le nom dessiné', forme: 'mot_seul', symbole_prompt: '', couleur: 'encre', pourquoi: 'Le plus sûr.' }] };
-  if (outil === 'rendus') return { scenes: [{ titre: 'Le lit le soir', prompt: 'A woman reading in bed at night, the clip lamp on the book, partner sleeping', format: '16:9', usage: 'ouverture', alt: 'La lampe pincée sur un livre, la nuit' }, { titre: 'La table de chevet', prompt: 'Bedside table', format: '4:5', usage: 'galerie', alt: 'La lampe sur la table de chevet' }, { titre: 'Les mains', prompt: 'Hands clipping the lamp', format: '4:5', usage: 'galerie', alt: 'La pince en main' }, { titre: 'Carré', prompt: 'Flat lay', format: '1:1', usage: 'reseaux', alt: 'Vue de dessus' }] };
+  if (outil === 'vues_3d') return { possible: true, raison: 'Deux photos nettes du produit seul, de face et de trois-quarts.', vues: [{ image: 0, angle: 'face' }, { image: 1, angle: 'trois_quarts' }, { image: 0, angle: 'dos' }, { image: 9, angle: 'droite' }], matiere: 'plastique mat, col flexible en métal' };
+  if (outil === 'verdict_3d') return CLAUDE.infidele ? { fidele: true, note: 5, ecarts: ['La pince est noire sur les photos, grise sur le modèle'], resume: 'La couleur de la pince ne correspond pas.' } : { fidele: true, note: 8, ecarts: [], resume: 'Forme, couleurs et pince conformes aux photos.' };
   if (outil === 'strategie_seo') return { principal: { mot_cle: 'Lampe de lecture à pince', intention: 'transactionnelle', volume: 'moyen', difficulte: 3, pourquoi: 'Réaliste' }, secondaires: [{ mot_cle: 'lampe pour lire au lit', intention: 'commerciale', volume: 'moyen', difficulte: 2 }], longue_traine: ['lampe lecture sans déranger'], questions: ['Quelle lampe pour lire au lit sans déranger ?'], serp: { resultats: ['Amazon', 'comparatifs'], lecture: 'Des comparatifs : place pour un guide.' }, balises: { title: 'Lampe de lecture à pince rechargeable | Lumo', description: 'Lampe de lecture à pince : une lumière chaude sur la page, 40 h d\'autonomie, sans réveiller votre voisin. Livraison offerte.', h1: 'Lampe de lecture à pince' }, guides: [{ titre: 'Comment lire au lit sans déranger', mot_cle: 'lire au lit sans déranger', angle: 'Le couple', plan: ['La lumière', 'La position'] }, { titre: 'Quelle lampe pour lire le soir', mot_cle: 'lampe pour lire le soir', angle: 'Comparatif', plan: [] }, { titre: 'Lumière chaude ou froide pour lire', mot_cle: 'lumière chaude lecture', angle: 'Les yeux', plan: [] }], sources: [] };
   if (outil === 'guides') { const para = 'Une lampe de lecture bien placée éclaire la page sans inonder la pièce, et votre voisin continue de dormir pendant que vous tournez les pages tranquillement. '; const g = (t) => ({ titre: t, description: 'Nos conseils pour ' + t.toLowerCase() + '.', chapo: 'La réponse courte : une lumière chaude, dirigée vers la page. Voici comment faire.', sections: [1, 2, 3, 4].map((k) => ({ titre: 'Partie ' + k + ' de ' + t, paragraphes: [para.repeat(5), para.repeat(4)], liste: ['Un conseil', 'Un autre'] })), faq: [{ q: 'Combien de lumens ?', r: 'Entre 50 et 100 suffisent.' }], appel: 'Lumo éclaire la page, pas la chambre.' }); return { guides: [g('Comment lire au lit sans déranger'), g('Quelle lampe pour lire le soir'), g('Lumière chaude ou froide pour lire')] }; }
   if (outil === 'google_ads') return { strategie: 'Une campagne Recherche serrée sur la lecture au lit, puis Shopping.', groupes: [{ nom: 'Lampe lecture lit', mots_cles: [{ texte: 'lampe de lecture pince', correspondance: 'exacte' }, { texte: 'lampe pour lire au lit', correspondance: 'expression' }], titres: ['Lampe de lecture à pince', 'Lisez sans réveiller', 'Livraison offerte', 'Ce titre est beaucoup trop long pour Google Ads', '40 h d\'autonomie'], descriptions: ['Une lumière chaude sur la page, pas dans la chambre. 40 h d\'autonomie.', 'Pince 4 cm, 3 teintes, recharge USB-C. 30 jours pour changer d\'avis.'], chemins: ['lampe lecture', 'a-pince'] }], negatifs: ['gratuit', 'occasion'], accroches: ['Livraison offerte', 'Retours 30 jours', 'Une accroche beaucoup trop longue ici'], liens_annexes: [{ texte: 'Nos guides', ligne1: 'Lire au lit', ligne2: 'Sans déranger', page: 'guide' }], shopping: { titre_produit: 'Lampe de lecture à pince rechargeable Lumo, lumière chaude, 40 h', conseils: ['Photo sur fond blanc'] }, calendrier: [{ jour: 'J1', action: 'Lancer en pause, vérifier, activer' }] };
@@ -123,6 +130,26 @@ function sortieDe(outil, prompt) {
   if (outil === 'rapport') return { resume: 'La boutique est en ligne, la marge tient au scénario bon. Décision : monter le prix à 31,90 € ou vendre des lots.', etat: [{ pole: 'Marque', statut: 'pret', detail: 'Logo et charte prêts' }], decisions: [{ decision: 'Ouvrir les ventes', pourquoi: 'Tout est prêt', qui: 'louis' }], risques: [{ risque: 'Coût de pub', impact: 4, parade: 'Lots' }], plan: [{ semaine: 1, objectif: '20 ventes', actions: ['Lancer TikTok'] }], kpi: [{ nom: 'Coût par vente', cible: '< 21 €', frequence: 'chaque jour' }] };
   if (outil === 'radar') return { produits: [{ nom: 'Lampe de lecture à pince', niche: 'Lecteurs du soir en couple', description: 'Une lampe à pince', probleme: 'La lumière réveille', pourquoi: ['Douleur forte', 'Démontrable'], public: 'Lecteurs', preuves: ['10 M de vues #booktok (décembre 2026)'], demande: 4, tendance: 'hausse', concurrence: 3, demonstrable: 5, risque: 2, risques: ['Batterie'], prix_marche_bas: 15, prix_marche_haut: 45, prix_conseille: 31.5, cout_achat_eur: 4.7, port_eur: 2, entrepot: 'chine', saisonnalite: 'Noël', angle: 'Lire sans réveiller', strategie: 'Lots de 2 pour les couples', structure_site: ['Héros immersif', 'Avant après'], idees_pub: ['Le voisin qui dort'], mots_cles_en: 'clip book light', lien_fournisseur: 'https://fr.aliexpress.com/item/1005003.html', sources: [{ titre: 'TikTok', url: 'https://www.tiktok.com/tag/booktok' }] }, { nom: 'Gourde filtrante', niche: 'Randonneurs', probleme: 'Eau', pourquoi: ['Utile'], demande: 3, tendance: 'stable', concurrence: 5, demonstrable: 2, risque: 4, prix_conseille: 19.9, cout_achat_eur: 9, port_eur: -1, entrepot: 'chine', angle: 'Boire partout', mots_cles_en: 'filter bottle', lien_fournisseur: '' }, { nom: 'Produit sans coût', niche: 'x', probleme: 'x', pourquoi: [], demande: 3, tendance: 'stable', concurrence: 3, demonstrable: 3, risque: 3, prix_conseille: 20, cout_achat_eur: 0, entrepot: 'chine', angle: 'x', mots_cles_en: 'x' }], tendances: ['Booktok'], methode: 'TikTok et Amazon.' };
   if (outil === 'relecture') return { note: 8.5, corrections: [{ champ: 'accroche', avant: 'Votre voisin dort, vous lisez.', apres: 'Votre voisin dort. Vous lisez.', raison: 'rythme' }, { champ: 'puces.2', avant: 'Se pince partout', apres: 'Se pince sur le lit, le bureau, le livre', raison: 'concret' }, { champ: 'details.0.texte', avant: 'texte qui n\'existe pas', apres: 'x', raison: 'test' }], alertes: ['Vérifie le marquage CE de la batterie avant de vendre.'], bloquant: !!CLAUDE.bloque, raison_blocage: CLAUDE.bloque ? 'promesse de santé' : '' };
+  if (outil === 'videos_pub') return {
+    banque: [
+      { id: 'p1', source: 'plan3d', plan3d: 'tour', idee: 'La lampe tourne sur elle-même' },
+      { id: 'p2', source: 'photo', image: 0, mouvement: 'zoom_avant', idee: 'La vraie photo de la lampe noire' },
+      { id: 'p3', source: 'plan3d', plan3d: 'revele', idee: 'La lampe sort du noir' },
+      { id: 'p4', source: 'plan3d', plan3d: 'approche', idee: 'Gros plan sur la pince' },
+      { id: 'p5', source: 'photo', image: 42, idee: 'Une photo qui n\'existe pas' },
+      { id: 'p6', source: 'image_ia', idee: 'Une scène inventée au lit' },
+      { id: 'p7', source: 'photo', image: 4, mouvement: 'travelling', idee: 'La lampe crème' }
+    ],
+    pubs: [
+      { nom: 'Le voisin qui dort', angle: 'Le voisin qui dort', accroche: 'Tu lis, il dort ?', voix: 'Jessica', cta: 'Lien dans la bio', legende: 'Lire au lit sans réveiller personne.', hashtags: ['lecture', '#booktok', 'lampe de lecture', '#'], repliques: [
+        { texte: 'Ta lampe de chevet réveille tout le monde ?', plan: 'p2' }, { texte: 'Cette lampe à pince n\'éclaire que tes pages', plan: 'p1', ecran: 'Juste tes pages' },
+        { texte: 'Lumière chaude, trois intensités.', plan: 'P4' }, { texte: 'Clique sur le lien.', plan: 'p3' }] },
+      { nom: 'La batterie', angle: 'Autonomie', accroche: 'Une charge, une semaine', voix: 'Inconnue', cta: '', legende: '', hashtags: [], repliques: [
+        { texte: 'Une charge et elle tient une semaine.', plan: 'p7' }, { texte: 'Elle se pince sur n\'importe quel livre.', plan: 'p4' }, { texte: '29,90 euros, livraison offerte.', plan: 'p1' }] },
+      { nom: 'Trop courte', repliques: [{ texte: 'Une.', plan: 'p1' }] }
+    ],
+    musique: { prompt: 'Warm lo-fi beat, 90 bpm, instrumental' }
+  };
   throw new Error('outil inconnu ' + outil + ' ' + prompt.slice(0, 40));
 }
 CL.forcer(async (url, o) => {
@@ -135,10 +162,32 @@ CL.forcer(async (url, o) => {
   return enFlux({ model: body.model, content: [{ name: outil, input: sortieDe(outil, prompt) }] });
 });
 
-// fal : Recraft V4.1 (symboles SVG) et Nano Banana 2.1 (mises en scène), et leurs fichiers
+// fal : Recraft V4.1 (symboles SVG), Meshy 7.1 (le modèle 3D), les voix et la musique, et leurs fichiers
 const FALX = { appels: [], n: 0 };
 function jpeg(w, h, graine) { const b = Buffer.alloc(40); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; b[3] = 0xc0; b.writeUInt16BE(17, 4); b[6] = 8; b.writeUInt16BE(h, 7); b.writeUInt16BE(w, 9); crypto.createHash('sha256').update(String(graine)).digest().copy(b, 12, 0, 28); return b; }
+const FALQ = { jobs: new Map() };
 FAL.forcer(async (url, o) => {
+  if (/^https:\/\/queue\.fal\.run\//.test(url)) {
+    const u = new URL(url);
+    if ((o.method || 'GET') === 'POST') {
+      const modele = u.pathname.slice(1), corps = JSON.parse(o.body);
+      FALX.appels.push({ modele, corps, file: true });
+      const k = ++FALX.n, idr = 'req-' + k, base = 'https://queue.fal.run/' + modele.split('/').slice(0, 2).join('/') + '/requests/' + idr;
+      FALQ.jobs.set(idr, { modele, corps, vu: 0, k });
+      return repJson(200, { request_id: idr, status_url: base + '/status', response_url: base });
+    }
+    const m = /\/requests\/(req-\d+)(\/status)?$/.exec(u.pathname);
+    const j = m && FALQ.jobs.get(m[1]);
+    if (!j) return repJson(404, { detail: 'inconnue' });
+    if (m[2]) { j.vu++; return repJson(200, j.vu < 2 ? { status: 'IN_PROGRESS' } : j.corps.camera_trajectory ? { status: 'COMPLETED', error: 'génération ratée' } : { status: 'COMPLETED' }); }
+    const f = 'https://v3.fal.media/files/test/';
+    if (/bria/.test(j.modele)) return repJson(200, { image: { url: f + 'cadre-' + j.k + '.jpg', width: 1080, height: 1920 }, seed: 1 });
+    if (/camera-controls|image-to-video/.test(j.modele)) return repJson(200, { video: { url: f + 'plan-' + j.k + '.mp4' } });
+    if (/tts/.test(j.modele)) return repJson(200, { audio: { url: f + 'voix-' + j.k + '.mp3' }, timestamps: j.corps.text.split(/\s+/).map((w, i) => ({ text: w, start: 0.1 + i * 0.35, end: 0.38 + i * 0.35 })) });
+    if (/music/.test(j.modele)) return repJson(200, { audio: { url: f + 'musique-' + j.k + '.mp3' } });
+    if (/meshy/.test(j.modele)) return repJson(200, { model_glb: { url: f + 'modele-' + j.k + '.glb' }, model_urls: { glb: { url: f + 'modele-' + j.k + '.glb' }, usdz: { url: f + 'modele-' + j.k + '.usdz' } }, thumbnail: { url: f + 'apercu-' + j.k + '.png' } });
+    return repJson(404, { detail: 'modèle inconnu' });
+  }
   if (/^https:\/\/fal\.run\//.test(url)) {
     const modele = url.replace('https://fal.run/', ''), corps = JSON.parse(o.body);
     FALX.appels.push({ modele, corps });
@@ -151,6 +200,18 @@ FAL.forcer(async (url, o) => {
   if (/\.jpg$/.test(url)) { const b = jpeg(1600, 2000, url); return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
   return repJson(404, {});
 });
+// GitHub : les usines (rendus 3D, montage des pubs) se lancent (workflow_dispatch)
+const GHX = [];
+G.forcer(async (url, o) => { GHX.push({ url, corps: o.body ? JSON.parse(o.body) : null }); return { ok: true, status: 204, text: async () => '' }; });
+// la porte de l'usine (api/usine.js), avec ou sans le bon secret
+async function porteUsine(methode, corps, secret) {
+  const req = { method: methode, headers: { 'x-usine': secret === undefined ? process.env.HQ_USINE_SECRET : secret }, query: methode === 'GET' ? corps : undefined, body: methode === 'POST' ? corps : undefined, url: '/api/usine' };
+  let code = 0, txt = '';
+  const res = { setHeader() {}, end(t) { txt = t; }, set statusCode(c) { code = c; }, get statusCode() { return code; } };
+  await usine(req, res);
+  return { code, d: JSON.parse(txt || '{}') };
+}
+
 // CJ Dropshipping : un jeton, une recherche, une variante en stock en Allemagne, le port depuis la Chine et l'Allemagne
 const CJX = { appels: [] };
 CJ.forcer(async (url, o) => {
@@ -475,15 +536,64 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(FALX.appels[0].corps.colors.length === 1 && FALX.appels[0].corps.colors[0].r === b.da.palette.accent.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16))[0] && /no text/.test(FALX.appels[0].corps.prompt), 'aux couleurs de la charte, sans texte');
   const svgLogo = STOCK.get(lgs[0].fichiers.horizontal).toString();
   vrai(/<svg/.test(svgLogo) && !/script/.test(svgLogo) && /<path/.test(svgLogo) && STOCK.has(lgs[0].fichiers.monogramme), 'le logo horizontal est rangé, assaini, le monogramme aussi');
-  r = await api('POST', { op: 'avancer', id });
-  egal([r.d.encore, r.d.boutique.etape], [true, 'rendus'], 'Élise écrit les scènes');
-  r = await api('POST', { op: 'avancer', id });
-  egal([r.d.encore, r.d.boutique.chaine.find((x) => x.id === 'rendus').note], [true, '2 photo(s) d\'ambiance sur 4'], 'deux scènes par passage');
+  // Élise, le studio 3D : les vraies photos choisies, le modèle chez fal, les rendus à l'usine, le contrôle de fidélité
+  const vieillir = async (mission) => { const x = await db.one('hq_boutiques', { eq: { id } }); x.chaine[mission].depuis = new Date(Date.now() - 3600000).toISOString(); await db.update('hq_boutiques', { chaine: x.chaine }, { eq: { id } }); };
+  const avantQ3 = FALX.appels.filter((x) => x.file).length;
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
-  const gen = b.images.filter((i) => i.genere);
-  egal([gen.length, gen.every((i) => i.role === 'ambiance' && i.garde), b.etape, b.da.hero, b.da.polices.titre], [4, true, 'mots_cles', 'immersif', 'youngserif'], 'quatre photos d\'ambiance, la grande image d\'ouverture prend le relais, les polices restent');
-  vrai(FALX.appels.filter((x) => /nano-banana/.test(x.modele)).every((x) => x.corps.image_urls.length === 2 && x.corps.image_urls.every((u) => /stockage\.test/.test(u)) && /exactly as in the reference/.test(x.corps.prompt)), 'chaque scène part des vraies photos du produit');
+  const q3 = FALX.appels.filter((x) => x.file).slice(avantQ3);
+  egal([r.d.boutique.etape, r.d.boutique.chaine.find((x) => x.id === 'rendus').etat, b.modele3d.etat, b.modele3d.vues.map((v) => v.angle), q3.length, q3[0].modele, b.modele3d.reserve], ['rendus', 'en_cours', 'modele', ['face', 'trois_quarts'], 1, 'fal-ai/meshy/v7.1/multi-image-to-3d', 1.2],
+    'Élise choisit deux vraies photos (le doublon et le numéro inventé tombent), le modèle 3D part chez Meshy, son prix réservé');
+  vrai(q3[0].corps.image_urls.length === 2 && q3[0].corps.image_urls.every((u) => /^https:\/\/stockage\.test\/b\/\d+\/[0-9a-f]{40}\.(png|jpg|webp)$/.test(u)) && q3[0].corps.should_texture && q3[0].corps.enable_pbr, 'le modèle part des vraies photos du fournisseur, avec textures et matières');
+  vrai(CLAUDE.appels[CLAUDE.appels.length - 1].outil === 'vues_3d' && (CLAUDE.appels[CLAUDE.appels.length - 1].prompt.match(/\[image https:\/\/stockage\.test\//g) || []).length === 2, 'Élise regarde les deux vraies photos (pas celle couverte de texte) avant de choisir');
+  r = await api('POST', { op: 'avancer', id });
+  egal(r.d.avance, false, 'le studio 3D se repasse au bout de 40 secondes, pas avant');
+  await vieillir('rendus'); await api('POST', { op: 'avancer', id });
+  egal((await db.one('hq_boutiques', { eq: { id } })).modele3d.etat, 'modele', 'fal construit encore');
+  await vieillir('rendus'); r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const g3 = GHX.filter((x) => /comptoir-3d\.yml\/dispatches$/.test(x.url));
+  egal([b.modele3d.etat, /modele-\d+\.glb$/.test(b.modele3d.fal.glb), /modele-\d+\.usdz$/.test(b.modele3d.fal.usdz), b.modele3d.depense, g3.length, g3[0].corps.inputs.boutique, r.d.boutique.chaine.find((x) => x.id === 'rendus').etat], ['usine', true, true, 1.2, 1, String(id), 'en_cours'],
+    'le modèle reçu (GLB et version iPhone), l\'usine de rendu lancée sur GitHub Actions, la mission attend');
+  // l'usine : la commande de chaque partie, les liens d'envoi, les comptes rendus
+  egal((await porteUsine('GET', { op: 'rendu3d', boutique: String(id), partie: 'fixe' }, 'mauvais')).code, 401, 'la porte de l\'usine 3D refuse un mauvais secret');
+  const c3 = (await porteUsine('GET', { op: 'rendu3d', boutique: String(id), partie: 'fixe' })).d;
+  egal([/^[a-f0-9]{24}$/.test(c3.jeton), c3.partie, c3.nom, /modele-\d+\.glb$/.test(c3.glb), /modele-\d+\.usdz$/.test(c3.usdz), c3.couleurs.fond, /^#[0-9a-f]{6}$/i.test(c3.couleurs.accent)], [true, 'fixe', 'Lumo', true, true, '#E6E6E8', true], 'la commande de l\'usine : le modèle de fal, le nom, les couleurs de la charte');
+  egal([(await porteUsine('GET', { op: 'rendu3d', boutique: String(id), partie: 'tour' })).d.usdz, (await porteUsine('GET', { op: 'rendu3d', boutique: String(id), partie: 'tout' })).code], [null, 400], 'un plan animé n\'a pas besoin de la version iPhone ; une partie inventée est refusée');
+  const deposer3d = async (partie, fichiers) => {
+    const x = await porteUsine('POST', { op: 'rendu3d_televerser', boutique: id, jeton: c3.jeton, partie, fichiers: fichiers.map(([nom, buf]) => ({ nom, taille: buf.length })) });
+    fichiers.forEach(([nom, buf]) => { if (x.d.chemins && x.d.chemins[nom]) STOCK.set(x.d.chemins[nom], buf); });
+    return x;
+  };
+  const glb3 = Buffer.concat([Buffer.from('glTF'), crypto.randomBytes(60)]), usdz3 = Buffer.concat([Buffer.from('PK\x03\x04'), crypto.randomBytes(60)]);
+  let r3 = await deposer3d('fixe', ['face', 'droite', 'dos', 'gauche', '34'].map((v) => ['controle-' + v + '.jpg', jpeg(640, 640, 'controle' + v)]).concat([1, 2, 3, 4].map((k) => ['pack-' + k + '.jpg', jpeg(1400, 1400, 'pack' + k)]), [['modele.glb', glb3], ['modele.usdz', usdz3]]));
+  egal([r3.code, Object.keys(r3.d.liens).length, r3.d.chemins['modele.glb'], r3.d.types.glb, r3.d.types.usdz], [200, 11, 'b/' + id + '/3d/' + c3.jeton.slice(0, 8) + '-fixe-modele.glb', 'model/gltf-binary', 'model/vnd.usdz+zip'], 'les liens d\'envoi des rendus fixes, dans l\'espace du Comptoir, avec leurs types');
+  egal([(await porteUsine('POST', { op: 'rendu3d_televerser', boutique: id, jeton: c3.jeton, partie: 'fixe', fichiers: [{ nom: 'script.sh', taille: 10 }] })).code,
+    (await porteUsine('POST', { op: 'rendu3d_televerser', boutique: id, jeton: c3.jeton, partie: 'tour', fichiers: [{ nom: 'modele.glb', taille: 10 }] })).code,
+    (await porteUsine('POST', { op: 'rendu3d_televerser', boutique: id, jeton: c3.jeton, partie: 'fixe', fichiers: [{ nom: 'pack-1.jpg', taille: 60 * 1048576 }] })).code,
+    (await porteUsine('POST', { op: 'rendu3d_televerser', boutique: id, jeton: 'f'.repeat(24), partie: 'fixe', fichiers: [] })).code,
+    (await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: 'pas-un-jeton', partie: 'fixe', ok: true })).code],
+    [400, 400, 400, 409, 400], 'un fichier inconnu ou d\'une autre partie, trop lourd, un jeton périmé ou mal formé : refusés');
+  r3 = await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: c3.jeton, partie: 'fixe', ok: true, chemins: Object.assign({}, r3.d.chemins, { 'pack-4.jpg': 'b/999/ailleurs.jpg' }), duree: 140, journal: { echantillons: 48 } });
+  egal([r3.code, r3.d.etat], [200, 'usine'], 'la partie fixe rendue, les plans animés pas encore');
+  for (const p of ['tour', 'approche']) {
+    const x = await deposer3d(p, [['plan.mp4', Buffer.from('plan ' + p)], ['vignette.jpg', jpeg(720, 1280, 'vignette' + p)]]);
+    await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: c3.jeton, partie: p, ok: true, chemins: x.d.chemins, duree: p === 'tour' ? 4 : 3 });
+  }
+  r3 = await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: c3.jeton, partie: 'revele', ok: false, erreur: 'Blender : mémoire insuffisante' });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([r3.d.etat, b.modele3d.usine.parties, b.modele3d.fichiers.packs.length, Object.keys(b.modele3d.fichiers.plans), b.modele3d.fichiers.plans.tour.duree], ['verifier', { fixe: 'ok', tour: 'ok', approche: 'ok', revele: 'echec' }, 3, ['tour', 'approche'], 4],
+    'les quatre parties ont répondu (un chemin hors de sa place est ignoré, un plan raté ne bloque rien) : au contrôle');
+  egal((await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: c3.jeton, partie: 'revele', ok: true, chemins: {} })).code, 409, 'un compte rendu en retard est refusé');
+  // le contrôle : les vraies photos face aux rendus du modèle, sous les mêmes angles
+  await vieillir('rendus');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const v3 = CLAUDE.appels[CLAUDE.appels.length - 1], packs3 = b.images.filter((i) => i.rendu3d);
+  egal([v3.outil, (v3.prompt.match(/\[image /g) || []).length, b.modele3d.etat, b.modele3d.verdict.note, packs3.length, packs3.every((i) => i.role === 'produit' && i.garde && /rendu studio/.test(i.alt)), b.images.map((i) => !!i.rendu3d), b.etape],
+    ['verdict_3d', 7, 'pret', 8, 3, true, [false, true, true, true, false, false], 'mots_cles'], 'Élise compare deux vraies photos et cinq rendus de contrôle : fidèle (8/10), trois packshots entrent dans la galerie après la première vraie photo');
+  egal([b.modele3d.web.glb.sha, b.modele3d.web.usdz.taille, b.images.map((i) => i.ordre)], [IM.sha1(glb3), usdz3.length, [0, 1, 2, 3, 4, 5]], 'le modèle de la fiche produit et sa version iPhone, repérés par leur empreinte ; l\'ordre de la galerie suit');
+  vrai(/Modèle 3D fidèle \(8\/10\) : 3 packshots studio, 2 plan\(s\) animé\(s\)/.test(r.d.boutique.chaine.find((x) => x.id === 'rendus').note) && r.d.boutique.modele3d.etat === 'pret' && r.d.boutique.liens[b.modele3d.fichiers.packs[0]], 'la mission dit ce qui a été fait ; la page lit le studio 3D et ses images');
   // le SEO et les textes : Sofia, Basile, Jeanne, puis l'audit de Hugo
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
@@ -493,6 +603,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(/lampe de lecture à pince/.test(pBasile) && /lire au lit/.test(pBasile) && /La lumière qui réveille/.test(pBasile), 'Basile écrit avec le mot-clé, les mots des clients et la plateforme');
   r = await api('GET', { op: 'apercu', id });
   vrai(r.code === 200 && /data-page="cgv"/.test(r.d.html) && /\/api\/comptoir\?op=police&amp;f=youngserif\.woff2/.test(r.d.html) && /noindex/.test(r.d.html) && /class="logo-img"/.test(r.d.html), 'l\'aperçu : liens internes, polices de la charte, logo dans l\'en-tête, jamais indexé');
+  vrai(/<figure class="vue vue-3d" data-glb="https:\/\/stockage\.test\/b\/\d+\/3d\/[0-9a-f]{8}-fixe-modele\.glb" data-usdz="https:\/\/stockage\.test\/[^"]+-fixe-modele\.usdz"/.test(r.d.html) && /class="ouvrir-3d"/.test(r.d.html) && /class="vignette vignette-3d"/.test(r.d.html) && /op=mv&v=4\.4\.0/.test(r.d.html), 'l\'aperçu montre le produit en 3D en deuxième vue (modèle chargé au toucher, réalité augmentée sur iPhone)');
+  r = await api('GET', { op: 'mv', v: '4.4.0' });
+  vrai(r.code === 200 && /customElements\.define\("model-viewer"|model-viewer/.test(r.txt) && /javascript/.test(r.entetes['content-type']) && /immutable/.test(r.entetes['cache-control']), 'la tour sert model-viewer elle-même (aucun autre site)');
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.etape, b.guides.length, b.guides.every((g) => g.mots >= 700 && /^[a-z0-9-]+$/.test(g.slug))], ['audit', 3, true], 'Jeanne : trois guides de plus de 700 mots');
@@ -523,16 +636,21 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const index = fichierDeploye('b/lumo/index.html');
   vrai(/Bientôt disponible/.test(index) && /<meta name="robots" content="noindex">/.test(index), 'ventes fermées : la boutique se visite, le bouton dit « bientôt », Google n\'indexe pas encore');
   vrai(VC.deploiements[0].files.some((f) => f.file === 'b/lumo/img/' + b.images[0].sha + '.png'), 'les photos sont du déploiement');
-  vrai(VC.deploiements[0].files.some((f) => f.file === 'b/lumo/img/' + gen[0].sha + '.jpg'), 'les photos d\'ambiance aussi');
+  vrai(VC.deploiements[0].files.some((f) => f.file === 'b/lumo/img/' + packs3[0].sha + '.jpg'), 'les packshots du studio 3D aussi');
+  const f3 = VC.deploiements[0].files;
+  vrai(f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(glb3) + '.glb' && f.sha === IM.sha1(glb3)) && f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(usdz3) + '.usdz') && f3.some((f) => f.file === '_c/mv.4.4.0.js') && f3.some((f) => f.file === '_c/meshopt.js') &&
+    new RegExp('data-glb="/b/lumo/3d/' + IM.sha1(glb3) + '\\.glb" data-usdz="/b/lumo/3d/' + IM.sha1(usdz3) + '\\.usdz"').test(index), 'le produit en 3D est en ligne : le modèle, sa version iPhone, la visionneuse, tout servi par la boutique');
   vrai(VC.deploiements[0].files.some((f) => /^_c\/f\/youngserif\.woff2$/.test(f.file)), 'les polices de la charte sont servies par la boutique');
   vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg$/.test(f.file)), 'le logo en en-tête et en icône d\'onglet, ses fichiers déployés');
   vrai(fichierDeploye('b/lumo/guides/' + b.guides[0].slug + '/index.html') !== null && /guides\//.test(fichierDeploye('b/lumo/sitemap.xml')) && /## Guides/.test(fichierDeploye('b/lumo/llms.txt')) && fichierDeploye('b/lumo/flux/google.xml') !== null, 'guides, plan du site, llms.txt et flux Shopping en ligne');
   const vj = JSON.parse(fichierDeploye('vercel.json'));
-  vrai(/connect-src 'self' https:\/\/tour\.test/.test(JSON.stringify(vj)) && vj.images.sizes.length > 3, 'la boutique ne parle qu\'à la tour, les images sont optimisées');
+  vrai(/connect-src 'self' https:\/\/tour\.test blob:/.test(JSON.stringify(vj)) && vj.images.sizes.length > 3, 'la boutique ne parle qu\'à la tour, les images sont optimisées');
+  vrai(/script-src 'self' 'wasm-unsafe-eval';/.test(JSON.stringify(vj)) && !/unsafe-eval'[^;]*'unsafe-eval|'unsafe-eval'/.test(JSON.stringify(vj).replace(/'wasm-unsafe-eval'/g, '')), 'les scripts ne viennent que de la boutique ; le WebAssembly du décodeur 3D est permis, jamais un eval de code');
+  vrai(vj.headers.some((h) => /\.usdz$/.test(h.source) && h.headers.some((x) => x.value === 'model/vnd.usdz+zip')) && vj.headers.some((h) => /\.glb$/.test(h.source) && h.headers.some((x) => x.value === 'model/gltf-binary')), 'les fichiers 3D partent avec leur type (la réalité augmentée de l\'iPhone l\'exige)');
   // le suivi voit le déploiement prêt
   r = await api('POST', { op: 'avancer', id });
   egal([r.d.boutique.chaine.find((x) => x.id === 'mise_en_ligne').etat, !!r.d.boutique.en_ligne, r.d.boutique.url], ['fait', true, 'https://comptoir-boutiques.vercel.app/b/lumo/'], 'la boutique est en ligne');
-  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'plateforme', 'naming', 'charte', 'logos', 'rendus', 'strategie_seo', 'textes', 'guides', 'relecture'], 'seize appels à Claude, un par mission qui écrit ou cherche');
+  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'plateforme', 'naming', 'charte', 'logos', 'vues_3d', 'verdict_3d', 'strategie_seo', 'textes', 'guides', 'relecture'], 'dix-sept appels à Claude : un par mission qui écrit ou cherche, deux pour le studio 3D (choisir les photos, contrôler le modèle)');
   vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.filter((x) => !x.bientot && !x.apres && ['mise_en_ligne', 'audit'].indexOf(x.id) < 0).every((x) => x.cout > 0), 'le coût de chaque mission est noté');
   // la croissance, une fois en ligne : Max (Google Ads), Zoé (Meta et TikTok), Margaux (le rapport)
   egal(r.d.boutique.prochaine, 'pub_google', 'la boutique en ligne passe à la croissance');
@@ -547,14 +665,101 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.dossier.pub_social.regles.budget_test_jour, /14,99 €/.test(b.dossier.pub_social.regles.monter)], [32, true], 'Zoé : les règles pour couper ou monter viennent de la marge');
+  // Kenza : une banque de plans du vrai produit (ses plans 3D prêts, ses vraies photos), trois pubs au plus, le devis calculé par le code
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const pv = b.videos.plan;
+  const pK = CLAUDE.appels[CLAUDE.appels.length - 1].prompt;
+  vrai(/"plan3d":"tour"/.test(pK) && /"plan3d":"approche"/.test(pK) && !/"plan3d":"revele"/.test(pK) && /"type":"rendu3d"/.test(pK), 'Kenza ne voit que ce qui existe : les plans 3D rendus (pas celui qui a raté) et les photos, packshots compris');
+  egal([pv.banque.map((x) => x.id + ':' + x.source + ':' + (x.plan3d || x.image + '/' + x.mouvement)), pv.pubs.length, pv.pubs.map((p) => p.repliques.map((x) => x.plan)), pv.pubs[0].repliques[1].texte, pv.pubs[0].hashtags, pv.pubs[1].voix, pv.pubs[1].cta, pv.plans3d],
+    [['p1:plan3d:tour', 'p2:photo:0/zoom_avant', 'p4:plan3d:approche', 'p7:photo:4/zoom_avant'], 2, [['p2', 'p1', 'p4', 'p7'], ['p7', 'p4', 'p1']], 'Cette lampe à pince n\'éclaire que tes pages.', ['#lecture', '#booktok', '#lampedelecture'], 'Jessica', 'Lien dans la bio', ['tour', 'approche']],
+    'Kenza : le plan 3D raté, la photo inexistante et l\'image inventée tombent, les plans inconnus sont remplacés, les pubs trop courtes aussi');
+  const dv = r.d.boutique.videos.devis, car = pv.pubs.reduce((t, p) => t + p.repliques.reduce((u, x) => u + Array.from(x.texte).length + 1, 0), 0);
+  egal([dv.caracteres, dv.detail.voix, dv.detail.musique, dv.total, r.d.boutique.videos.devis_hd], [car, K.arrondi(car * 0.08 / 1000), 0.6, K.arrondi(K.arrondi(car * 0.08 / 1000) + 0.6), undefined], 'le devis : les voix au caractère et une musique, rien pour les images (elles existent déjà)');
+  vrai(/2 pubs écrites sur 4 plans du vrai produit \(2 en 3D, 2 photos\)/.test(r.d.boutique.chaine.find((x) => x.id === 'videos').note) && !r.d.boutique.videos.tournage, 'la préparation attend le feu vert de Louis');
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.dossier.rapport.decisions.length, b.dossier.rapport.plan.length, r.d.boutique.prochaine], [1, 1, null], 'Margaux rend le rapport ; la chaîne est complète');
   // le dossier de marque : un document imprimable avec tout le travail de l'équipe
   r = await api('GET', { op: 'dossier', id });
   const dos = r.d.html;
-  vrai(r.code === 200 && ['La synthèse', 'L\'économie de la boutique', 'Le comparatif fournisseurs', 'Le marché et la niche', 'La concurrence', 'La voix du client', 'La plateforme de marque', 'Le nom et la voix', 'La charte graphique', 'Le logo', 'Les photos d\'ambiance', 'Le référencement', 'Google Ads', 'Meta et TikTok', 'Le plan à 30 jours', 'Les sources'].every((x) => dos.indexOf(x.replace(/'/g, '&#39;')) >= 0), 'le dossier a ses seize parties');
+  vrai(r.code === 200 && ['La synthèse', 'L\'économie de la boutique', 'Le comparatif fournisseurs', 'Le marché et la niche', 'La concurrence', 'La voix du client', 'La plateforme de marque', 'Le nom et la voix', 'La charte graphique', 'Le logo', 'Le studio 3D', 'Le référencement', 'Google Ads', 'Meta et TikTok', 'Le plan à 30 jours', 'Les sources'].every((x) => dos.indexOf(x.replace(/'/g, '&#39;')) >= 0), 'le dossier a ses seize parties');
   vrai(/Carte de positionnement/.test(dos) && /21,42/.test(dos) && /https:\/\/stockage\.test\/b\/\d+\/marque\//.test(dos) && !/<script>/.test(dos.replace(/<script>alert/g, 'X')) && !/undefined|NaN/.test(dos), 'chiffres, carte, logos ; rien de cassé');
+
+  /* 4 ter. Kenza tourne (fal : cadrage, plans, voix horodatées, musique) puis l'usine monte (GitHub Actions) */
+  {
+    const mh = VID.motsHorodates;
+    egal([mh([{ word: 'a', start_time: 100, end_time: 400 }, { word: 'b', start_time: 450, end_time: 900 }]), mh({ characters: ['O', 'k', ' ', 'g', 'o'], character_start_times_seconds: [0, 0.1, 0.2, 0.3, 0.4], character_end_times_seconds: [0.1, 0.2, 0.3, 0.4, 0.5] }), mh({ x: 1 })],
+      [[{ m: 'a', t0: 0.1, t1: 0.4 }, { m: 'b', t0: 0.45, t1: 0.9 }], [{ m: 'Ok', t0: 0, t1: 0.2 }, { m: 'go', t0: 0.3, t1: 0.5 }], []], 'les mots horodatés lus sous toutes leurs formes (millisecondes, lettres)');
+    const hz = PUBV.horodater({ repliques: [{ texte: 'Un deux trois.' }, { texte: 'Quatre cinq.' }], voix: { mots: [] } }, 3);
+    const hz2 = PUBV.horodater({ repliques: [{ texte: 'Il coûte 29,90 €.' }], voix: { mots: [{ m: 'Il', t0: 0, t1: 0.2 }, { m: 'coûte', t0: 0.2, t1: 0.5 }, { m: 'vingt-neuf', t0: 0.5, t1: 1 }, { m: 'euros', t0: 1, t1: 1.3 }, { m: 'quatre-vingt-dix.', t0: 1.3, t1: 2 }] } }, 2.2);
+    const croissant = (xs) => xs.every((w, i) => w.t1 > w.t0 && (i === 0 || w.t0 >= xs[i - 1].t0));
+    vrai(hz.length === 5 && croissant(hz) && hz[4].t1 <= 3 / 1.05 && hz[3].r === 1 && hz2.length === 4 && croissant(hz2) && hz2[3].t1 <= 2 / 1.05 + 0.01, 'l\'usine cale chaque mot du texte sur la voix (horodatage absent ou découpé autrement)');
+    vrai(PUBV.adresseAutorisee(new URL('https://v3.fal.media/files/x.mp4')) && PUBV.adresseAutorisee(new URL('https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/sign/comptoir/b/1/marque/x.svg?token=1')) && !PUBV.adresseAutorisee(new URL('https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/sign/studio/crea/1/x.mp4')) && !PUBV.adresseAutorisee(new URL('http://v3.fal.media/x')) && !PUBV.adresseAutorisee(new URL('https://evil.test/x.mp4')), 'l\'usine ne télécharge que chez fal et dans l\'espace du Comptoir');
+  }
+  r = await api('POST', { op: 'budget', budget_jour: 60 });
+  // des pubs qui comptent sur un plan 3D disparu ne partent pas
+  {
+    const bx = await db.one('hq_boutiques', { eq: { id } }), sauve = bx.modele3d, m2 = JSON.parse(JSON.stringify(sauve));
+    delete m2.fichiers.plans.tour;
+    await db.update('hq_boutiques', { modele3d: m2 }, { eq: { id } });
+    r = await api('POST', { op: 'videos_tourner', id });
+    vrai(r.code === 409 && /plans 3D/.test(r.d.erreur), 'pas de préparation si un plan 3D des pubs manque : rien n\'est dépensé');
+    await db.update('hq_boutiques', { modele3d: sauve }, { eq: { id } });
+  }
+  const avantQ = FALX.appels.filter((x) => x.file).length;
+  r = await api('POST', { op: 'videos_tourner', id });
+  egal([r.code, r.d.boutique.videos.tournage.etat, r.d.boutique.videos.tournage.reserve], [200, 'tournage', r.d.boutique.videos.devis.total], 'la préparation part, le devis est réservé sur le budget du jour');
+  const q1 = FALX.appels.filter((x) => x.file).slice(avantQ);
+  egal([q1.filter((x) => /tts/.test(x.modele)).length, q1.filter((x) => /music/.test(x.modele)).length, q1.length], [2, 1, 3], 'seulement les deux voix et la musique : aucune image n\'est générée');
+  vrai(q1.filter((x) => /tts/.test(x.modele)).every((x) => x.corps.timestamps === true && x.corps.language_code === 'fr' && x.corps.voice === 'Jessica'), 'les voix demandent l\'heure de chaque mot, en français');
+  r = await api('POST', { op: 'videos_tourner', id });
+  egal(r.code, 409, 'une préparation en cours ne se relance pas');
+  r = await api('POST', { op: 'refaire', id, etape: 'videos' });
+  egal(r.code, 409, 'pas de nouveau plan pendant la préparation');
+  for (let k = 0; k < 8; k++) { r = await api('POST', { op: 'videos_avancer', id }); if (r.d.boutique.videos.tournage.etat !== 'tournage') break; }
+  const tv = r.d.boutique.videos.tournage, gp = GHX.filter((x) => /comptoir-pub\.yml\/dispatches$/.test(x.url));
+  egal([tv.etat, tv.progres.voix, tv.progres.musique, tv.montage.etat, gp.length, gp[0].corps.inputs.boutique, gp[0].corps.ref], ['montage', [2, 2], 1, 'demande', 1, String(id), 'main'], 'voix et musique prêtes : l\'usine de montage est lancée sur GitHub Actions');
+  vrai(Math.abs(tv.depense - (r.d.boutique.videos.devis.detail.voix + 0.6)) < 0.011, 'la dépense : les voix et la musique, rien d\'autre');
+  // l'usine vient chercher la commande, demande ses liens d'envoi, rend compte
+  egal((await porteUsine('GET', { op: 'pub', boutique: String(id) }, 'mauvais')).code, 401, 'la porte de l\'usine refuse un mauvais secret');
+  const cmd = (await porteUsine('GET', { op: 'pub', boutique: String(id) })).d;
+  egal([cmd.pubs.length, /^https:\/\/stockage\.test\/b\/\d+\/3d\/[0-9a-f]{8}-tour-plan\.mp4$/.test(cmd.plans.p1.video), cmd.plans.p1.image, /-approche-plan\.mp4$/.test(cmd.plans.p4.video), cmd.plans.p2.video, /^https:\/\/stockage\.test\/b\/\d+\/[0-9a-f]{40}\.(png|jpg|webp)$/.test(cmd.plans.p2.image), cmd.plans.p2.mouvement, cmd.plans.p7.mouvement, cmd.pubs[0].voix.mots.length, cmd.pubs[0].fin.prix, /Retours 30 jours/.test(cmd.pubs[0].fin.ligne), cmd.marque.polices.texte, /^https:\/\/stockage\.test\/b\/\d+\/marque\//.test(cmd.marque.logo), /^https:\/\/v3\.fal\.media\/files\/test\/musique-/.test(cmd.musique)],
+    [2, true, null, true, null, true, 'zoom_avant', 'zoom_avant', 25, '29,90 €', true, DA.policesDe(b.da).texte === 'fraunces' ? 'inter' : DA.policesDe(b.da).texte, true, true], 'la commande : les plans 3D en vidéo, les vraies photos et leur zoom, les voix et leurs mots, la marque, la carte de fin telle que l\'offre la promet');
+  {
+    const bx = await db.one('hq_boutiques', { eq: { id } }), sauve = bx.modele3d, m2 = JSON.parse(JSON.stringify(sauve));
+    delete m2.fichiers.plans.tour;
+    await db.update('hq_boutiques', { modele3d: m2 }, { eq: { id } });
+    const cmd2 = (await porteUsine('GET', { op: 'pub', boutique: String(id) })).d;
+    egal([cmd2.plans.p1.video, /^https:\/\/stockage\.test\/b\/\d+\/[0-9a-f]{40}\.(png|jpg|webp)$/.test(cmd2.plans.p1.image), cmd2.plans.p1.mouvement], [null, true, 'zoom_avant'], 'un plan 3D effacé entre-temps devient la première vraie photo en zoom lent (jamais un trou)');
+    await db.update('hq_boutiques', { modele3d: sauve }, { eq: { id } });
+  }
+  let rr = await porteUsine('POST', { op: 'pub_televerser', boutique: id, jeton: cmd.jeton, n: 1, fichiers: [{ nom: 'video.mp4', taille: 2700000 }, { nom: 'vignette.jpg', taille: 80000 }, { nom: 'sous-titres.srt', taille: 500 }] });
+  egal([rr.code, Object.keys(rr.d.urls).length, rr.d.chemins['video.mp4']], [200, 3, 'b/' + id + '/videos/' + cmd.jeton.slice(0, 8) + '-1-video.mp4'], 'les liens d\'envoi dans l\'espace du Comptoir');
+  egal([(await porteUsine('POST', { op: 'pub_televerser', boutique: id, jeton: cmd.jeton, n: 9, fichiers: [] })).code, (await porteUsine('POST', { op: 'pub_televerser', boutique: id, jeton: cmd.jeton, n: 1, fichiers: [{ nom: 'script.sh', taille: 10 }] })).code, (await porteUsine('POST', { op: 'pub_televerser', boutique: id, jeton: cmd.jeton, n: 1, fichiers: [{ nom: 'video.mp4', taille: 60 * 1048576 }] })).code, (await porteUsine('POST', { op: 'pub_televerser', boutique: id, jeton: 'f'.repeat(24), n: 1, fichiers: [] })).code],
+    [400, 400, 400, 409], 'une pub inconnue, un fichier inconnu, un fichier trop lourd, un jeton périmé : refusés');
+  rr = await porteUsine('POST', { op: 'pub_fini', boutique: id, jeton: cmd.jeton, pubs: [{ n: 1, ok: true, chemins: Object.assign({}, rr.d.chemins, { 'sous-titres.srt': 'b/999/ailleurs.srt' }), duree: 17.1, taille: 2700000, avertissements: ['plan p2 : photo animée'] }, { n: 2, ok: false, erreur: 'voix illisible' }] });
+  egal([rr.code, rr.d.pretes], [200, 1], 'le compte rendu de l\'usine');
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const tf = b.videos.tournage;
+  egal([tf.etat, tf.pubs[1].video, tf.pubs[1].srt, tf.pubs[2].ok, tf.reserve === tf.depense], ['pret', 'b/' + id + '/videos/' + cmd.jeton.slice(0, 8) + '-1-video.mp4', null, false, true], 'la vidéo rangée (un chemin hors de sa place est refusé), la réservation inutilisée rendue');
+  r = await api('GET', { op: 'boutique', id });
+  vrai(r.d.boutique.videos.tournage.pubs['1'].ok && r.d.boutique.liens[tf.pubs[1].video] && r.d.boutique.liens[tf.pubs[1].vignette], 'la page lit la vidéo et sa vignette');
+  egal((await porteUsine('POST', { op: 'pub_fini', boutique: id, jeton: cmd.jeton, pubs: [] })).code, 409, 'un compte rendu en double est refusé');
+  // un nouveau plan : les vidéos montées restent visibles jusqu'aux nouvelles ; et le tournage peut partir tout seul
+  r = await api('POST', { op: 'videos_auto', actif: true });
+  egal(r.d.videos_auto, true, 'Louis règle le tournage sans attendre son accord');
+  r = await api('POST', { op: 'refaire', id, etape: 'videos' });
+  egal([r.code, Object.keys(r.d.boutique.videos.anciennes), r.d.boutique.videos.plan, r.d.boutique.prochaine], [200, ['1'], null, 'videos'], 'refaire le plan garde les vidéos déjà montées');
+  r = await api('POST', { op: 'avancer', id });
+  egal([r.d.boutique.videos.auto, !!r.d.boutique.videos.plan, Object.keys(r.d.boutique.videos.anciennes)], [true, true, ['1']], 'le nouveau plan, en mode automatique');
+  await VID.tick(db, Date.now() + 120000);
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal(b.videos.tournage.etat, 'tournage', 'le passage régulier lance le tournage tout seul');
+  await api('POST', { op: 'videos_auto', actif: false });
+  // remettre la boutique comme avant ce bloc : plus de tournage en cours, la chaîne au rapport
+  b.videos = {}; b.chaine.rapport = { etat: 'fait' };
+  await db.update('hq_boutiques', { videos: {}, chaine: b.chaine }, { eq: { id } });
 
   /* 5. Louis retouche : un texte, le prix, le design ; la boutique en ligne se republie */
   r = await api('POST', { op: 'modifier', id, contenu: [{ champ: 'hero.titre', valeur: 'Lisez tard — sans réveiller personne' }, { champ: '__proto__.x', valeur: 'non' }, { champ: 'faq.constructor', valeur: 'non' }, { champ: 'faq.length', valeur: 'non' }, { champ: 'champ_invente', valeur: 'non' }, { champ: 'puces', valeur: ['Un', 'Deux'] }] });
@@ -781,7 +986,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(VC.deploiements[nAvant].files.some((x) => x.file === 'b/lumo/index.html'), 'pendant ce temps, la boutique reste en ligne (fichiers repris)');
   await PUB.suivre(db);
   vrai(!r.d.boutique.dossier.pub_google && !r.d.boutique.dossier.audit && r.d.boutique.dossier.mots_cles, 'refaire efface le travail des missions d\'après (pas celui d\'avant)');
-  for (let i = 0; i < 9; i++) await api('POST', { op: 'avancer', id });
+  // dix missions : textes, guides, audit, relecture, mise en ligne (et son suivi), Google, Meta et TikTok, vidéos, rapport
+  for (let i = 0; i < 10; i++) await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.statut, b.chaine.mise_en_ligne.etat, b.chaine.pub_google.etat, b.chaine.rapport.etat], ['en_ligne', 'fait', 'fait', 'fait'], 'la nouvelle version est en ligne, la croissance refaite');
   // une mission de croissance se refait seule, la boutique reste en ligne
@@ -795,6 +1001,54 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(VC.deploiements.length > depsAvant && /-mot\.svg"/.test(fichierDeploye('b/lumo/index.html')), 'le logo typographique est en ligne');
   r = await api('POST', { op: 'logo_choisir', id, index: 9 });
   egal(r.code, 400, 'un logo qui n\'existe pas est refusé');
+
+  /* 8 quater. refaire le modèle 3D d'une boutique en ligne : hors de la chaîne, un modèle neuf ; pas fidèle, il est écarté partout */
+  await PUB.suivre(db);
+  const avantM = FALX.appels.filter((x) => /meshy/.test(x.modele)).length;
+  r = await api('POST', { op: 'modele3d_refaire', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([r.code, b.modele3d.etat, FALX.appels.filter((x) => /meshy/.test(x.modele)).length - avantM, b.images.filter((i) => i.rendu3d).length, Array.from(STOCK.keys()).filter((k) => /\/3d\//.test(k)).length, r.d.boutique.statut],
+    [200, 'modele', 1, 0, 0, 'en_ligne'], 'refaire le modèle depuis le Comptoir : un modèle neuf chez fal, les anciens rendus quittent la galerie et le stockage, la boutique reste en ligne');
+  egal((await api('POST', { op: 'modele3d_refaire', id })).code, 409, 'pas deux reconstructions à la fois');
+  for (let k = 0; k < 3; k++) { r = await api('POST', { op: 'modele3d_avancer', id }); if (r.d.boutique.modele3d.etat === 'usine') break; }
+  egal(r.d.boutique.modele3d.etat, 'usine', 'la page fait avancer le studio hors de la chaîne : modèle reçu, usine lancée');
+  const c4 = (await porteUsine('GET', { op: 'rendu3d', boutique: String(id), partie: 'fixe' })).d;
+  const glb4 = Buffer.concat([Buffer.from('glTF'), crypto.randomBytes(60)]);
+  for (const [p, fichiers] of [['fixe', ['face', 'droite', 'dos', 'gauche', '34'].map((v) => ['controle-' + v + '.jpg', jpeg(640, 640, 'c4' + v)]).concat([1, 2, 3, 4].map((k) => ['pack-' + k + '.jpg', jpeg(1400, 1400, 'p4' + k)]), [['modele.glb', glb4]])], ['tour', [['plan.mp4', Buffer.from('t4')]]], ['approche', [['plan.mp4', Buffer.from('a4')]]], ['revele', [['plan.mp4', Buffer.from('r4')]]]]) {
+    const x = await porteUsine('POST', { op: 'rendu3d_televerser', boutique: id, jeton: c4.jeton, partie: p, fichiers: fichiers.map(([nom, buf]) => ({ nom, taille: buf.length })) });
+    fichiers.forEach(([nom, buf]) => STOCK.set(x.d.chemins[nom], buf));
+    await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: c4.jeton, partie: p, ok: true, chemins: x.d.chemins });
+  }
+  CLAUDE.infidele = true;
+  const depsM = VC.deploiements.length;
+  r = await api('POST', { op: 'modele3d_avancer', id });
+  CLAUDE.infidele = false;
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.modele3d.etat, b.modele3d.verdict.note, b.modele3d.verdict.fidele, b.images.filter((i) => i.rendu3d).length, VID.plans3dDe(b), r.d.boutique.modele3d.verdict.ecarts.length], ['rejete', 5, false, 0, [], 1],
+    'Claude dit « fidèle » mais note 5 sur 10 : la tour écarte le modèle, rien n\'entre dans la galerie ni dans les pubs');
+  vrai(VC.deploiements.length > depsM && !/<figure class="vue vue-3d"/.test(fichierDeploye('b/lumo/index.html')) && !VC.deploiements[VC.deploiements.length - 1].files.some((f) => /\/3d\//.test(f.file)), 'la boutique en ligne est republiée sans l\'ancien modèle 3D');
+  {
+    // la chaîne refaite après un modèle écarté repart d'un modèle neuf (jamais celui qu'on a écarté)
+    const ch = require('../lib/comptoir/chaine');
+    const bx = await db.one('hq_boutiques', { eq: { id } });
+    const apres = await ch.refaire(db, bx, 'rendus').catch((e) => ({ erreur: e.message }));
+    egal([!!(apres.modele3d && apres.modele3d.etat === 'a_refaire'), apres.modele3d && apres.modele3d.ancien], [true, null], 'refaire la mission « rendus » après un modèle écarté ne le réutilise pas');
+    await db.update('hq_boutiques', { modele3d: bx.modele3d, chaine: bx.chaine, dossier: bx.dossier, videos: bx.videos, etape: bx.etape, statut: bx.statut, images: bx.images }, { eq: { id } });
+  }
+
+  /* 8 quinquies. l'usine de rendu ne télécharge que chez fal ; le calendrier des fêtes de la ville */
+  {
+    const R3 = require('../usine/rendu3d');
+    vrai(R3.adresseAutorisee('https://v3.fal.media/files/x/modele.glb') && R3.adresseAutorisee('https://storage.googleapis.com/falserverless/x/m.glb') && !R3.adresseAutorisee('http://v3.fal.media/x.glb') && !R3.adresseAutorisee('https://storage.googleapis.com/autre/x.glb') && !R3.adresseAutorisee('https://fal.media.evil.test/x.glb') && !R3.adresseAutorisee('pas une adresse'), 'l\'usine 3D ne télécharge le modèle que chez fal');
+    // (un module de navigateur : chargé tel quel, sans changer le type du paquet)
+    const F = await import('data:text/javascript;base64,' + require('fs').readFileSync(require('path').join(__dirname, '../assets/tour/fetes.js')).toString('base64'));
+    const ymd = (d) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+    egal([2024, 2025, 2026, 2027, 2028].map((a) => ymd(F.paques(a))), ['2024-03-31', '2025-04-20', '2026-04-05', '2027-03-28', '2028-04-16'], 'Pâques calculé (Meeus) pour les années à venir');
+    const id_ = (d) => { const f = F.fete(new Date(d)); return f ? f.id : null; };
+    egal(['2026-12-17T12:00:00', '2026-12-31T22:00:00', '2027-01-01T10:00:00', '2027-02-10T12:00:00', '2027-02-11T12:00:00', '2027-02-14T12:00:00', '2027-03-27T12:00:00', '2027-06-21T12:00:00', '2027-07-14T12:00:00', '2027-10-31T12:00:00', '2027-09-15T12:00:00'].map(id_),
+      ['noel', 'nouvel_an', 'nouvel_an', 'carnaval', null, 'saint_valentin', 'paques', 'fete_musique', 'quatorze_juillet', 'halloween', null], 'la ville se décore selon la saison : Noël, nouvel an, carnaval jusqu\'au Mercredi des cendres, Saint-Valentin, Pâques, fête de la musique, 14 juillet, Halloween');
+    egal([F.fete(new Date('2027-09-15T12:00:00'), 'noel').id, F.fete(new Date('2026-12-17T12:00:00'), 'aucune')], ['noel', null], 'on peut forcer une fête ou n\'en mettre aucune');
+  }
 
   /* 8 bis. l'audience, sans cookie : la boutique compte ses vues, ses paniers et ses paiements commencés */
   await client({ op: 'vu', boutique: 'lumo', ev: 'vue', page: 'accueil', src: 'www.google.com' }, '91.1.1.1');
@@ -810,7 +1064,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   /* 8 ter. la ville de la tour : le Comptoir a son bâtiment et ses vingt-quatre agents */
   const VI = require('../lib/comptoir/ville');
   const vi = await VI.etat(db);
-  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name)], ['comptoir', 24, ['Kenza', 'Yann', 'Alma']], 'le Comptoir dans la ville : 24 agents, les trois à venir en fantômes');
+  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name)], ['comptoir', 24, ['Yann', 'Alma']], 'le Comptoir dans la ville : 24 agents, les deux à venir en fantômes');
   egal([vi.resume.en_ligne, vi.agents.find((a) => a.id === 'cpt_margaux').parent_id, vi.agents.find((a) => a.id === 'cpt_basile').parent_id], [1, 'pdg', 'cpt_sofia'], 'les chiffres réels, la hiérarchie par pôle');
   b = await db.one('hq_boutiques', { eq: { id } });
   b.chaine.pub_social = { etat: 'en_cours', depuis: new Date().toISOString() };
