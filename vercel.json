@@ -29,6 +29,10 @@
     },
     "api/studio.js": {
       "maxDuration": 300
+    },
+    "api/comptoir.js": {
+      "maxDuration": 300,
+      "includeFiles": "lib/sites/polices/**"
     }
   },
   "crons": [
@@ -42,6 +46,10 @@
     },
     {
       "path": "/api/studio",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/comptoir",
       "schedule": "*/5 * * * *"
     }
   ],
@@ -134,7 +142,25 @@
       ]
     },
     {
+      "source": "/comptoir",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
       "source": "/assets/studio/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "no-cache"
+        }
+      ]
+    },
+    {
+      "source": "/assets/comptoir/(.*)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -165,6 +191,10 @@
     {
       "source": "/studio",
       "destination": "/studio.html"
+    },
+    {
+      "source": "/comptoir",
+      "destination": "/comptoir.html"
     }
   ]
 }
