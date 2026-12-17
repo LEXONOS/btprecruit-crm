@@ -1,0 +1,78 @@
+# Le studio 3D du Comptoir (Élise) : quand fal a reconstruit le vrai produit en 3D à partir de ses photos
+# (lib/comptoir/equipe/modele3d.js), la tour lance ces quatre tâches en parallèle. Chacune (usine/rendu3d.js) vient
+# chercher sa commande, télécharge le modèle chez fal, rend avec Blender (Cycles, sur le processeur) : les vues de
+# contrôle et les packshots (« fixe », qui allège aussi le modèle pour la fiche produit), ou un plan animé des pubs
+# (« tour », « approche », « revele »). Puis elle envoie ses fichiers dans le stockage de la tour et rend compte.
+# Comme les autres usines : le seul secret (HQ_USINE_SECRET) est posé par la tour et masqué par GitHub ; l'adresse de
+# la tour (HQ_TOUR) est une variable du dépôt, jamais une entrée.
+name: Studio 3D du Comptoir
+run-name: "Studio 3D de la boutique ${{ inputs.boutique }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      boutique:
+        description: "Numéro de la boutique"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptoir-3d-${{ inputs.boutique }}
+  cancel-in-progress: true
+
+jobs:
+  rendre:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: [fixe, tour, approche, revele]
+    env:
+      BOUTIQUE: ${{ inputs.boutique }}
+      PARTIE: ${{ matrix.partie }}
+    steps:
+      - name: Vérifier la demande
+        run: |
+          [[ "$BOUTIQUE" =~ ^[0-9]{1,12}$ ]] || { echo "numéro de boutique invalide"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            usine
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Blender en module Python (bpy, Cycles sur le processeur), gardé en cache d'une fois sur l'autre
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: usine/requirements-3d.txt
+
+      - name: Outils (ffmpeg, bibliothèques de Blender)
+        run: |
+          for essai in 1 2 3; do
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg libxrender1 libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 > /dev/null && break
+            [[ "$essai" == 3 ]] && { echo "paquets introuvables après 3 essais"; exit 1; }
+            echo "liste des paquets incomplète, nouvel essai dans 20 s"; sleep 20
+          done
+          pip install -q -r usine/requirements-3d.txt
+          python3 -c "import bpy; print('Blender', bpy.app.version_string)"
+
+      - name: Allègement du modèle (glTF Transform)
+        if: matrix.partie == 'fixe'
+        run: npm install -g --no-audit --no-fund @gltf-transform/cli@4 > /dev/null
+
+      - name: Rendre
+        working-directory: usine
+        env:
+          HQ_TOUR: ${{ vars.HQ_TOUR }}
+          HQ_USINE_SECRET: ${{ secrets.HQ_USINE_SECRET }}
+        run: node rendu3d.js --boutique "$BOUTIQUE" --partie "$PARTIE"

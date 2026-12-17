@@ -1,6 +1,9 @@
 // La ville en 3D : une maquette blanche posée sur un socle. Au centre, la tour de verre de la Direction (le Board sur le
 // toit) ; devant, le campus de Novalemo : un anneau de bureaux autour d'un parc, ouvert d'un passage vers la tour ;
-// autour, les pièces ouvertes des autres maisons et les chantiers des projets à valider.
+// autour, les pièces ouvertes des autres maisons et les chantiers des projets à valider. À gauche du Studio, de l'autre
+// côté de la rue, le Comptoir (la machine à boutiques) : un grand bâtiment de verre éclairé de l'intérieur, son magasin
+// au rez-de-chaussée, ses vingt-quatre agents sur trois étages, son café et ses passants ; entre lui et le Studio, des
+// fils de lumière où passent leurs échanges. La ville se décore selon la saison (fetes.js).
 // Chaque détail dit quelque chose de vrai : un agent assis devant un écran allumé travaille, la lueur au-dessus de sa
 // tête dit son état, un fantôme attend un outil. Un message entre deux collègues, c'est l'un qui se lève et va voir
 // l'autre ; un ordre, une proposition ou une décision entre gens du campus, c'est une réunion à la table du parc ; un
@@ -10,6 +13,7 @@
 // s'approcher, clic sur un agent pour le suivre. Les ombres ne se recalculent que quand la maquette bouge, et la
 // résolution baisse d'elle-même si l'appareil peine : la ville reste fluide.
 import * as THREE from '../vendor/three-0.170.0.module.min.js';
+import { fete as feteDuJour } from './fetes.js';
 
 const UP = new THREE.Vector3(0, 1, 0);
 const RAD = Math.PI / 180;
@@ -44,8 +48,8 @@ const ARBRES_PARC = [20, 85, 115, 160, 190, 255, 290, 345];
 const ARBRES_PELOUSE = [160, 186, 262, 286];
 
 // Où va chaque entreprise : la tour au centre, Novalemo devant, les chantiers sur les îlots du fond et des côtés
-// (le Comptoir, la machine à boutiques, prend l'îlot à droite de la tour ; l'E-commerce Lab passe au fond)
-const LOTS = { groupe: [0, 0], novalemo: [CAMPUS.x, CAMPUS.z], studio3d: [0, ESPACE], comptoir: [ESPACE, 0], labo: [-ESPACE, 0], conformite: [0, -ESPACE], leads: [ESPACE, -ESPACE], fiches: [-ESPACE, ESPACE], recover: [-ESPACE, -ESPACE] };
+// (le Comptoir, la machine à boutiques, prend l'îlot à gauche du Studio : ils se parlent par-dessus la rue)
+const LOTS = { groupe: [0, 0], novalemo: [CAMPUS.x, CAMPUS.z], studio3d: [0, ESPACE], comptoir: [-ESPACE, ESPACE], labo: [-ESPACE, 0], conformite: [0, -ESPACE], leads: [ESPACE, -ESPACE], fiches: [ESPACE, 0], recover: [-ESPACE, -ESPACE] };
 const LIBRES = [[-ESPACE, -ESPACE * 1.6], [ESPACE * 1.6, -ESPACE], [-ESPACE * 1.6, ESPACE]];
 
 const C = {
@@ -138,6 +142,19 @@ const textureBulle = (k) => toile(96, 72, (g) => {
   [30, 48, 66].forEach((x, i) => { g.fillStyle = i === k ? '#2B59E8' : '#A9B6CC'; g.beginPath(); g.arc(x, 30, 5.5, 0, Math.PI * 2); g.fill(); });
 });
 
+// le verre clair du Comptoir : deux reflets en biais, sinon presque rien (on voit dedans)
+const textureReflet = () => toile(256, 256, (g) => {
+  g.fillStyle = 'rgba(232,242,255,0.55)'; g.fillRect(0, 0, 256, 256);
+  [[40, 26], [118, 12], [168, 40]].forEach(([x, w]) => { const d = g.createLinearGradient(x, 0, x + w, 0); d.addColorStop(0, 'rgba(255,255,255,0)'); d.addColorStop(0.5, 'rgba(255,255,255,0.95)'); d.addColorStop(1, 'rgba(255,255,255,0)'); g.save(); g.transform(1, 0, -0.55, 1, 70, 0); g.fillStyle = d; g.fillRect(x, 0, w, 256); g.restore(); });
+});
+// l'enseigne lumineuse sur l'acrotère
+const textureEnseigne = (texte) => toile(1024, 104, (g) => {
+  rond(g, 4, 4, 1016, 96, 18); g.fillStyle = '#121826'; g.fill();
+  g.fillStyle = '#FFE7C2'; g.font = '800 64px Inter, "Helvetica Neue", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+  if (g.letterSpacing !== undefined) g.letterSpacing = '14px';
+  g.fillText(texte, 512, 56);
+});
+
 const easeOutBack = (x) => { const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 const easeInOut = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const hasard = (graine) => { let s = graine % 2147483647; if (s <= 0) s += 2147483646; return () => (s = s * 16807 % 2147483647) / 2147483647; };
@@ -200,6 +217,17 @@ export function creerVille(conteneur, rappels) {
   const matSurvol = new THREE.MeshBasicMaterial({ color: '#2B59E8', transparent: true, opacity: 0, depthWrite: false });
   const matTronc = new THREE.MeshStandardMaterial({ color: C.tronc, roughness: 1 });
   const matHouppe = new THREE.MeshStandardMaterial({ roughness: 0.95, flatShading: true });
+  // le Comptoir : le verre clair et ses reflets, les sols qui s'allument le soir, les suspensions, l'enseigne ; la vie
+  // de la rue : les ampoules des fêtes et leur halo, les échanges de lumière, les passants, les vitres chaudes
+  const matVerreClair = new THREE.MeshStandardMaterial({ color: '#F4F8FF', map: textureReflet(), transparent: true, opacity: 0.3, roughness: 0.05, metalness: 0.25, depthWrite: false, side: THREE.DoubleSide, emissive: new THREE.Color('#FFD9A0'), emissiveIntensity: 0 });
+  const matSolChaud = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85, emissive: new THREE.Color('#FFC98A'), emissiveIntensity: 0 });
+  const matSuspension = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.4, emissive: new THREE.Color('#FFE2B0'), emissiveIntensity: 0.2 });
+  const matEnseigne = new THREE.MeshBasicMaterial({ map: textureEnseigne('LE COMPTOIR'), transparent: true, toneMapped: false });
+  const matAmpoule = new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false });
+  const matHalo = new THREE.MeshBasicMaterial({ map: texturePoint('#ffffff'), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false });
+  const matFlux = new THREE.MeshBasicMaterial({ map: texturePoint('#ffffff'), transparent: true, depthWrite: false, toneMapped: false });
+  const matPassant = new THREE.MeshStandardMaterial({ roughness: 0.7, metalness: 0 });
+  const matChaud = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
 
   const monde = new THREE.Group(); scene.add(monde);
   const statique = new THREE.Group(); monde.add(statique);
@@ -555,7 +583,6 @@ export function creerVille(conteneur, rappels) {
   const STYLE = {
     studio3d: { w: 20.5, d: 17, decor: 'studio' },   // 18 postes : la salle d'écriture et la fabrication
     ecom: { w: 15, d: 13, decor: 'entrepot' },
-    comptoir: { w: 21, d: 19.5, decor: 'comptoir' },   // 24 postes : la chaîne de la boutique, du radar à la pub
     labo: { w: 14, d: 12, decor: 'labo' }
   };
   const lotDe = {};
@@ -613,12 +640,6 @@ export function creerVille(conteneur, rappels) {
     } else if (st.decor === 'entrepot') {
       for (let k = 0; k < 3; k++) { a.boite(0.8, 0.12, 4.4, -W / 2 + 1.1, 0.45 + 0.4 + k * 1.3, D / 2 - 3.6, C.pied); for (let j = 0; j < 3; j++) a.boite(0.62, 0.62, 0.9, -W / 2 + 1.1, 0.45 + 0.52 + k * 1.3, D / 2 - 5.2 + j * 1.35, j % 2 ? '#E6C28A' : '#F1D6A8'); }
       a.boite(1.6, 0.18, 1.6, W / 2 - 2, 0.45, D / 2 - 2.2, '#D9C7A4'); a.boite(1.2, 1.1, 1.2, W / 2 - 2, 0.63, D / 2 - 2.2, '#F1D6A8');
-    } else if (st.decor === 'comptoir') {
-      // la vitrine de la boutique : un comptoir avec sa caisse, des étagères de colis, un auvent rayé sur le mur du fond
-      a.boite(4.6, 1.05, 1.0, W / 2 - 3.2, 0.45, D / 2 - 1.6, '#FFFFFF'); a.boite(4.8, 0.08, 1.2, W / 2 - 3.2, 0.45 + 1.05, D / 2 - 1.6, '#' + coul.getHexString());
-      a.boite(0.7, 0.45, 0.55, W / 2 - 4.6, 0.45 + 1.13, D / 2 - 1.7, C.ecran);
-      for (let k = 0; k < 3; k++) { a.boite(0.7, 0.1, 3.8, -W / 2 + 1.05, 0.45 + 0.35 + k * 1.25, D / 2 - 3.2, C.pied); for (let j = 0; j < 3; j++) a.boite(0.56, 0.56, 0.86, -W / 2 + 1.05, 0.45 + 0.45 + k * 1.25, D / 2 - 4.5 + j * 1.25, j % 2 ? '#E6C28A' : '#F1D6A8'); }
-      for (let i = 0; i < 9; i++) tuiles.boite(W * 0.62 / 9, 0.5, 0.9, -W * 0.31 + (i + 0.5) * W * 0.62 / 9 + W * 0.1, 0.45 + HM - 1.9, -D / 2 + 0.9, i % 2 ? '#FFFFFF' : '#' + coul.getHexString());
     } else if (st.decor === 'labo') {
       a.boite(4.2, 1.0, 1.1, W / 2 - 3, 0.45, D / 2 - 2, '#FFFFFF');
       [0, 1, 2].forEach(function (k) { a.cylindre(0.16, 0.5, W / 2 - 4.4 + k * 1.1, 1.45, D / 2 - 2, k === 1 ? pastel : '#DCE6F7'); a.boule(0.24, W / 2 - 4.4 + k * 1.1, 1.62, D / 2 - 2, k === 1 ? pastel : '#DCE6F7', 0.8, true); });
@@ -641,6 +662,114 @@ export function creerVille(conteneur, rappels) {
       ecran.position.set(-W / 2 + 0.5, 0.45 + 3.2, 0.2); ecran.rotation.y = Math.PI / 2; g.add(ecran); b.ecranGeant = ecran;
       animes.push(function (t) { ecran.material.color.setScalar(0.82 + 0.18 * Math.sin(t * 0.9)); });
     }
+    return b;
+  }
+
+  // Le Comptoir, la machine à boutiques : un vrai bâtiment de verre éclairé de l'intérieur, au bord de la rue qui le
+  // sépare du Studio. Au rez-de-chaussée, le magasin (tables de produits, clients, la caisse, l'écran des pubs) ; aux
+  // trois étages, les vingt-quatre agents à leur bureau le long des deux façades vitrées que l'on voit ; sur le toit,
+  // l'enseigne et le mât d'où partent les échanges de lumière vers le Studio et vers le Board.
+  const COMPTOIR = { w: 15, d: 14, ox: -2, oz: -2.5, rdc: 4.6, etage: 4.4, dalle: 0.35, socle: 0.15 };
+  function construireComptoir(co, agentsCo) {
+    const [x, z] = lotDe[co.id];
+    const K = COMPTOIR, W = K.w, D = K.d, ox = K.ox, oz = K.oz;
+    const g = new THREE.Group(); g.position.set(x, SOL, z);
+    const a = new Assemblage(), sols = new Assemblage(), lum = new Assemblage(), tapis = new Assemblage();
+    const coul = new THREE.Color(co.color || '#F59E0B'), coulHex = '#' + coul.getHexString();
+    const pastel = '#' + coul.clone().lerp(new THREE.Color('#ffffff'), 0.72).getHexString();
+    const xf = ox + W / 2, zf = oz + D / 2, x0 = ox - W / 2, z0 = oz - D / 2;        // les façades vitrées : +x (xf) et +z (zf)
+    const niv = [K.socle, K.socle + K.rdc, K.socle + K.rdc + K.etage, K.socle + K.rdc + 2 * K.etage];
+    const toit = K.socle + K.rdc + 3 * K.etage, hv = toit - K.socle;
+    // le parvis, le socle, les sols (ils s'allument le soir) et les dalles
+    a.boite(ILOT - 0.5, 0.05, ILOT - 0.5, 0, 0, 0, C.pave);
+    a.boite(W + 0.6, K.socle, D + 0.6, ox, 0, oz, '#FFFFFF');
+    niv.forEach(function (y, k) { if (k) a.boite(W, K.dalle, D, ox, y - K.dalle, oz, C.blanc); sols.boite(W - 0.3, 0.02, D - 0.3, ox, y, oz, k ? '#F8F0E4' : '#F2EBE1'); });
+    a.boite(W + 0.2, K.dalle, D + 0.2, ox, toit - K.dalle, oz, C.blanc);
+    // les murs du fond, pleins ; devant, le mur-rideau : montants, nez de dalle blancs, le poteau d'angle
+    a.boite(0.4, hv, D, x0 + 0.2, K.socle, oz, C.mur); a.boite(W, hv, 0.4, ox, K.socle, z0 + 0.2, C.mur);
+    for (let i = 0; i <= 8; i++) { a.boite(0.1, hv, 0.14, x0 + i * W / 8, K.socle, zf, '#FFFFFF'); a.boite(0.14, hv, 0.1, xf, K.socle, z0 + i * D / 8, '#FFFFFF'); }
+    niv.slice(1).concat([toit]).forEach(function (y) { a.boite(W + 0.26, 0.42, 0.2, ox, y - 0.42, zf + 0.04, '#FFFFFF'); a.boite(0.2, 0.42, D + 0.26, xf + 0.04, y - 0.42, oz, '#FFFFFF'); });
+    a.boite(0.34, hv, 0.34, xf, K.socle, zf, '#FFFFFF');
+    // le toit : l'acrotère, les machines, un petit jardin, le mât
+    [[ox, zf - 0.12, W + 0.2, 0.24], [ox, z0 + 0.12, W + 0.2, 0.24], [xf - 0.12, oz, 0.24, D + 0.2], [x0 + 0.12, oz, 0.24, D + 0.2]].forEach(function (p) { a.boite(p[2], 1.0, p[3], p[0], toit, p[1], '#FFFFFF'); });
+    a.boite(3.2, 1.3, 2.2, x0 + 3.2, toit, z0 + 2.6, '#E4E9F1'); a.boite(2.2, 1.0, 1.8, x0 + 6.6, toit, z0 + 2.4, '#E9EDF4');
+    for (let i = 0; i < 3; i++) { a.boite(1.4, 0.45, 1.4, xf - 1.6 - i * 1.7, toit, zf - 1.5, '#E3E9F0'); a.boule(0.62, xf - 1.6 - i * 1.7, toit + 0.95, zf - 1.5, C.plante, 0.9, true); }
+    const mx = x0 + 2.4, mz = z0 + 5.6;
+    a.cylindre(0.12, 5.2, mx, toit, mz, '#DDE4EE', true); a.cylindre(0.32, 0.25, mx, toit, mz, '#C9D2DF');
+    // l'entrée du magasin : les portes, l'auvent à la couleur de la maison, deux grands pots
+    a.boite(3.5, 0.22, 0.18, ox, K.socle + 3.2, zf + 0.05, '#2A3346'); [-1.72, 1.72].forEach(function (d) { a.boite(0.16, 3.2, 0.18, ox + d, K.socle, zf + 0.05, '#2A3346'); }); a.boite(0.07, 3.2, 0.12, ox, K.socle, zf + 0.05, '#2A3346');
+    a.boite(4.0, 0.16, 1.5, ox, 3.75, zf + 0.78, coulHex); a.boite(4.0, 0.3, 0.08, ox, 3.6, zf + 1.5, coulHex);
+    [-2.6, 2.6].forEach(function (d) { a.cylindre(0.46, 0.75, ox + d, 0, zf + 0.95, C.pot); a.boule(0.78, ox + d, 1.45, zf + 0.95, C.plante, 1.2, true); });
+    // le magasin : deux longues tables de produits derrière la vitrine, la caisse le long de la façade +x
+    const BOIS = '#E9D6B6', BOITES = ['#FFB547', '#F7F3EA', '#E9A6A0', '#A8C6FF', '#BFE3CF'];
+    [ox - 4.7, ox + 3.3].forEach(function (tx, k) {
+      a.boite(3.4, 0.12, 1.15, tx, K.socle + 0.9, zf - 2.0, BOIS);
+      a.boite(0.12, 0.9, 1.0, tx - 1.55, K.socle, zf - 2.0, '#D9C29D'); a.boite(0.12, 0.9, 1.0, tx + 1.55, K.socle, zf - 2.0, '#D9C29D');
+      for (let j = 0; j < 5; j++) a.boite(0.42, 0.32 + (j % 2) * 0.16, 0.42, tx - 1.2 + j * 0.6, K.socle + 1.02, zf - 2.0 + ((j + k) % 2 ? 0.2 : -0.2), BOITES[(j + k) % 5]);
+    });
+    a.boite(1.0, 1.05, 3.4, xf - 2.3, K.socle, oz - 2.4, '#FFFFFF'); a.boite(1.12, 0.1, 3.5, xf - 2.3, K.socle + 1.05, oz - 2.4, coulHex);
+    a.boite(0.5, 0.42, 0.6, xf - 2.4, K.socle + 1.15, oz - 3.2, C.ecran);
+    a.boite(0.14, 1.9, 3.0, xf - 1.0, K.socle + 0.9, oz + 2.4, '#2A3346');
+    // les trois étages : huit bureaux par étage, le long des deux vitrages ; une suspension au-dessus de chacun
+    const postes = [];
+    const xsZ = [ox - 6, ox - 3, ox, ox + 3], zsX = [oz + 3.3, oz + 0.3, oz - 2.7, oz - 5.7];
+    [3, 2, 1].forEach(function (k) {
+      const y = niv[k];
+      tapis.boite(W - 3.6, 0.02, 2.6, ox - 1.8, y + 0.02, zf - 1.75, pastel); tapis.boite(2.6, 0.02, D - 3.4, xf - 1.75, y + 0.02, oz - 1.7, pastel);
+      xsZ.forEach(function (px) {
+        const zd = zf - 2.1;
+        a.boite(1.9, 0.12, 1.0, px, y + 1.0, zd, C.bureau); a.boite(0.1, 1.0, 0.8, px - 0.85, y, zd, C.pied); a.boite(0.1, 1.0, 0.8, px + 0.85, y, zd, C.pied);
+        a.boite(1.05, 0.66, 0.08, px, y + 1.17, zd - 0.3, C.ecran); a.boite(0.16, 0.2, 0.16, px, y + 1.0, zd - 0.34, C.ecran);
+        a.boite(0.8, 0.12, 0.8, px, y + 0.52, zd + 0.85, C.chaise); a.boite(0.8, 0.8, 0.12, px, y + 0.6, zd + 1.3, C.chaise);
+        a.boite(0.03, 1.05, 0.03, px, y + 3.0, zf - 0.95, C.pied); lum.cylindre(0.32, 0.15, px, y + 2.85, zf - 0.95, '#FFF4E2');
+        postes.push({ x: x + px, y: SOL + y, z: z + zd + 0.8, ry: Math.PI, dx: x + px + 0.95, dz: z + zd + 0.8, ecran: { x: x + px, y: SOL + y + 1.5, z: z + zd - 0.25, ry: 0 } });
+      });
+      zsX.forEach(function (pz) {
+        const xd = xf - 2.1;
+        a.boite(1.0, 0.12, 1.9, xd, y + 1.0, pz, C.bureau); a.boite(0.8, 1.0, 0.1, xd, y, pz - 0.85, C.pied); a.boite(0.8, 1.0, 0.1, xd, y, pz + 0.85, C.pied);
+        a.boite(0.08, 0.66, 1.05, xd - 0.3, y + 1.17, pz, C.ecran); a.boite(0.16, 0.2, 0.16, xd - 0.34, y + 1.0, pz, C.ecran);
+        a.boite(0.8, 0.12, 0.8, xd + 0.85, y + 0.52, pz, C.chaise); a.boite(0.12, 0.8, 0.8, xd + 1.3, y + 0.6, pz, C.chaise);
+        a.boite(0.03, 1.05, 0.03, xf - 0.95, y + 3.0, pz, C.pied); lum.cylindre(0.32, 0.15, xf - 0.95, y + 2.85, pz, '#FFF4E2');
+        postes.push({ x: x + xd + 0.8, y: SOL + y, z: z + pz, ry: -Math.PI / 2, dx: x + xd + 0.8, dz: z + pz - 0.95, ecran: { x: x + xd - 0.25, y: SOL + y + 1.5, z: z + pz, ry: Math.PI / 2 } });
+      });
+      // le coin des deux vitrages : un fauteuil et une grande plante
+      a.boite(1.0, 0.5, 1.0, xf - 1.2, y, zf - 1.2, pastel); a.boite(1.0, 0.7, 0.2, xf - 1.2, y + 0.5, zf - 1.62, pastel);
+      a.cylindre(0.36, 0.6, xf - 2.6, y, zf - 0.9, C.pot); a.boule(0.62, xf - 2.6, y + 1.25, zf - 0.9, C.plante, 1.25, true);
+    });
+    // le rez-de-chaussée s'éclaire aussi : une rangée de suspensions derrière la vitrine
+    [ox - 6.2, ox - 3.2, ox + 1.8, ox + 4.8].forEach(function (px) { a.boite(0.03, 0.9, 0.03, px, niv[1] - K.dalle - 0.9, zf - 1.0, C.pied); lum.cylindre(0.38, 0.18, px, niv[1] - K.dalle - 1.08, zf - 1.0, '#FFF4E2'); });
+    const gros = a.maille(matBase); g.add(gros);
+    const ms = sols.maille(matSolChaud, false); ms.castShadow = false; g.add(ms);
+    g.add(tapis.maille(matBase, false), lum.maille(matSuspension, false));
+    // le verre : clair, avec ses reflets
+    const vz = new THREE.Mesh(new THREE.PlaneGeometry(W, hv), matVerreClair); vz.position.set(ox, K.socle + hv / 2, zf + 0.03); vz.renderOrder = 3; g.add(vz);
+    const vx = new THREE.Mesh(new THREE.PlaneGeometry(D, hv), matVerreClair); vx.rotation.y = Math.PI / 2; vx.position.set(xf + 0.03, K.socle + hv / 2, oz); vx.renderOrder = 3; g.add(vx);
+    // les enseignes sur l'acrotère, et l'écran des pubs qui regarde la rue du Studio
+    const enz = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 0.84), matEnseigne); enz.position.set(ox + 0.6, toit + 0.5, zf + 0.02); g.add(enz);
+    const enx = new THREE.Mesh(new THREE.PlaneGeometry(8.4, 0.84), matEnseigne); enx.rotation.y = Math.PI / 2; enx.position.set(xf + 0.02, toit + 0.5, oz - 0.6); g.add(enx);
+    const ecranPub = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 1.75), new THREE.MeshBasicMaterial({ map: textureEcranGeant('#FF8A3D', '#FF4F8B'), toneMapped: false }));
+    ecranPub.material.userData.jetable = true;
+    ecranPub.rotation.y = Math.PI / 2; ecranPub.position.set(xf - 0.92, K.socle + 1.85, oz + 2.4); g.add(ecranPub);
+    // le mât : sa balise à la couleur de la maison, et l'anneau de lumière qui tourne autour
+    const balise = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), new THREE.MeshStandardMaterial({ color: '#FFD08A', emissive: coul.clone(), emissiveIntensity: 1, roughness: 0.3 }));
+    balise.material.userData.jetable = true; balise.position.set(mx, toit + 5.45, mz); g.add(balise);
+    const anneau = new THREE.Mesh(new THREE.TorusGeometry(1.35, 0.05, 8, 64), new THREE.MeshBasicMaterial({ color: '#7FD8FF', transparent: true, opacity: 0.8, toneMapped: false }));
+    anneau.material.userData.jetable = true; anneau.rotation.x = Math.PI / 2; anneau.position.set(mx, toit + 3.6, mz); g.add(anneau);
+    ombreSol(g, W, D, ox, oz);
+    const sb = surbrillance(g, new THREE.PlaneGeometry(W + 3, D + 3)); sb.position.x = ox; sb.position.z = oz;
+    monde.add(g);
+    const v3 = function (px, py, pz) { return new THREE.Vector3(x + px, SOL + py, z + pz); };
+    const b = { id: co.id, type: 'company', groupe: g, survol: sb, hauteur: toit + 6, flagship: true, coul: coul,
+      ancre: v3(xf, toit + 1.4, zf), ancreHaut: v3(ox, toit + 7.5, oz), etages: postes, w: W, d: D, x: x + ox, z: z + oz,
+      centre: new THREE.Vector3(x + ox + 1.5, 9, z + oz + 1.5), zoomVue: 1.25, lot: { x: x, z: z }, toit: toit,
+      sources: [v3(xf + 0.3, niv[1] + 2.6, oz + 2.2), v3(xf + 0.3, niv[2] + 2.6, oz - 1.6), v3(xf + 0.3, niv[3] + 2.6, oz - 5.2)],
+      mat: v3(mx, toit + 5.45, mz), facadeX: x + xf, niveaux: niv.map(function (y) { return SOL + y; }) };
+    b.pick = zonePick(co.id, 'company', new THREE.BoxGeometry(W, toit + 1, D), x + ox, SOL + (toit + 1) / 2, z + oz);
+    animes.push(function (t) {
+      balise.material.emissiveIntensity = 0.9 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.2));
+      anneau.rotation.z = t * 0.6; anneau.scale.setScalar(1 + 0.04 * Math.sin(t * 1.7));
+      ecranPub.material.color.setScalar(0.8 + 0.2 * Math.sin(t * 1.3));
+    });
     return b;
   }
 
@@ -740,6 +869,7 @@ export function creerVille(conteneur, rappels) {
         }
         if (b && b.campus) { const f = 20 + i * 31; a.lieu = 'parc'; a.siege = a.debout = wP(CAMPUS.allee + 1.0, f, PARC); a.rySiege = ryTangent(f); return; }
         if (b && b.sieges) { const s = b.sieges[i % b.sieges.length]; a.lieu = 'board'; a.siege = a.debout = new THREE.Vector3(s.x, s.y + 0.42, s.z); a.rySiege = s.ry; a.solFixe = s.y - 0.22; return; }
+        if (b && b.etages && b.etages[i]) { const p = b.etages[i]; a.lieu = 'etage'; a.siege = new THREE.Vector3(p.x, p.y + 0.42, p.z); a.rySiege = p.ry; a.debout = new THREE.Vector3(p.dx, p.y, p.dz); a.solFixe = p.y; a.ecran = p.ecran; return; }
         if (b && b.postes && b.postes[i]) { const p = b.postes[i]; a.lieu = 'piece'; a.siege = new THREE.Vector3(p.x, p.y + 0.42, p.z); a.rySiege = Math.PI; a.debout = new THREE.Vector3(p.x + 0.95, p.y, p.z); a.couloir = new THREE.Vector3(p.x + 0.95, p.y, b.allee); a.ecran = p.ecran; return; }
         a.lieu = 'libre'; a.siege = a.debout = new THREE.Vector3((b ? b.x : 0) + (i % 4) * 1.4, PLANCHER, (b ? b.z : 0) + Math.floor(i / 4) * 1.4); a.rySiege = 0;
       });
@@ -755,7 +885,7 @@ export function creerVille(conteneur, rappels) {
     return { pos: a.debout, ry: a.regard ? cap(a.pos || a.debout, a.regard) : versCamera() + Math.sin(t * 0.6 + a.ph) * 0.3, assis: false };
   }
   function hauteurSol(a) {
-    if (a.lieu === 'board') return a.solFixe;
+    if (a.lieu === 'board' || a.lieu === 'etage') return a.solFixe;
     const x = a.pos.x, z = a.pos.z;
     if (campus) {
       const dx = x - CAMPUS.x, dz = z - CAMPUS.z, r = Math.hypot(dx, dz);
@@ -943,6 +1073,313 @@ export function creerVille(conteneur, rappels) {
     ['corps', 'tete', 'yeux', 'statut', 'ombres', 'fantomeC', 'fantomeT'].forEach(function (k) { inst[k].instanceMatrix.needsUpdate = true; if (inst[k].instanceColor) inst[k].instanceColor.needsUpdate = true; });
   }
 
+  /* ── la vie de la ville : le café du Comptoir, les passants, les fêtes, la lumière entre les maisons ── */
+  // Les passants ne sont pas des agents : ni yeux ni voyant, on ne les choisit pas. Les échanges de lumière entre le
+  // Comptoir et le Studio s'accélèrent quand leurs agents travaillent, et un message de l'un à l'autre les fait briller ;
+  // un fil plus haut relie le toit du Comptoir au Board. Les décorations suivent le calendrier (fetes.js).
+  let vie = null, feteId = null, prochaineFete = 0, fluxCible = 0.35, flux = 0.35, fluxSursaut = -9;
+  const forceFete = (function () { try { return new URLSearchParams(location.search).get('fete'); } catch (e) { return null; } })();
+  const PEAU = ['#F1D3B8', '#D9A982', '#B07B57', '#8D5A3B', '#E8C39E', '#C68E64'];
+  const HABITS = ['#E9E2D6', '#CBD5E3', '#F2D7C2', '#D9CFE8', '#C9DDD3', '#F3E6B8', '#B8C7DD', '#EBD3D3', '#DCE3EA', '#F5C9A9', '#A9C4E8'];
+  const GEO_PANNEAU = new THREE.PlaneGeometry(1, 1);
+  const GEO_AMPOULE = new THREE.SphereGeometry(0.12, 8, 6);
+  const GEO_FANION = (function () { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-0.21, 0, 0, 0.21, 0, 0, 0, -0.44, 0], 3)); g.computeVertexNormals(); return g; })();
+  const ILES = [-ESPACE, 0, ESPACE];
+  function solPassant(x, z) { return ILES.some(function (c) { return Math.abs(x - c) <= ILOT / 2; }) && ILES.some(function (c) { return Math.abs(z - c) <= ILOT / 2; }) ? SOL : 0.07; }
+  // une boîte penchée (centrée), pour les auvents et les toits des chalets
+  function pente(asm, w, h, d, x, y, z, couleur, rx, rz) {
+    return asm.ajouter(BOITE, new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(rx || 0, 0, rz || 0)), new THREE.Vector3(w, h, d)), couleur);
+  }
+  // une guirlande qui pend entre deux points
+  function chainette(A, B, n, fleche) {
+    const pts = [];
+    for (let i = 0; i <= n + 1; i++) { const t = i / (n + 1); pts.push(new THREE.Vector3(A.x + (B.x - A.x) * t, A.y + (B.y - A.y) * t - fleche * 4 * t * (1 - t), A.z + (B.z - A.z) * t)); }
+    return pts;
+  }
+  function avancerPassant(p, t, dt) {
+    if (p.pause) {
+      p.marche = false;
+      if (p.pause.ry != null) p.ryCible = p.pause.ry;
+      if (t >= p.pause.fin) p.pause = null;
+    } else {
+      let reste = p.vitesse * dt, garde = 0;
+      while (reste > 1e-6 && garde++ < 4) {
+        const c = p.chemin[p.i], dx = c.x - p.pos.x, dz = c.z - p.pos.z, d = Math.hypot(dx, dz);
+        if (d <= reste) {
+          p.pos.x = c.x; p.pos.z = c.z; reste -= d;
+          if (p.boucle) p.i = (p.i + 1) % p.chemin.length;
+          else { if (p.i + p.sens < 0 || p.i + p.sens >= p.chemin.length) p.sens = -p.sens; p.i += p.sens; }
+          if (c.arret && Math.random() < (c.arret.chance || 0.55)) { p.pause = { fin: t + c.arret.duree * (0.7 + Math.random() * 0.7), ry: c.arret.ry }; break; }
+        } else { p.pos.x += dx / d * reste; p.pos.z += dz / d * reste; p.ryCible = Math.atan2(dx, dz); reste = 0; }
+      }
+      p.marche = !p.pause;
+      if (p.marche) p.phase += dt * 9;
+    }
+    let d = p.ryCible - p.ry; d = ((d + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+    p.ry += d * Math.min(1, dt * 7);
+  }
+  function construireVie() {
+    if (vie) { monde.remove(vie.groupe); vie.jeter(); vie = null; }
+    const fe = feteDuJour(new Date(), window.__tourFete || forceFete);
+    feteId = fe ? fe.id : 'aucune';
+    const grp = new THREE.Group(); monde.add(grp);
+    const geos = [], mats = [], anim = [];
+    const garder = function (o) { (o.isMaterial ? mats : geos).push(o); return o; };
+    const r = hasard(31), choix = function (l) { return l[Math.floor(r() * l.length) % l.length]; };
+    const cpt = batiments.get('comptoir'), studio = batiments.get('studio3d'), tour = batiments.get('groupe');
+    const L = cpt ? cpt.lot : null;
+    const P = function (lx, y, lz) { return new THREE.Vector3(L.x + lx, y, L.z + lz); };
+    const a = new Assemblage(), chaud = new Assemblage();
+    const ampoules = [], fanions = [], fils = [], passants = [];
+    const statique = function (pos, ry, assis, sol, danse) { passants.push({ pos: pos, ry: ry, ryCible: ry, assis: !!assis, sol: sol, danse: !!danse, ph: r() * 6, habit: choix(HABITS), peau: choix(PEAU) }); };
+    const marcher = function (chemin, n, boucle, vitesse) {
+      if (!chemin || chemin.length < 2) return;
+      for (let k = 0; k < n; k++) {
+        const nseg = boucle ? chemin.length : chemin.length - 1, seg = Math.floor(r() * nseg) % nseg, u = r();
+        const A = chemin[seg], B = chemin[(seg + 1) % chemin.length];
+        const sens = boucle ? 1 : (r() < 0.5 ? 1 : -1);
+        const p = { chemin: chemin, boucle: boucle, sens: sens, i: sens > 0 ? (seg + 1) % chemin.length : seg, pos: new THREE.Vector3(A.x + (B.x - A.x) * u, 0, A.z + (B.z - A.z) * u), phase: r() * 6, ph: r() * 6, vitesse: (vitesse || 1.15) * (0.85 + r() * 0.3), habit: choix(HABITS), peau: choix(PEAU) };
+        p.ry = p.ryCible = Math.atan2(chemin[p.i].x - p.pos.x, chemin[p.i].z - p.pos.z) || 0;
+        passants.push(p);
+      }
+    };
+    const ampoule = function (p, palette, k) { ampoules.push({ p: p, c: new THREE.Color(palette[k % palette.length]), ph: r() * 6.28, w: 1.4 + r() * 2.6 }); };
+    const guirlande = function (A, B, n, fleche, palette, k0) {
+      const pts = chainette(A, B, n, fleche);
+      fils.push(pts);
+      pts.slice(1, -1).forEach(function (p, k) {
+        if (fe.fanions) { const d = B.clone().sub(A); fanions.push({ p: p, c: new THREE.Color(fe.fanions[(k + (k0 || 0)) % fe.fanions.length]), ry: Math.atan2(-d.z, d.x) }); }
+        else ampoule(p.clone().add(new THREE.Vector3(0, -0.12, 0)), palette, k + (k0 || 0));
+      });
+    };
+
+    if (cpt) {
+      // le café du Comptoir : un kiosque au coin du parvis (son comptoir regarde l'avenue), une terrasse sous parasols
+      const kx = 7.9, kz = 7.7, y0 = SOL + 0.05;
+      a.boite(2.6, 2.3, 2.2, L.x + kx, y0, L.z + kz, '#FFFFFF'); a.boite(2.75, 0.14, 2.35, L.x + kx, y0 + 2.3, L.z + kz, '#EFE4D3');
+      a.boite(2.2, 0.95, 0.45, L.x + kx, y0, L.z + kz + 1.3, '#E6D6BE'); a.boite(2.3, 0.07, 0.55, L.x + kx, y0 + 0.95, L.z + kz + 1.3, '#FFFFFF');
+      chaud.boite(2.0, 1.05, 0.04, L.x + kx, y0 + 1.05, L.z + kz + 1.11, '#FFDFA8');
+      a.boite(0.42, 0.5, 0.34, L.x + kx - 0.65, y0 + 1.02, L.z + kz + 1.32, '#3B4659'); a.cylindre(0.07, 0.14, L.x + kx + 0.2, y0 + 1.02, L.z + kz + 1.35, '#FFFFFF', true);
+      for (let i = 0; i < 5; i++) pente(a, 2.9 / 5, 0.07, 1.3, L.x + kx - 1.45 + (i + 0.5) * 2.9 / 5, y0 + 2.12, L.z + kz + 1.68, i % 2 ? '#FFFFFF' : '#F59E0B', 0.34);
+      const tCafe = toile(256, 72, function (g) { rond(g, 2, 2, 252, 68, 14); g.fillStyle = '#141B2B'; g.fill(); g.fillStyle = '#FFE7C2'; g.font = '800 40px Inter, "Helvetica Neue", Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('CAFÉ', 128, 38); });
+      const panCafe = new THREE.Mesh(garder(new THREE.PlaneGeometry(1.7, 0.48)), garder(new THREE.MeshBasicMaterial({ map: tCafe, transparent: true, toneMapped: false })));
+      panCafe.position.set(L.x + kx, y0 + 2.72, L.z + kz + 0.6); grp.add(panCafe);
+      a.boite(1.8, 0.04, 0.06, L.x + kx, y0 + 2.44, L.z + kz + 0.58, '#C9D2DF');
+      statique(new THREE.Vector3(L.x + kx + 0.45, 0, L.z + kz + 0.6), 0, false, y0);                  // le barista
+      [[1.5, 6.6], [4.1, 6.6], [2.8, 8.75]].forEach(function (t, k) {
+        const tx = L.x + t[0], tz = L.z + t[1];
+        a.disque(0.5, 0.06, tx, y0 + 0.8, tz, '#FFFFFF'); a.cylindre(0.05, 0.8, tx, y0, tz, C.pied, true);
+        [-1, 1].forEach(function (s) { a.boite(0.44, 0.08, 0.44, tx + s * 0.8, y0 + 0.47, tz, '#D9C29D'); a.boite(0.08, 0.5, 0.44, tx + s * 1.0, y0 + 0.5, tz, '#D9C29D'); });
+        a.cylindre(0.04, 2.0, tx, y0 + 0.86, tz, '#B8C2D0', true); a.cone(1.15, 0.42, tx, y0 + 2.7, tz, k % 2 ? '#F7B34C' : '#FFF6E8');
+        statique(new THREE.Vector3(tx - 0.78, 0, tz), Math.PI / 2, true, y0);
+        if (k !== 1) statique(new THREE.Vector3(tx + 0.78, 0, tz), -Math.PI / 2, true, y0);
+      });
+      // des clients au magasin, derrière la vitrine
+      const zv = cpt.z + cpt.d / 2, xv = cpt.x + cpt.w / 2, ys = SOL + COMPTOIR.socle;
+      [[-5.6, 0], [-3.8, 0.2], [2.4, 0], [4.3, -0.15]].forEach(function (c) { statique(new THREE.Vector3(cpt.x + c[0], 0, zv - 1.15 + c[1]), Math.PI, false, ys); });
+      statique(new THREE.Vector3(xv - 1.45, 0, cpt.z - 3.0), -Math.PI / 2, false, ys);
+      // les passants du parvis : de l'avenue au kiosque, le long de la rue du Studio
+      const marche = !!(fe && fe.marche), ZC = [-8.2, -5.2, -2.2];
+      const parvis = [{ x: L.x - 9.6, z: L.z + 10.0 }, { x: L.x + 2.8, z: L.z + 10.0 }, { x: L.x + 7.9, z: L.z + 10.05, arret: { duree: 4, ry: Math.PI, chance: 0.6 } }, { x: L.x + 9.75, z: L.z + 10.0 }];
+      if (studio) parvis.push({ x: L.x + 13.5, z: studio.z + studio.d / 2 + 1.0 }, { x: studio.x - studio.w / 2 + 1.0, z: studio.z + studio.d / 2 + 1.0 }, { x: studio.x + studio.w / 2 - 1.0, z: studio.z + studio.d / 2 + 1.0 });
+      marcher(parvis, 5, false, 1.15);
+      const rue = [{ x: L.x + 9.75, z: L.z + 9.0 }].concat(ZC.slice().reverse().map(function (cz) { return { x: L.x + 9.75, z: L.z + cz, arret: marche ? { duree: 3.5, ry: -Math.PI / 2, chance: 0.75 } : null }; }), [{ x: L.x + 9.75, z: L.z - 10.0 }]);
+      marcher(rue, marche ? 4 : 2, false, 1.0);
+      // le marché de Noël : trois chalets le long de la façade, face à la rue du Studio
+      if (marche) {
+        const PAL = fe.ampoules || ['#FFE3A3'];
+        ZC.forEach(function (cz, k) {
+          const cx = L.x + 7.5, zz = L.z + cz;
+          a.boite(2.0, 1.9, 2.6, cx, y0, zz, '#E6CBA4');
+          pente(a, 1.36, 0.1, 3.0, cx + 0.58, y0 + 2.36, zz, '#B5654A', 0, -0.55); pente(a, 1.36, 0.1, 3.0, cx - 0.58, y0 + 2.36, zz, '#B5654A', 0, 0.55);
+          a.boite(0.12, 0.12, 3.0, cx, y0 + 2.7, zz, '#FFFFFF');
+          chaud.boite(0.04, 0.85, 1.9, cx + 1.02, y0 + 0.95, zz, '#FFD59A');
+          a.boite(0.5, 0.08, 2.1, cx + 1.22, y0 + 0.9, zz, '#C9A57A');
+          for (let j = 0; j < 4; j++) a.boite(0.28, 0.2 + (j % 2) * 0.1, 0.32, cx + 1.22, y0 + 0.98, zz - 0.75 + j * 0.5, ['#E15554', '#FFD23F', '#F7F3EA', '#36C98A'][(j + k) % 4]);
+          for (let j = 0; j < 7; j++) ampoule(new THREE.Vector3(cx + 1.16, y0 + 2.0, zz - 1.4 + j * 0.467), PAL, j + k);
+          statique(new THREE.Vector3(cx + 0.45, 0, zz + 0.2), Math.PI / 2, false, y0);             // le marchand
+        });
+      }
+      // le sapin, devant le magasin
+      if (fe && fe.sapin) {
+        const sx = L.x - 6.4, sz = L.z + 7.7;
+        a.cylindre(0.22, 0.6, sx, y0, sz, '#9C7A5B');
+        [[1.8, 2.0, 0.55], [1.38, 1.85, 1.9], [0.95, 1.65, 3.1]].forEach(function (c) { a.cone(c[0], c[1], sx, y0 + c[2], sz, '#5FA884'); });
+        [[0.7, 0.45, '#E15554'], [-0.55, 0.38, '#FFD23F'], [0.15, 0.32, '#FFFFFF']].forEach(function (c, k) { a.boite(c[1] * 1.3, c[1], c[1] * 1.3, sx + c[0], y0, sz + 1.25 - k * 0.2, c[2]); });
+        chaud.boule(0.3, sx, y0 + 4.95, sz, '#FFD23F', 1, true);
+        for (let i = 0; i < 48; i++) { const h = 0.75 + i / 48 * 3.9, rr = Math.max(0.28, 1.72 - 0.34 * (h - 0.6)), an = i * 0.92; ampoule(new THREE.Vector3(sx + rr * Math.cos(an), y0 + h, sz + rr * Math.sin(an)), fe.ampoules, i); }
+      }
+      // la scène de la Fête de la musique, à la place du sapin
+      if (fe && fe.scene) {
+        const sx = L.x - 6.2, sz = L.z + 7.6;
+        a.boite(3.9, 0.5, 2.6, sx, y0, sz, '#2F3646'); a.boite(0.16, 3.2, 0.16, sx - 1.85, y0 + 0.5, sz - 1.15, '#C9D2DF'); a.boite(0.16, 3.2, 0.16, sx + 1.85, y0 + 0.5, sz - 1.15, '#C9D2DF');
+        a.boite(3.9, 0.18, 0.18, sx, y0 + 3.7, sz - 1.15, '#C9D2DF');
+        [-1.5, 1.5].forEach(function (d) { a.boite(0.6, 1.1, 0.5, sx + d, y0 + 0.5, sz - 0.9, '#1E2430'); });
+        statique(new THREE.Vector3(sx - 0.6, 0, sz + 0.1), 0.2, false, y0 + 0.5, true); statique(new THREE.Vector3(sx + 0.7, 0, sz - 0.3), -0.2, false, y0 + 0.5, true);
+        const spots = [];
+        [-1.2, 0, 1.2].forEach(function (d, k) {
+          const m = new THREE.Mesh(garder(new THREE.ConeGeometry(0.9, 3.1, 20, 1, true)), garder(new THREE.MeshBasicMaterial({ color: fe.ampoules[k], transparent: true, opacity: 0.2, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false, side: THREE.DoubleSide })));
+          m.position.set(sx + d, y0 + 2.1, sz - 0.6); grp.add(m); spots.push(m);
+        });
+        anim.push(function (t) { spots.forEach(function (m, k) { m.material.color.set(fe.ampoules[(Math.floor(t * 0.8) + k) % fe.ampoules.length]); m.rotation.z = Math.sin(t * 1.3 + k) * 0.25; m.material.opacity = 0.1 + 0.2 * nuit; }); });
+      }
+      if (fe && fe.citrouilles) [[5.9, 9.7, 0.42], [6.6, 10.1, 0.3], [-0.4, 5.3, 0.36], [-3.7, 5.5, 0.4], [9.9, -9.8, 0.34]].forEach(function (c) { a.boule(c[2], L.x + c[0], y0 + c[2] * 0.7, L.z + c[1], '#FF8A1F', 0.75); a.cylindre(0.05, 0.14, L.x + c[0], y0 + c[2] * 1.3, L.z + c[1], '#5B8C3A', true); });
+      if (fe && fe.oeufs) [[-7.2, 6.8, '#FFC9DF'], [-5.9, 7.6, '#BFE0FF'], [-6.7, 8.8, '#CDEFC2'], [-8.1, 8.2, '#FFEFA6'], [-5.2, 9.0, '#DCCBFF']].forEach(function (c) { a.boule(0.45, L.x + c[0], y0 + 0.6, L.z + c[1], c[2], 1.35); });
+      // les guirlandes au-dessus de la rue, de la façade du Comptoir au mur du Studio ; le toit illuminé à Noël
+      if (fe && (fe.ampoules || fe.fanions) && studio) {
+        const xs = studio.x - studio.w / 2 - 0.1, yB = SOL + 7.4, yA = cpt.niveaux[2] - 0.3;
+        [19.6, 22.6, 25.6, 28.6, 31.2].forEach(function (zz, k) {
+          const zA = L.z + (zz - 27), zB = zA + 0.8;
+          if (Math.abs(zB - studio.z) > studio.d / 2 - 0.3) return;
+          guirlande(new THREE.Vector3(cpt.facadeX + 0.14, yA, zA), new THREE.Vector3(xs, yB, zB), 22, 1.5, fe.ampoules || ['#FFE3A3'], k * 3);
+        });
+      }
+      if (fe && fe.toit) {
+        const yt = SOL + cpt.toit + 1.08, x0 = cpt.x - cpt.w / 2, x1 = cpt.x + cpt.w / 2, z0 = cpt.z - cpt.d / 2, z1 = cpt.z + cpt.d / 2;
+        for (let i = 0; i <= 20; i++) ampoule(new THREE.Vector3(x0 + (x1 - x0) * i / 20, yt, z1 + 0.05), fe.ampoules, i);
+        for (let i = 0; i < 19; i++) ampoule(new THREE.Vector3(x1 + 0.05, yt, z1 - (z1 - z0) * (i + 1) / 20), fe.ampoules, i + 2);
+      }
+    }
+    // les promeneurs de la place de la tour, et du trottoir du Studio
+    if (tour) { const c = 7.6; marcher([{ x: tour.x - c, z: tour.z - c }, { x: tour.x + c, z: tour.z - c }, { x: tour.x + c, z: tour.z + c }, { x: tour.x - c, z: tour.z + c }], 3, true, 1.05); }
+
+    // les échanges de lumière : trois fils du Comptoir vers l'écran géant du Studio, un vers le Board
+    if (cpt && studio) {
+      const ecranX = studio.x - studio.w / 2 + 0.6, ecranY = SOL + 0.45 + 3.2;
+      const fibres = [
+        { de: cpt.sources[0], vers: new THREE.Vector3(ecranX, ecranY + 0.6, studio.z - 1.7), c: '#5C86FF' },
+        { de: cpt.sources[1], vers: new THREE.Vector3(ecranX, ecranY - 0.2, studio.z + 0.3), c: '#A78BFA' },
+        { de: cpt.sources[2], vers: new THREE.Vector3(ecranX, ecranY + 0.5, studio.z + 2.3), c: '#4FD3FF' }
+      ];
+      if (tour && tour.board) fibres.push({ de: cpt.mat, vers: tour.board.clone().add(new THREE.Vector3(0, 1.4, 0)), c: '#F5B347', haut: true });
+      fibres.forEach(function (f) {
+        const A = f.de, B = f.vers, dir = new THREE.Vector3(B.x - A.x, 0, B.z - A.z).normalize();
+        let c1, c2;
+        if (f.haut) { const m = A.clone().lerp(B, 0.5); c1 = A.clone().lerp(m, 0.55).add(new THREE.Vector3(0, 10, 0)); c2 = B.clone().lerp(m, 0.55).add(new THREE.Vector3(0, 10, 0)); }
+        else { c1 = A.clone().addScaledVector(dir, 5.5).add(new THREE.Vector3(0, 6.5, 0)); c2 = new THREE.Vector3(B.x + 0.4 * dir.x, SOL + 15, B.z + 0.4 * dir.z); }
+        f.pts = new THREE.CubicBezierCurve3(A, c1, c2, B).getSpacedPoints(96);
+        f.tube = new THREE.Mesh(garder(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(f.pts), 96, f.haut ? 0.03 : 0.04, 5, false)), garder(new THREE.MeshBasicMaterial({ color: f.c, transparent: true, opacity: 0.3, depthWrite: false, toneMapped: false })));
+        f.tube.renderOrder = 5; grp.add(f.tube);
+      });
+      const parts = [];
+      fibres.forEach(function (f) {
+        const n = f.haut ? 9 : 18, nr = f.haut ? 3 : 7;
+        for (let i = 0; i < n + nr; i++) parts.push({ f: f, u: (i + r() * 0.7) / (n + nr), sens: i < n ? 1 : -1, v: 0.85 + r() * 0.35, taille: 0.5 + r() * 0.3, c: new THREE.Color(f.c).lerp(new THREE.Color('#FFFFFF'), i < n ? 0.12 : 0.55) });
+      });
+      const ip = new THREE.InstancedMesh(GEO_PANNEAU, matFlux, parts.length); ip.frustumCulled = false; ip.renderOrder = 9; grp.add(ip);
+      parts.forEach(function (p, i) { ip.setColorAt(i, p.c); });
+      anim.push(function (t, dt) {
+        flux += (fluxCible - flux) * Math.min(1, dt * 0.8);
+        const sursaut = borne(1 - (t - fluxSursaut) / 2.6, 0, 1);
+        const vit = calme ? 0 : 0.06 + 0.1 * flux + 0.22 * sursaut;
+        fibres.forEach(function (f) { f.tube.material.opacity = (0.2 + 0.3 * nuit) * (0.6 + 0.4 * flux) + 0.3 * sursaut; f.tube.material.blending = nuit > 0.5 ? THREE.AdditiveBlending : THREE.NormalBlending; });
+        for (let i = 0; i < parts.length; i++) {
+          const p = parts[i];
+          p.u = ((p.u + vit * dt * p.v * p.sens) % 1 + 1) % 1;
+          const pts = p.f.pts, x = p.u * (pts.length - 1), j = Math.floor(x);
+          _p.copy(pts[j]).lerp(pts[Math.min(pts.length - 1, j + 1)], x - j);
+          const tl = p.taille * (0.75 + 0.35 * flux + 0.6 * sursaut) * Math.min(1, Math.sin(Math.PI * p.u) * 3);
+          _m.compose(_p, camera.quaternion, _s.set(tl, tl, tl)); ip.setMatrixAt(i, _m);
+        }
+        ip.instanceMatrix.needsUpdate = true;
+      });
+    }
+
+    // les ampoules (et leur halo la nuit), les fanions, les fils
+    if (ampoules.length) {
+      const ia = new THREE.InstancedMesh(GEO_AMPOULE, matAmpoule, ampoules.length), ih = new THREE.InstancedMesh(GEO_PANNEAU, matHalo, ampoules.length);
+      ih.frustumCulled = false; ih.renderOrder = 8;
+      ampoules.forEach(function (b, i) { _m.makeTranslation(b.p.x, b.p.y, b.p.z); ia.setMatrixAt(i, _m); ia.setColorAt(i, b.c); ih.setColorAt(i, b.c); });
+      grp.add(ia, ih);
+      const cc = new THREE.Color();
+      anim.push(function (t) {
+        ih.visible = nuit > 0.04;
+        for (let i = 0; i < ampoules.length; i++) {
+          const b = ampoules[i], sc = calme ? 0.9 : 0.6 + 0.4 * (0.5 + 0.5 * Math.sin(t * b.w + b.ph));
+          cc.copy(b.c).multiplyScalar(0.62 + 0.38 * sc); ia.setColorAt(i, cc);
+          if (ih.visible) { const s = 0.95 * sc; _m.compose(b.p, camera.quaternion, _s.set(s, s, s)); ih.setMatrixAt(i, _m); cc.copy(b.c).multiplyScalar(sc); ih.setColorAt(i, cc); }
+        }
+        ia.instanceColor.needsUpdate = true;
+        if (ih.visible) { ih.instanceMatrix.needsUpdate = true; ih.instanceColor.needsUpdate = true; }
+      });
+    }
+    if (fanions.length) {
+      const mf = garder(new THREE.MeshStandardMaterial({ roughness: 0.8, side: THREE.DoubleSide }));
+      const fi = new THREE.InstancedMesh(GEO_FANION, mf, fanions.length);
+      fanions.forEach(function (f, i) { _m.compose(f.p, _q.setFromAxisAngle(UP, f.ry), _s.set(1, 1, 1)); fi.setMatrixAt(i, _m); fi.setColorAt(i, f.c); });
+      grp.add(fi);
+      anim.push(function (t) {
+        if (calme) return;
+        for (let i = 0; i < fanions.length; i++) { const f = fanions[i]; _e.set(Math.sin(t * 2.1 + i * 0.7) * 0.22, f.ry, 0, 'YXZ'); _m.compose(f.p, _q.setFromEuler(_e), _s.set(1, 1, 1)); fi.setMatrixAt(i, _m); }
+        fi.instanceMatrix.needsUpdate = true;
+      });
+    }
+    if (fils.length) {
+      const mfil = garder(new THREE.MeshBasicMaterial({ color: '#8C96A8' }));
+      fils.forEach(function (pts) { grp.add(new THREE.Mesh(garder(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts), 40, 0.022, 4, false)), mfil)); });
+    }
+
+    // les feux d'artifice (Nouvel An, 14 Juillet), la nuit seulement
+    if (fe && fe.feux) {
+      const N = 200, eclats = [], mfeu = garder(new THREE.MeshBasicMaterial({ map: matFlux.map, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+      const im = new THREE.InstancedMesh(GEO_PANNEAU, mfeu, N); im.count = 0; im.frustumCulled = false; im.renderOrder = 9; grp.add(im);
+      for (let i = 0; i < N; i++) im.setColorAt(i, BLANC);
+      let prochaine = 0;
+      const cc = new THREE.Color();
+      anim.push(function (t, dt) {
+        if (nuit < 0.5 || calme) { im.count = 0; eclats.length = 0; return; }
+        if (t > prochaine && eclats.length < N - 40) {
+          prochaine = t + 1.1 + Math.random() * 1.7;
+          const o = new THREE.Vector3((Math.random() - 0.5) * 56, 30 + Math.random() * 12, (Math.random() - 0.5) * 56), c = new THREE.Color(fe.feux[Math.floor(Math.random() * fe.feux.length)]);
+          for (let i = 0; i < 36; i++) { const d = new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).normalize().multiplyScalar(6 + Math.random() * 3); eclats.push({ p: o.clone(), v: d, vie: 1.6 + Math.random() * 0.5, c: c }); }
+        }
+        let n = 0;
+        for (let i = eclats.length - 1; i >= 0; i--) {
+          const e = eclats[i]; e.vie -= dt;
+          if (e.vie <= 0) { eclats.splice(i, 1); continue; }
+          e.v.y -= 5.5 * dt; e.v.multiplyScalar(1 - 0.9 * dt); e.p.addScaledVector(e.v, dt);
+        }
+        for (let i = 0; i < eclats.length && n < N; i++) {
+          const e = eclats[i], k = Math.min(1, e.vie / 1.2), s = 0.9 * k + 0.2;
+          _m.compose(e.p, camera.quaternion, _s.set(s, s, s)); im.setMatrixAt(n, _m); im.setColorAt(n, cc.copy(e.c).multiplyScalar(k)); n++;
+        }
+        im.count = n; im.instanceMatrix.needsUpdate = true; if (im.instanceColor) im.instanceColor.needsUpdate = true;
+      });
+    }
+
+    // les passants : un corps, une tête (la couleur de peau), une ombre au sol ; ni yeux ni voyant
+    if (passants.length) {
+      const n = passants.length;
+      const ic = new THREE.InstancedMesh(GEO_CORPS, matPassant, n), it = new THREE.InstancedMesh(GEO_TETE, matPassant, n), io = new THREE.InstancedMesh(GEO_OMBRE, matOmbre, n);
+      io.renderOrder = 1;
+      [ic, it, io].forEach(function (m) { m.frustumCulled = false; grp.add(m); });
+      passants.forEach(function (p, i) { ic.setColorAt(i, new THREE.Color(p.habit)); it.setColorAt(i, new THREE.Color(p.peau)); });
+      const S = 0.84;
+      anim.push(function (t, dt) {
+        for (let i = 0; i < n; i++) {
+          const p = passants[i];
+          if (p.chemin && !calme) avancerPassant(p, t, dt);
+          const sol = p.sol != null ? p.sol : solPassant(p.pos.x, p.pos.z) + (L && Math.abs(p.pos.x - L.x) < ILOT / 2 && Math.abs(p.pos.z - L.z) < ILOT / 2 ? 0.05 : 0);
+          const bob = p.marche ? Math.abs(Math.sin(p.phase)) * 0.07 : p.danse ? Math.abs(Math.sin(t * 5.2 + p.ph)) * 0.13 : Math.sin(t * 1.3 + p.ph) * 0.015;
+          _q.setFromEuler(_e.set(p.marche ? 0.08 : 0, p.ry, p.marche ? Math.sin(p.phase) * 0.05 : 0, 'YXZ'));
+          _p.set(p.pos.x, sol + (p.assis ? 0.33 : 0) + bob, p.pos.z); _s.setScalar(S);
+          _v.set(0, 0.68 * S, 0).applyQuaternion(_q).add(_p); _m.compose(_v, _q, _s); ic.setMatrixAt(i, _m);
+          _v.set(0, 1.5 * S, 0).applyQuaternion(_q).add(_p); _m.compose(_v, _q, _s); it.setMatrixAt(i, _m);
+          _m.compose(_v.set(p.pos.x, sol + 0.025, p.pos.z), _q.identity(), _s.setScalar(S * 0.85)); io.setMatrixAt(i, _m);
+        }
+        ic.instanceMatrix.needsUpdate = it.instanceMatrix.needsUpdate = io.instanceMatrix.needsUpdate = true;
+      });
+    }
+    if (!a.vide()) { const m = a.maille(matBase); garder(m.geometry); grp.add(m); }
+    if (!chaud.vide()) { const m = chaud.maille(matChaud, false); garder(m.geometry); grp.add(m); }
+    vie = {
+      groupe: grp, fete: fe,
+      anime: function (t, dt) { grp.visible = !intro; for (let i = 0; i < anim.length; i++) anim[i](t, dt); },
+      jeter: function () { grp.traverse(function (o) { if (o.isInstancedMesh) o.dispose(); }); geos.forEach(function (x) { x.dispose(); }); mats.forEach(function (x) { if (x.map && x.map !== matFlux.map) x.map.dispose(); x.dispose(); }); }
+    };
+    ombresSales = true;
+  }
+
   /* ── ce qui parle : les bulles « … », les enveloppes qui volent, les ondes ── */
   const texBulles = [0, 1, 2].map(textureBulle);
   const bulles = [];
@@ -1015,6 +1452,7 @@ export function creerVille(conteneur, rappels) {
   // Un message arrive : entre collègues de la même maison, on se lève ; sinon, une enveloppe vole
   function impulsion(de, vers, genre) {
     const A = parId.get(de), B = vers && vers !== 'louis' ? parId.get(vers) : null;
+    if (A && B && A.company_id !== B.company_id && ['comptoir', 'studio3d'].indexOf(A.company_id) >= 0 && ['comptoir', 'studio3d'].indexOf(B.company_id) >= 0) fluxSursaut = horloge;
     if (A && B && A.bat === B.bat && !calme) {
       if ((genre === 'ordre' || genre === 'proposition' || genre === 'decision') && reunion(A, B)) return;
       if (visite(A, B)) return;
@@ -1267,6 +1705,10 @@ export function creerVille(conteneur, rappels) {
     matLampe.emissiveIntensity = 2.2 * k; matPhare.emissiveIntensity = 2.4 * k;
     matHouppe.color.copy(blanc).lerp(teinteNuit, k); matTronc.color.set(C.tronc).lerp(teinteNuit, k);
     matOmbre.opacity = 1 - 0.5 * k;
+    matSolChaud.emissiveIntensity = 1.15 * k; matSuspension.emissiveIntensity = 0.2 + 2.2 * k;
+    matVerreClair.opacity = 0.3 - 0.22 * k; matVerreClair.emissiveIntensity = 0.06 * k;
+    matPassant.color.copy(blanc).lerp(new THREE.Color('#8EA3D8'), k * 0.55);
+    matFlux.blending = k > 0.5 ? THREE.AdditiveBlending : THREE.NormalBlending;
     renderer.toneMappingExposure = 1.02 + 0.12 * k;
   }
 
@@ -1281,12 +1723,13 @@ export function creerVille(conteneur, rappels) {
       attribuerLots(cos);
       cos.forEach(function (co) {
         const ag = (etat.agents || []).filter(function (a) { return a.company_id === co.id; });
-        const b = co.status === 'proposee' ? construireChantier(co) : co.id === 'groupe' ? construireTour(co) : co.id === 'novalemo' ? construireCampus(co, ag) : construirePiece(co, ag);
+        const b = co.status === 'proposee' ? construireChantier(co) : co.id === 'groupe' ? construireTour(co) : co.id === 'novalemo' ? construireCampus(co, ag) : co.id === 'comptoir' ? construireComptoir(co, ag) : construirePiece(co, ag);
         b.couleur = co.color; batiments.set(co.id, b);
         if (b.campus) campus = b;
       });
       const couleurs = {}; cos.forEach(function (c) { couleurs[c.id] = c.color; });
       poserAgents((etat.agents || []).map(function (a) { const c = new THREE.Color(couleurs[a.company_id] || '#9DB4FF'); return Object.assign({}, a, { couleur: '#' + c.lerp(new THREE.Color('#ffffff'), 0.25).getHexString() }); }));
+      construireVie();
       ombresSales = true;
       // tous les shaders d'un coup maintenant (bulles et enveloppes comprises), pas un à-coup au premier message
       bulles[0].s.visible = true;
@@ -1297,6 +1740,9 @@ export function creerVille(conteneur, rappels) {
       agents.forEach(function (a) { const x = n.get(a.id); if (x) { if (x.status !== a.status && x.status === 'working' && !a.activite) a.saut = horloge; a.status = x.status; a.name = x.name; a.parent_id = x.parent_id; } });
     }
     const t = batiments.get('groupe'); if (t) t.decisions = etat.decisions || 0;
+    // les échanges de lumière entre le Comptoir et le Studio s'accélèrent avec ceux qui y travaillent
+    const auTravail = agents.filter(function (a) { return (a.company_id === 'comptoir' || a.company_id === 'studio3d') && a.status === 'working'; }).length;
+    fluxCible = 0.2 + 0.8 * Math.min(1, auTravail / 6);
     if (campus && campus.tuiles) {
       const enLigne = Math.min(24, etat.en_ligne || 0), apercus = Math.min(24 - enLigne, etat.apercus || 0);
       for (let i = 0; i < 24; i++) campus.tuiles.setColorAt(i, new THREE.Color(i < enLigne ? '#2EE3AF' : i < enLigne + apercus ? '#A9C1FF' : (nuit > 0.5 ? '#26345C' : '#E8EEF7')));
@@ -1385,6 +1831,11 @@ export function creerVille(conteneur, rappels) {
     traiterSurvol();
     if (Math.abs(nuit - nuitCible) > 0.001) { nuit += (nuitCible - nuit) * Math.min(1, dt * 1.6); appliquerNuit(nuit); }
     for (let i = 0; i < animes.length; i++) animes[i](horloge, dt);
+    if (vie) {
+      // la fête du jour, vérifiée chaque minute (minuit passe aussi dans la ville)
+      if (horloge > prochaineFete) { prochaineFete = horloge + 60; const f = feteDuJour(new Date(), window.__tourFete || forceFete); if ((f ? f.id : 'aucune') !== feteId) construireVie(); }
+      vie.anime(horloge, dt);
+    }
     vivre();
     majAgents(horloge, dt);
     if (!calme) voitures.forEach(function (v) { v.s += v.vitesse * dt; placerVoiture(v); });

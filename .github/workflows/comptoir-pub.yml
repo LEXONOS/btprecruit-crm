@@ -1,0 +1,69 @@
+# Les pubs vidéo du Comptoir (Kenza) : la tour lance un montage par boutique quand la voix et la musique sont prêtes
+# (lib/comptoir/equipe/videos.js). L'usine (usine/pub.js) vient chercher la commande, télécharge les plans du vrai
+# produit (ses plans 3D et ses photos, dans le stockage de la tour), les voix et la musique (fal), prend les polices de la marque (lib/sites/polices, converties par fontTools), monte les
+# trois pubs (ffmpeg avec libass, logo en PNG par rsvg-convert), puis envoie les fichiers dans le stockage de la tour et
+# le compte rendu. Quelques minutes par boutique. Comme les autres usines : le seul secret (HQ_USINE_SECRET) est posé
+# par la tour et masqué par GitHub ; l'adresse de la tour (HQ_TOUR) est une variable du dépôt, jamais une entrée.
+name: Pubs vidéo du Comptoir
+run-name: "Pubs de la boutique ${{ inputs.boutique }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      boutique:
+        description: "Numéro de la boutique"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptoir-pub-${{ inputs.boutique }}
+  cancel-in-progress: true
+
+jobs:
+  monter:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      BOUTIQUE: ${{ inputs.boutique }}
+    steps:
+      - name: Vérifier la demande
+        run: |
+          [[ "$BOUTIQUE" =~ ^[0-9]{1,12}$ ]] || { echo "numéro de boutique invalide"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            usine
+            lib/sites/polices
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # un miroir d'Ubuntu qui répond mal laisse parfois la liste des paquets incomplète : trois essais
+      - name: Outils (ffmpeg avec libass, rsvg-convert)
+        run: |
+          for essai in 1 2 3; do
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg librsvg2-bin > /dev/null && break
+            [[ "$essai" == 3 ]] && { echo "paquets introuvables après 3 essais"; exit 1; }
+            echo "liste des paquets incomplète, nouvel essai dans 20 s"; sleep 20
+          done
+          ffmpeg -hide_banner -filters | grep -q " ass " || { echo "ffmpeg sans libass"; exit 1; }
+
+      - name: Polices de la marque (fontTools)
+        run: pip install -q "fonttools>=4.50" brotli
+
+      - name: Monter
+        working-directory: usine
+        env:
+          HQ_TOUR: ${{ vars.HQ_TOUR }}
+          HQ_USINE_SECRET: ${{ secrets.HQ_USINE_SECRET }}
+        run: node pub.js --boutique "$BOUTIQUE"
