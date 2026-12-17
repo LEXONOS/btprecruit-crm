@@ -38,7 +38,7 @@ const { court, nettoie } = require('../lib/util');
 const iso = () => new Date().toISOString();
 const json = (res, code, obj) => A.repondre(res, code, obj);
 const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
-const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, vu: { max: 400 } };
+const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 } };
 const POLICES = path.join(__dirname, '../lib/sites/polices');
 
 function corps(req) {
@@ -63,10 +63,11 @@ async function vue(db, c, b) {
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' } }).catch(() => 0);
+  const nr = await db.count('hq_comptoir_retractations', { eq: { boutique_id: b.id, statut: 'recue' } }).catch(() => 0);
   return K.publique(b, {
     liens, url: b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null, en_ligne: !!b.publie_le && b.statut === 'en_ligne',
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
-    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, videos: VI.publique(b), modele3d: M3.publique(b)
+    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b)
   });
 }
 async function contexteApercu(db, c, b) {
@@ -133,6 +134,7 @@ async function lecture(req, res, db, q) {
     const liens = await IM.liens(chemins, 6 * 3600).catch(() => ({}));
     const cmd = await db.select('hq_commandes', { eq: { createur_id: c.id }, order: ['created_at.desc'], limit: 200, select: 'id,boutique_id,statut,montant,test,created_at' });
     const nm = await db.count('hq_comptoir_messages', { eq: { createur_id: c.id, statut: 'nouveau' } }).catch(() => 0);
+    const nr = await db.count('hq_comptoir_retractations', { eq: { createur_id: c.id, statut: 'recue' } }).catch(() => 0);
     const vendeur = await PUB.vendeurDe(db, c);
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
     const trente = Date.now() - 30 * 86400000;
@@ -140,7 +142,7 @@ async function lecture(req, res, db, q) {
       moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
       poles: K.POLES,
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
-      chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm },
+      chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm, retractations: nr },
       stripe: etatStripe(c), vendeur, vendeur_manque: L.manques(vendeur), hote: pub.hote || null,
       equipe: K.EQUIPE, etapes: K.ETAPES, pays: K.PAYS, statuts: K.STATUTS, statuts_commande: K.STATUTS_COMMANDE, directions: directions()
     });
@@ -191,7 +193,15 @@ async function lecture(req, res, db, q) {
     const liste = await db.select('hq_commandes', { eq: filtre, order: ['created_at.desc'], limit: 300 });
     const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug' });
     const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
-    return json(res, 200, { commandes: liste.map((x) => Object.assign({}, x, { boutique: noms[x.boutique_id] || '' })) });
+    // les rétractations : celles à traiter d'abord, puis les 60 dernières traitées
+    const ouvertes = await db.select('hq_comptoir_retractations', { eq: Object.assign({ statut: 'recue' }, filtre), order: ['recue_le.asc'], limit: 200 });
+    const faites = await db.select('hq_comptoir_retractations', { eq: Object.assign({ statut: 'traitee' }, filtre), order: ['recue_le.desc'], limit: 60 });
+    const rets = ouvertes.concat(faites).map((x) => vueRetractationPro(x, noms));
+    const parCommande = new Map(rets.filter((x) => x.commande_id).map((x) => [x.commande_id, x]));
+    return json(res, 200, {
+      commandes: liste.map((x) => Object.assign({}, x, { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
+      retractations: rets
+    });
   }
   if (q.op === 'messages') {
     const filtre = { createur_id: c.id };
@@ -386,6 +396,11 @@ async function action(req, res, db, e) {
     if (e.note != null) patch.note = texte(e.note, 600);
     patch.journal = journal.map((q) => ({ le: iso(), quoi: q })).concat(cmd.journal || []).slice(0, 30);
     await db.update('hq_commandes', patch, { eq: { id: cmd.id } });
+    // remboursée : sa rétractation ouverte est traitée du même coup
+    if (patch.statut === 'remboursee') {
+      const ret = await db.one('hq_comptoir_retractations', { eq: { commande_id: cmd.id, statut: 'recue' } }).catch(() => null);
+      if (ret) await db.update('hq_comptoir_retractations', { statut: 'traitee', updated_at: iso(), journal: [{ le: iso(), quoi: 'Traitée : commande remboursée' }].concat(ret.journal || []).slice(0, 30) }, { eq: { id: ret.id } });
+    }
     let email = null;
     if (patch.statut === 'expediee' && e.prevenir !== false) {
       const bc = await db.one('hq_boutiques', { eq: { id: cmd.boutique_id } });
@@ -393,6 +408,8 @@ async function action(req, res, db, e) {
     }
     return json(res, 200, { ok: true, email, commande: await db.one('hq_commandes', { eq: { id: cmd.id } }) });
   }
+  // (« retractation » tout court est la porte publique des boutiques)
+  if (op === 'gerer_retractation') return json(res, ...(await agirRetractation(db, c, e)));
   if (op === 'message') {
     const m = okId(e.message) ? await db.one('hq_comptoir_messages', { eq: { id: Number(e.message), createur_id: c.id } }) : null;
     if (!m) return json(res, 404, { erreur: 'message introuvable' });
@@ -539,11 +556,54 @@ async function prevenirExpedition(db, b, cmd) {
   const email = (cmd.client || {}).email;
   if (!M.branchee() || !email) return 'pas d\'email';
   const nom = (b.marque || {}).nom || b.nom, sv = cmd.suivi || {};
+  const base = PUB.url(await PUB.lireEtat(db).catch(() => ({})), b);
   const texteMail = 'Bonjour' + ((cmd.client || {}).nom ? ' ' + cmd.client.nom.split(' ')[0] : '') + ',\n\nVotre commande ' + cmd.numero + ' est partie.' +
     (sv.numero ? '\n\nNuméro de suivi : ' + sv.numero + (sv.transporteur ? ' (' + sv.transporteur + ')' : '') + (sv.url ? '\nSuivre le colis : ' + sv.url : '') : '') +
+    '\n\nVous changez d\'avis ? Vous avez ' + K.reglagesDe(b).retours_jours + ' jours après la réception pour vous rétracter' + (base ? ', en ligne : ' + base + 'retractation/' : ', en répondant à cet email') + '.' +
     '\n\nUne question ? Répondez simplement à cet email.\n\n' + nom;
   await M.envoyer({ to: email, subject: 'Votre commande ' + cmd.numero + ' est partie', text: texteMail, nom, replyTo: K.reglagesDe(b).email || undefined, transactionnel: true });
   return 'envoyé';
+}
+
+/* ── les rétractations, côté vendeur ── */
+function vueRetractationPro(x, noms) {
+  const limite = new Date(Date.parse(x.recue_le) + 14 * 86400000).toISOString();
+  return {
+    id: x.id, boutique_id: x.boutique_id, boutique: (noms || {})[x.boutique_id] || '', commande_id: x.commande_id || null, numero: x.numero, nom: x.nom, email: x.email,
+    message: x.message || '', correspondance: x.correspondance, statut: x.statut, recue_le: x.recue_le, rembourser_avant: limite,
+    accuse: x.accuse_envoye_le ? { envoye_le: x.accuse_envoye_le } : { erreur: x.accuse_erreur || 'en cours', essais: x.accuse_essais || 0 }, journal: x.journal || []
+  };
+}
+// Traitée ou rouverte, l'accusé renvoyé, ou une déclaration « à vérifier » rattachée à la bonne commande
+async function agirRetractation(db, c, e) {
+  const r = okId(e.retractation) ? await db.one('hq_comptoir_retractations', { eq: { id: Number(e.retractation), createur_id: c.id } }) : null;
+  if (!r) return [404, { erreur: 'rétractation introuvable' }];
+  const le = iso(), journal = [];
+  const patch = { updated_at: le };
+  if (e.statut) {
+    if (['recue', 'traitee'].indexOf(e.statut) < 0) return [400, { erreur: 'statut inconnu' }];
+    if (e.statut !== r.statut) { patch.statut = e.statut; journal.push(e.statut === 'traitee' ? 'Marquée traitée' : 'Rouverte'); }
+  }
+  if (e.rattacher != null) {
+    const num = String(e.rattacher || '').trim().toUpperCase();
+    const cmd = /^[A-Z]{3}-\d{4,6}$/.test(num) ? await db.one('hq_commandes', { eq: { numero: num, boutique_id: r.boutique_id, createur_id: c.id } }) : null;
+    if (!cmd) return [404, { erreur: 'Aucune commande ' + (num || '?') + ' dans cette boutique.' }];
+    const deja = await db.one('hq_comptoir_retractations', { eq: { commande_id: cmd.id } });
+    if (deja && deja.id !== r.id) return [409, { erreur: 'Cette commande a déjà sa rétractation.' }];
+    Object.assign(patch, { commande_id: cmd.id, numero: cmd.numero, correspondance: 'commande' });
+    journal.push('Rattachée à la commande ' + cmd.numero);
+    await db.update('hq_commandes', { journal: [{ le, quoi: 'Rétractation reçue en ligne (rattachée à la main)' }].concat(cmd.journal || []).slice(0, 30), updated_at: le }, { eq: { id: cmd.id } });
+  }
+  if (journal.length) patch.journal = journal.map((q) => ({ le, quoi: q })).concat(r.journal || []).slice(0, 30);
+  await db.update('hq_comptoir_retractations', patch, { eq: { id: r.id } });
+  let accuse = null;
+  if (e.renvoyer) {
+    const b = await db.one('hq_boutiques', { eq: { id: r.boutique_id } });
+    const fraiche = await db.one('hq_comptoir_retractations', { eq: { id: r.id } });
+    accuse = b ? (await CMD.envoyerAccuse(db, b, fraiche, { renvoi: true }).catch((x) => ({ ok: false, erreur: x.message }))).ok ? 'envoyé' : 'non parti : ' + court((await db.one('hq_comptoir_retractations', { eq: { id: r.id } }) || {}).accuse_erreur || '', 120) : 'boutique introuvable';
+  }
+  const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom' });
+  return [200, { ok: true, accuse, retractation: vueRetractationPro(await db.one('hq_comptoir_retractations', { eq: { id: r.id } }), Object.fromEntries(bs.map((x) => [x.id, x.nom]))) }];
 }
 
 /* ── la porte des boutiques en ligne ── */
@@ -554,7 +614,8 @@ async function publique(req, res, db, e) {
   const r = await A.reserver(db, k, { max: lim.max, blocage: 900, croissant: false });
   if (r.bloque) return repondrePublic(res, 429, { erreur: 'Trop de demandes : réessayez dans quelques minutes.' });
   if (op === 'vu') { if (!r.bloque) await compterVue(db, e).catch(() => null); return repondrePublic(res, 204, null); }
-  const out = op === 'commander' ? await CMD.commander(db, e) : op === 'confirmer' ? await CMD.confirmer(db, e) : op === 'suivi' ? await CMD.suivi(db, e) : await CMD.contact(db, e);
+  const out = op === 'commander' ? await CMD.commander(db, e) : op === 'confirmer' ? await CMD.confirmer(db, e) : op === 'suivi' ? await CMD.suivi(db, e)
+    : op === 'retractation' ? await CMD.retractation(db, e) : await CMD.contact(db, e);
   return repondrePublic(res, out.code, out.corps);
 }
 // L'audience d'une boutique, sans cookie ni identifiant : des compteurs par jour (vues par page, sources, paniers,

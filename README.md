@@ -16,7 +16,7 @@ Un produit entre (un lien AliExpress, Amazon, Shopify ou fournisseur, des photos
 - **La mise en ligne** (`lib/comptoir/publication.js`) : un projet Vercel public à part (`comptoir-boutiques`, créé à la première publication, la tour reste protégée), un seul déploiement pour toutes les boutiques (`/b/<nom>/`), fichiers envoyés une fois par empreinte, photos optimisées par Vercel (`/_vercel/image`, AVIF ou WebP), programme et polices en cache long. Ventes fermées à la publication : la boutique se visite, le bouton dit « Bientôt disponible », Google ne l'indexe pas encore.
 - **Les ventes** (`lib/comptoir/paiement.js`, `commandes.js`) : l'interrupteur « Ventes » demande la clé Stripe (celle du compte, sinon `HQ_STRIPE_KEY` pour Louis) et l'identité complète du vendeur. La boutique parle à `/api/comptoir` sans cookie (CORS ouvert, texte brut, compté par adresse) : la session Stripe Checkout est faite avec les prix de la tour (jamais ceux du navigateur), aux couleurs de la boutique (`branding_settings`, retiré si Stripe le refuse), pays de livraison, délai en jours ouvrés, nom de la boutique sur le relevé. La page merci enregistre la commande (une par session), le cron relève les paiements qu'elle n'a pas vus ; email de confirmation puis d'expédition au nom de la boutique. Suivi par email et numéro, formulaire de contact (piège à robots).
 - **La page** (`comptoir.html`, `assets/comptoir/`) : la liste des boutiques, la chaîne et son équipe, l'aperçu en direct (ordinateur ou mobile, toutes les pages), Textes, Offre (marge par vente avant pub), Design, Photos, Vente (pays, retours, préparation, contact, médiateur), Commandes, Messages, Réglages (vendeur, Stripe).
-- **Les tables** (`supabase/comptoir.sql`) : `hq_boutiques`, `hq_commandes`, `hq_comptoir_messages`, et l'espace privé « comptoir ». `node test/comptoir.js` : une boutique de bout en bout sans réseau.
+- **Les tables** (`supabase/comptoir.sql`) : `hq_boutiques`, `hq_commandes`, `hq_comptoir_messages`, `hq_comptoir_retractations`, et l'espace privé « comptoir ». `node test/comptoir.js` : une boutique de bout en bout sans réseau.
 - **Les missions suivantes** (affichées, pas encore branchées) : Kenza (vidéos de pub), Yann (TikTok, Instagram, Facebook), Alma (service client par email), Sami (commandes fournisseur et suivi).
 
 ### Depuis le 17 décembre 2026 (deuxième mission) : une entreprise de 24 spécialistes
@@ -31,7 +31,17 @@ La chaîne devient une entreprise (`lib/comptoir/index.js` : neuf pôles, 21 mis
 - **La ville** : le Comptoir a son bâtiment, ses 24 agents à leur bureau, sa fiche et celle de chaque agent (`lib/comptoir/ville.js`).
 - Coût indicatif : 2 à 4 $ d'IA par boutique complète (recherches web comprises) et 0,50 $ de fal ; un radar, 0,30 $ environ.
 
-### Depuis le 17 décembre 2026 (troisième mission) : le vrai produit, en 3D, et les pubs vidéo
+### Depuis le 17 décembre 2026 (troisième mission) : « Renoncer au contrat ici »
+
+La rétractation en ligne, obligatoire depuis le 19 juin 2026 (ordonnance n° 2026-2 et décret n° 2026-3 du 5 janvier 2026 : articles L. 221-21 et D. 221-5 du Code de la consommation).
+
+- **La boutique** : le lien « Renoncer au contrat ici » en pied de chaque page (et sur les pages merci et suivi, dans les emails de confirmation et d'expédition), une page `/b/<nom>/retractation/` hors des moteurs : nom et prénom, commande, email de l'accusé, puis « Confirmer la rétractation ». Le numéro se remplit tout seul depuis le suivi (`?commande=`). CGV (article 7), Livraison et retours (le modèle de formulaire reste, facultatif) et Confidentialité en parlent.
+- **La tour** (`lib/comptoir/commandes.js`) : la déclaration est gardée telle quelle (`hq_comptoir_retractations`), même si la commande n'est pas retrouvée (« à vérifier »), une seule par commande. L'accusé de réception part aussitôt par email avec le contenu, la date et l'heure de l'envoi (heure de Paris), puis le vendeur est prévenu avec sa date limite de remboursement. Messagerie en panne : l'accusé repart au passage régulier. Pas plus de 3 accusés par jour vers une même adresse, 8 envois par adresse IP et par quart d'heure.
+- **Le Comptoir** : les rétractations en tête des Commandes (compteur rouge), à traiter dans les 14 jours : écrire au client, renvoyer l'accusé, rattacher une déclaration « à vérifier » à la bonne commande, marquer traitée. Passer la commande en « Remboursée » traite sa rétractation.
+- **Fermée, mais joignable** (`lib/comptoir/publication.js`) : une boutique en pause, ou archivée depuis moins que son délai de retour plus 60 jours après sa dernière commande, garde ses pages de service (suivi, contact, rétractation, textes légaux, hors des moteurs) ; sa page d'accueil dit la pause avec les trois liens. Le suivi et le contact lui répondent toujours, plus les commandes.
+- **Toujours à jour** : la signature du code des vitrines est gardée à chaque publication ; quand elle change (un texte légal, une page, le programme), toutes les boutiques se republient d'elles-mêmes au passage régulier (une tentative par demi-heure au plus).
+
+### Depuis le 17 décembre 2026 : le vrai produit en 3D, et les pubs vidéo
 
 Règle d'or : **aucune image du produit n'est inventée**. Ce que voit le client, ce sont les vraies photos du fournisseur, et le vrai produit reconstruit en 3D à partir d'elles, contrôlé fidèle.
 

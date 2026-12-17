@@ -372,7 +372,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const vendeurTest = { prenom: 'Louis', nom: 'Renault', entreprise: 'NOVALEM', forme: 'Entreprise individuelle (micro-entreprise)', adresse: '1 rue du Test', cp: '97170', ville: 'Petit-Bourg', siret: '12345678900011', email: 'contact@novalem.test' };
   const ctx = PUB.contexteLive(fixe, 'comptoir-boutiques.vercel.app', vendeurTest, { cle: 'sk_test_x', mode: 'test' });
   const pages = VT.rendre(fixe, ctx);
-  egal(pages.map((f) => f.chemin), ['index.html', 'merci/index.html', 'suivi/index.html', 'contact/index.html', 'livraison-retours/index.html', 'cgv/index.html', 'mentions-legales/index.html', 'confidentialite/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'], 'toutes les pages de la boutique, et son flux Google Shopping');
+  egal(pages.map((f) => f.chemin), ['index.html', 'merci/index.html', 'suivi/index.html', 'contact/index.html', 'retractation/index.html', 'livraison-retours/index.html', 'cgv/index.html', 'mentions-legales/index.html', 'confidentialite/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'], 'toutes les pages de la boutique, et son flux Google Shopping');
   const fluxXml = pages.find((f) => f.chemin === 'flux/google.xml').contenu;
   vrai(/<g:price>29\.90 EUR<\/g:price>/.test(fluxXml) && (fluxXml.match(/<item>/g) || []).length === 2 && /<g:color>Crème<\/g:color>/.test(fluxXml) && /<g:availability>in_stock/.test(fluxXml), 'le flux Shopping : un article par couleur, le vrai prix, en stock quand les ventes sont ouvertes');
   const tout = pages.map((f) => f.contenu).join('\n');
@@ -391,6 +391,17 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(/L\. ?217-3|garantie légale de conformité/i.test(cgv) && /CM2C/.test(cgv) && /14 jours/.test(cgv), 'CGV : garanties légales, médiateur, rétractation');
   vrai(/Louis Renault, entrepreneur individuel \(EI\)/.test(pages.find((f) => f.chemin === 'mentions-legales/index.html').contenu), 'mentions légales : l\'entrepreneur individuel est nommé comme tel');
   egal(L.manques({ prenom: 'Louis', nom: 'Renault' }).length, 3, 'mentions incomplètes repérées (adresse, SIRET, email)');
+  // « Renoncer au contrat ici » (article L. 221-21) : sur chaque page, une page à part en deux temps, et les textes qui en parlent
+  vrai(pages.filter((f) => /\.html$/.test(f.chemin)).every((f) => /<a href="\/b\/lumo\/retractation\/">Renoncer au contrat ici<\/a>/.test(f.contenu)), 'le lien « Renoncer au contrat ici » est sur chaque page');
+  const pr = pages.find((f) => f.chemin === 'retractation/index.html').contenu;
+  vrai(/<h1>Renoncer au contrat<\/h1>/.test(pr) && /name="nom" type="text" autocomplete="name" required/.test(pr) && /name="numero"/.test(pr) && /Email pour recevoir l'accusé de réception/.test(pr) && /<section data-verifier hidden/.test(pr) && />Confirmer la rétractation<\/button>/.test(pr), 'la page : nom et prénom, commande, email de l\'accusé, puis « Confirmer la rétractation »');
+  vrai(/content="noindex"/.test(pr) && !/retractation/.test(pages.find((f) => f.chemin === 'sitemap.xml').contenu) && /<noscript>[^]*bonjour@lumo\.test[^]*<\/noscript>/.test(pr), 'hors des moteurs ; sans JavaScript, elle donne l\'email');
+  vrai(/Renoncer au contrat ici<\/a>, en bas de chaque page\. Si vous utilisez cette fonctionnalité en ligne, nous vous envoyons dans les meilleurs délais un accusé de réception/.test(cgv) && /sa date et son heure/.test(cgv), 'CGV : la fonction en ligne et son accusé de réception (annexe de l\'article R. 221-3)');
+  vrai(/modèle de formulaire, mais ce n'est pas obligatoire/.test(pages.find((f) => f.chemin === 'livraison-retours/index.html').contenu), 'le modèle de formulaire reste, facultatif');
+  const conf = pages.find((f) => f.chemin === 'confidentialite/index.html').contenu;
+  vrai(!/ni outil de mesure d'audience/.test(conf) && /sans cookie/.test(conf) && /vous rétractez en ligne/.test(conf), 'confidentialité : la mesure d\'audience telle qu\'elle est, les données de la rétractation');
+  vrai(/Rétractation en ligne : https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/retractation\//.test(pages.find((f) => f.chemin === 'llms.txt').contenu), 'llms.txt donne la page de rétractation');
+  vrai(/Vous changez d'avis \? Vous avez 30 jours après la réception : <a href="\/b\/lumo\/retractation\/">/.test(pages.find((f) => f.chemin === 'merci/index.html').contenu), 'la page merci rappelle le droit et son lien');
 
   /* 3. le compte de Louis entre dans le Comptoir */
   const louis = await compte('louis', 'Louis', 'une phrase de passe assez longue', true);
@@ -841,6 +852,109 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   for (let i = 0; i < 13; i++) dernier = await client({ op: 'suivi', boutique: 'lumo', email: 'x' + i + '@exemple.fr', numero: 'LUM-1001' }, '66.6.6.6');
   egal(dernier.code, 429, 'deviner des commandes en rafale est bloqué');
 
+  /* 6 bis. « Renoncer au contrat ici » : la déclaration, son accusé de réception, puis le Comptoir */
+  const boite = { envoyer: async (raw, o) => { MAILS.push({ raw: raw.toString('utf8'), o }); } };
+  const retract = (corps, ip) => client(Object.assign({ op: 'retractation', boutique: 'lumo' }, corps), ip || '92.1.1.1');
+  vrai(/Vous changez d'avis \? Vous avez 30 jours après la réception pour vous rétracter, en ligne : https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/retractation\//.test(MAILS[0].o.text), 'l\'email de confirmation donne le lien de rétractation');
+  r = await retract({ nom: 'Camille Martin', numero: 'LUM-1001', email: 'camille@exemple.fr' });
+  egal(r.code, 400, 'sans « Confirmer la rétractation », rien ne part');
+  r = await retract({ nom: ' ', numero: 'LUM-1001', email: 'camille@exemple.fr', confirme: true });
+  egal(r.code, 400, 'il faut ses nom et prénom');
+  let nMails = MAILS.length;
+  r = await retract({ nom: 'Camille Martin', numero: ' lum-1001 ', email: 'Camille@Exemple.fr', message: 'Je garde la lampe crème, je renvoie la noire.', confirme: true });
+  egal([r.code, r.d.retractation.numero, r.d.retractation.correspondance, r.d.retractation.accuse, r.d.retractation.email, r.d.retractation.deja], [200, 'LUM-1001', 'commande', 'envoye', 'ca•••@exemple.fr', false], 'la rétractation de Camille : retrouvée, accusé parti, email masqué');
+  vrai(/^le .+ à \d{2} h \d{2} \(heure de Paris\)$/.test(r.d.retractation.recue), 'la date et l\'heure de l\'envoi, à l\'heure de Paris');
+  const accuse = MAILS.slice(nMails).find((m) => m.o.subject === 'Accusé de réception de votre rétractation (commande LUM-1001)');
+  vrai(accuse && accuse.o.to === 'camille@exemple.fr' && accuse.o.transactionnel && /Votre déclaration/.test(accuse.o.text) && /- Nom : Camille Martin/.test(accuse.o.text) && /- Commande : LUM-1001/.test(accuse.o.text) && /je renvoie la noire/.test(accuse.o.text) && /- Envoyée le .+ \(heure de Paris\)/.test(accuse.o.text), 'l\'accusé de réception : le contenu de la déclaration, sa date et son heure');
+  vrai(!/[—–]/.test(accuse.o.text) && /adresse de retour/.test(accuse.o.text) && /https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/cgv\//.test(accuse.o.text), 'sans tiret long, avec la suite et les conditions');
+  const auVendeur = MAILS.slice(nMails).find((m) => /^Rétractation reçue : LUM-1001/.test(m.o.subject));
+  vrai(auVendeur && auVendeur.o.to === 'contact@novalem.test' && /rembourser au plus tard le/i.test(auVendeur.o.text), 'le vendeur est prévenu, avec la date limite du remboursement');
+  nMails = MAILS.length;
+  r = await retract({ nom: 'Camille Martin', numero: 'LUM-1001', email: 'camille@exemple.fr', confirme: true });
+  egal([r.code, r.d.retractation.deja, await db.count('hq_comptoir_retractations', {}), MAILS.length], [200, true, 1, nMails], 'revenir sur la page ne double ni la déclaration ni l\'accusé');
+  vrai(/Rétractation reçue en ligne/.test(JSON.stringify((await db.one('hq_commandes', { eq: { numero: 'LUM-1001' } })).journal)), 'le journal de la commande la note');
+  r = await client({ op: 'suivi', boutique: 'lumo', email: 'camille@exemple.fr', numero: 'LUM-1001' }, '92.1.1.9');
+  vrai(r.d.commande.retractation && /heure de Paris/.test(r.d.commande.retractation.recue) && r.d.commande.retractable === false, 'le suivi montre la rétractation reçue');
+  // Léo se trompe d'email, un autre tape un numéro qui n'existe pas : gardés « à vérifier », l'accusé part quand même
+  r = await retract({ nom: 'Léo Petit', numero: 'LUM-1002', email: 'leo.petit@autre.fr', confirme: true });
+  egal([r.code, r.d.retractation.correspondance, r.d.retractation.accuse], [200, 'email_different', 'envoye'], 'un autre email que celui de la commande : à vérifier, accusé envoyé');
+  nMails = MAILS.length;
+  r = await retract({ nom: 'Promo www.arnaque.example', numero: 'ZZZ 9999 <b> arnaque.example/x', email: 'inconnu@exemple.fr', message: 'Gagnez un iPhone sur https://arnaque.example', confirme: true });
+  egal([r.code, r.d.retractation.correspondance], [200, 'introuvable'], 'une commande introuvable : gardée quand même');
+  const ri0 = await db.one('hq_comptoir_retractations', { eq: { email: 'inconnu@exemple.fr' } });
+  vrai(!/[<>./]/.test(ri0.numero + ri0.nom) && /arnaque\.example/.test(ri0.message), 'nom et numéro nettoyés (ni balise ni lien), le message gardé pour le vendeur');
+  const accuseInconnu = MAILS.slice(nMails).find((m) => m.o.to === 'inconnu@exemple.fr');
+  vrai(accuseInconnu && !/arnaque\.example|https?:/.test(accuseInconnu.o.text.split('La suite')[0]) && /reçu, la boutique le lit/.test(accuseInconnu.o.text), 'l\'accusé « à vérifier » ne recopie aucun texte libre : la page ne sert pas à écrire à n\'importe qui');
+  const nRet = await db.count('hq_comptoir_retractations', {});
+  r = await retract({ nom: 'Robot', numero: 'LUM-1001', email: 'robot@spam.fr', site: 'http://spam', confirme: true });
+  egal([r.code, await db.count('hq_comptoir_retractations', {})], [200, nRet], 'le robot croit avoir envoyé, rien n\'est gardé');
+  // le formulaire ne sert pas à bombarder une boîte : 3 accusés par jour au plus vers une même adresse
+  nMails = MAILS.length;
+  for (let i = 1; i <= 4; i++) await retract({ nom: 'Cible Spam', numero: 'AAA-000' + i, email: 'cible@exemple.fr', confirme: true }, '92.1.2.' + i);
+  egal(MAILS.slice(nMails).filter((m) => m.o.to === 'cible@exemple.fr').length, 3, 'au plus 3 accusés par jour vers une même adresse');
+  let rafale;
+  for (let i = 0; i < 9; i++) rafale = await retract({ nom: 'X Y', numero: 'LUM-1001', email: 'x@exemple.fr' }, '92.9.9.9');
+  egal(rafale.code, 429, 'la rétractation résiste aux rafales');
+  // la messagerie en panne : la déclaration est gardée, l'accusé repart au passage régulier
+  M.forcer({ envoyer: async () => { throw new Error('SMTP en panne'); } });
+  r = await retract({ nom: 'Nina Roux', numero: 'LUM-1003', email: 'nina@exemple.fr', confirme: true }, '92.1.3.1');
+  egal([r.code, r.d.retractation.accuse], [200, 'en_cours'], 'messagerie en panne : la déclaration est reçue, l\'accusé suivra');
+  M.forcer(boite);
+  r = await api('GET', { tick: '1' }, { auth: 'Bearer ' + process.env.CRON_SECRET, cookie: null });
+  const nina = await db.one('hq_comptoir_retractations', { eq: { email: 'nina@exemple.fr' } });
+  vrai(r.d.accuses === 1 && nina.accuse_envoye_le && !nina.accuse_erreur && MAILS.some((m) => m.o.to === 'nina@exemple.fr'), 'le passage régulier renvoie l\'accusé en souffrance');
+  // le Comptoir : les rétractations en tête des commandes, à traiter dans les 14 jours
+  r = await api('GET', { op: 'accueil' });
+  const nOuvertes = r.d.chiffres.retractations;
+  egal(nOuvertes, 8, 'le compteur des rétractations à traiter');
+  r = await api('GET', { op: 'commandes' });
+  const rc = r.d.retractations.find((x) => x.numero === 'LUM-1001');
+  vrai(rc && rc.statut === 'recue' && rc.boutique === 'Lumo' && rc.accuse.envoye_le && Date.parse(rc.rembourser_avant) - Date.parse(rc.recue_le) === 14 * 86400000, 'Louis voit la rétractation de Camille et sa date limite de remboursement');
+  egal(r.d.commandes.find((x) => x.numero === 'LUM-1001').retractation.statut, 'recue', 'la commande porte sa rétractation');
+  const rl = r.d.retractations.find((x) => x.numero === 'LUM-1002');
+  r = await api('POST', { op: 'gerer_retractation', retractation: rl.id, rattacher: 'lum-1002' });
+  egal([r.code, r.d.retractation.correspondance, !!r.d.retractation.commande_id], [200, 'commande', true], 'Louis vérifie et rattache la déclaration de Léo à sa commande');
+  const ri = (await db.one('hq_comptoir_retractations', { eq: { email: 'inconnu@exemple.fr' } })).id;
+  r = await api('POST', { op: 'gerer_retractation', retractation: ri, rattacher: 'LUM-1001' });
+  egal(r.code, 409, 'une commande n\'a qu\'une rétractation');
+  r = await api('POST', { op: 'gerer_retractation', retractation: ri, rattacher: 'LUM-9999' });
+  egal(r.code, 404, 'une commande inconnue ne se rattache pas');
+  const premier = (await db.one('hq_comptoir_retractations', { eq: { id: rc.id } })).accuse_envoye_le;
+  nMails = MAILS.length;
+  r = await api('POST', { op: 'gerer_retractation', retractation: rc.id, renvoyer: true });
+  egal([r.code, r.d.accuse, MAILS.length - nMails, r.d.retractation.accuse.envoye_le], [200, 'envoyé', 1, premier], 'l\'accusé renvoyé, la date du premier gardée');
+  vrai(/renvoyé/.test(r.d.retractation.journal[0].quoi), 'le renvoi est au journal');
+  r = await api('POST', { op: 'commande', commande: (await db.one('hq_commandes', { eq: { numero: 'LUM-1001' } })).id, statut: 'remboursee' });
+  egal([r.code, (await db.one('hq_comptoir_retractations', { eq: { id: rc.id } })).statut], [200, 'traitee'], 'rembourser la commande traite sa rétractation');
+  r = await api('POST', { op: 'gerer_retractation', retractation: ri, statut: 'traitee' });
+  egal([r.code, r.d.retractation.statut], [200, 'traitee'], 'marquer traitée');
+  r = await api('POST', { op: 'gerer_retractation', retractation: ri, statut: 'perdue' });
+  egal(r.code, 400, 'un statut inventé est refusé');
+  r = await api('GET', { op: 'accueil' });
+  egal(r.d.chiffres.retractations, nOuvertes - 2, 'le compteur descend');
+
+  /* 6 ter. en pause, la boutique garde ses pages de service ; le code des vitrines change : tout se republie */
+  r = await api('POST', { op: 'pause', id, pause: true });
+  egal(r.code, 200, 'la boutique se met en pause');
+  for (let i = 0; i < 3; i++) await PUB.suivre(db);
+  const enPause = fichierDeploye('b/lumo/index.html');
+  vrai(/La boutique fait une pause/.test(enPause) && /<a href="\/b\/lumo\/retractation\/">Renoncer au contrat ici<\/a>/.test(enPause), 'en pause : la page le dit et garde « Renoncer au contrat ici »');
+  vrai(/Confirmer la rétractation/.test(fichierDeploye('b/lumo/retractation/index.html') || '') && /content="noindex"/.test(fichierDeploye('b/lumo/cgv/index.html') || '') && !fichierDeploye('b/lumo/flux/google.xml') && !fichierDeploye('b/lumo/sitemap.xml') && !fichierDeploye('b/lumo/merci/index.html'), 'ses pages de service restent, hors des moteurs ; plus de flux, de plan du site ni de page merci');
+  r = await client({ op: 'suivi', boutique: 'lumo', email: 'camille@exemple.fr', numero: 'LUM-1001' }, '92.1.4.1');
+  egal(r.code, 200, 'en pause, le suivi répond toujours');
+  r = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }] }, '92.1.4.2');
+  vrai(r.code >= 400, 'mais on ne commande plus');
+  r = await api('POST', { op: 'pause', id, pause: false });
+  for (let i = 0; i < 3; i++) await PUB.suivre(db);
+  vrai(!/La boutique fait une pause/.test(fichierDeploye('b/lumo/index.html')) && !!fichierDeploye('b/lumo/flux/google.xml'), 'la reprise republie la vraie boutique');
+  for (let i = 0; i < 4 && (await PUB.lireEtat(db)).en_cours; i++) await PUB.suivre(db);
+  const depsV = VC.deploiements.length;
+  await PUB.ecrireEtat(db, { signature: 'ancienne-version' });
+  await PUB.suivre(db);
+  egal([VC.deploiements.length - depsV, (await PUB.lireEtat(db)).en_cours.signature], [1, PUB.SIGNATURE], 'le code des vitrines a changé : les boutiques se republient seules');
+  for (let i = 0; i < 3; i++) await PUB.suivre(db);
+  egal([VC.deploiements.length - depsV, (await PUB.lireEtat(db)).signature], [1, PUB.SIGNATURE], 'une seule fois');
+
   /* 7. les portes */
   r = await api('POST', { op: 'modifier', id, offre: { prix: 1 } }, { origine: 'https://ailleurs.test' });
   egal(r.code, 403, 'un autre site ne modifie rien');
@@ -855,6 +969,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal(r.code, 404, 'un autre compte ne voit pas les boutiques de Louis');
   r = await api('POST', { op: 'commande', commande: 1, statut: 'remboursee' });
   egal(r.code, 404, 'ni ses commandes');
+  r = await api('POST', { op: 'gerer_retractation', retractation: 1, statut: 'traitee' });
+  egal(r.code, 404, 'ni les rétractations de ses clients');
+  r = await api('GET', { op: 'commandes' });
+  egal([r.code, r.d.retractations.length], [200, 0], 'sa liste de rétractations est vide');
   r = await api('GET', { op: 'accueil' });
   egal([r.code, r.d.stripe.branche], [200, false], 'son propre Comptoir, sans la clé Stripe de la tour');
   r = await api('POST', { op: 'connexion', identifiant: 'louis', mdp: 'une phrase de passe assez longue' }, { cookie: null });
