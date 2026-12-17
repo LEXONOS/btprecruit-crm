@@ -127,3 +127,32 @@ create table if not exists public.hq_comptoir_idees (
 create index if not exists hq_comptoir_idees_createur on public.hq_comptoir_idees (createur_id, created_at desc);
 create index if not exists hq_comptoir_idees_statut on public.hq_comptoir_idees (statut);
 alter table public.hq_comptoir_idees enable row level security;
+
+-- La rétractation en ligne (17 décembre 2026) : le lien « Renoncer au contrat ici » de chaque boutique, obligatoire
+-- depuis le 19 juin 2026 (article L. 221-21 et D. 221-5 du Code de la consommation). Le client donne son nom, sa
+-- commande et l'adresse où recevoir l'accusé, confirme, et reçoit aussitôt l'accusé de réception (contenu de la
+-- déclaration, date et heure). Une déclaration par commande retrouvée ; une déclaration dont la commande n'est pas
+-- retrouvée est gardée quand même (« à vérifier ») : on ne bloque jamais un client sur une faute de frappe.
+create table if not exists public.hq_comptoir_retractations (
+  id bigint generated always as identity primary key,
+  boutique_id bigint not null references public.hq_boutiques (id) on delete cascade,
+  createur_id bigint not null references public.hq_createurs (id) on delete cascade,
+  commande_id bigint references public.hq_commandes (id) on delete set null,
+  numero text not null,                             -- la commande telle que le client l'a donnée
+  nom text not null,
+  email text not null,                              -- l'adresse où part l'accusé de réception
+  message text,                                     -- ce que le client ajoute (facultatif)
+  correspondance text not null default 'commande' check (correspondance in ('commande', 'email_different', 'introuvable')),
+  statut text not null default 'recue' check (statut in ('recue', 'traitee')),
+  recue_le timestamptz not null default now(),      -- la date et l'heure de l'envoi de la déclaration
+  accuse_envoye_le timestamptz,
+  accuse_erreur text,
+  accuse_essais int not null default 0,
+  journal jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create unique index if not exists hq_comptoir_retractations_commande on public.hq_comptoir_retractations (commande_id) where commande_id is not null;
+create index if not exists hq_comptoir_retractations_compte on public.hq_comptoir_retractations (createur_id, id desc);
+create index if not exists hq_comptoir_retractations_accuse on public.hq_comptoir_retractations (recue_le) where accuse_envoye_le is null;
+alter table public.hq_comptoir_retractations enable row level security;
