@@ -1,0 +1,467 @@
+// L'API du Comptoir (/comptoir), la machine à boutiques de la tour.
+// Deux portes :
+// - le Comptoir lui-même (même origine, session du studio __Host-studio) : les boutiques du compte, leur chaîne, leur
+//   aperçu, les modifications, la mise en ligne, les ventes, les commandes et les messages des clients ;
+// - les boutiques en ligne (un autre domaine, sans cookie, CORS ouvert) : commander, confirmer, suivi, contact. Rien n'y
+//   est cru sur parole : les prix sont refaits ici, chaque appel est compté par adresse.
+// Le passage régulier (cron Vercel, CRON_SECRET) fait avancer les boutiques, suit les déploiements et relève Stripe.
+'use strict';
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
+const A = require('../lib/acces');
+const C = require('../lib/createurs');
+const AC = require('../lib/createurs/acces');
+const SEC = require('../lib/createurs/secret');
+const CL = require('../lib/createurs/claude');
+const K = require('../lib/comptoir');
+const DA = require('../lib/comptoir/directions');
+const VT = require('../lib/comptoir/vitrine');
+const L = require('../lib/comptoir/vitrine/legal');
+const CLIENT = require('../lib/comptoir/vitrine/client');
+const IM = require('../lib/comptoir/images');
+const P = require('../lib/comptoir/paiement');
+const PUB = require('../lib/comptoir/publication');
+const CH = require('../lib/comptoir/chaine');
+const CMD = require('../lib/comptoir/commandes');
+const AG = require('../lib/comptoir/agents');
+const { open } = require('../lib/db');
+const { court, nettoie } = require('../lib/util');
+
+const iso = () => new Date().toISOString();
+const json = (res, code, obj) => A.repondre(res, code, obj);
+const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
+const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 } };
+const POLICES = path.join(__dirname, '../lib/sites/polices');
+
+function corps(req) {
+  let b = req.body;
+  if (Buffer.isBuffer(b)) b = b.toString('utf8');
+  if (typeof b === 'string') { try { b = JSON.parse(b); } catch (e) { b = {}; } }
+  return b && typeof b === 'object' && !Array.isArray(b) ? b : {};
+}
+function repondrePublic(res, code, obj) {
+  res.statusCode = code;
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(obj === null ? '' : JSON.stringify(obj));
+}
+
+/* ── les boutiques du compte ── */
+async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
+async function vue(db, c, b) {
+  const pub = await PUB.lireEtat(db);
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin), 6 * 3600).catch(() => ({}));
+  const vendeur = await PUB.vendeurDe(db, c);
+  const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
+  const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' } }).catch(() => 0);
+  return K.publique(b, {
+    liens, url: b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null, en_ligne: !!b.publie_le && b.statut === 'en_ligne',
+    publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
+    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm
+  });
+}
+async function contexteApercu(db, c, b) {
+  const pub = await PUB.lireEtat(db);
+  const imgs = (b.images || []).filter((i) => i && i.chemin);
+  const liens = await IM.liens(imgs.map((i) => i.chemin), 6 * 3600).catch(() => ({}));
+  const k = P.cleDe(c);
+  return {
+    mode: 'apercu', base: '/b/' + b.slug + '/', origine: 'https://' + (pub.hote || PUB.nomProjet() + '.vercel.app'), api: '/api/comptoir',
+    urlImage: (img) => liens[img.chemin] || '', urlImageAbsolue: (img) => liens[img.chemin] || '',
+    urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f), urlJs: '/api/comptoir?op=vitrine_js&v=' + CLIENT.VERSION,
+    vendeur: await PUB.vendeurDe(db, c), test: !!(k && k.mode === 'test'), ventes: K.reglagesDe(b).ventes && !!k, date: new Date()
+  };
+}
+// les directions artistiques, avec de quoi les montrer (palette par défaut, polices)
+function directions() {
+  return DA.catalogue().map((d) => { const da = DA.composer({ direction: d.id }); const p = da.palette; return Object.assign({}, d, { palette: { fond: p.fond, surface: p.surface, encre: p.encre, accent: p.accent }, polices: DA.polices(da) }); });
+}
+function etatStripe(c) { const k = P.cleDe(c); return k ? { branche: true, mode: k.mode, fin: k.cle.slice(-4), source: k.source } : { branche: false }; }
+
+async function lecture(req, res, db, q) {
+  // ce que n'importe qui peut charger (l'aperçu les demande : polices et programme de la vitrine)
+  if (q.op === 'police') {
+    const f = path.basename(String(q.f || ''));
+    if (!/^[a-z0-9][a-z0-9-]{1,60}\.woff2$/.test(f) || !fs.existsSync(path.join(POLICES, f))) return json(res, 404, { erreur: 'police inconnue' });
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'font/woff2'); res.setHeader('Cache-Control', 'public, max-age=31536000, immutable'); res.setHeader('Access-Control-Allow-Origin', '*');
+    return res.end(fs.readFileSync(path.join(POLICES, f)));
+  }
+  if (q.op === 'vitrine_js') {
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/javascript; charset=utf-8');
+    res.setHeader('Cache-Control', q.v === CLIENT.VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
+    return res.end(CLIENT.JS);
+  }
+  if (q.op === 'etat') {
+    const s = await AC.session(req, db).catch(() => ({ ok: false }));
+    const c = s.ok ? s.createur : null;
+    return json(res, 200, { connecte: !!c, ouvert: !!(c && K.ouvert(c)), moi: c ? { id: c.id, prenom: c.prenom, identifiant: c.identifiant, louis: C.estLouis(c) } : null });
+  }
+  const s = await AC.exiger(req, res, db);
+  if (!s) return;
+  const c = s.createur;
+  if (!K.ouvert(c)) return json(res, 403, { erreur: 'Le Comptoir n\'est pas ouvert sur ce compte : demande à Louis.' });
+  if (q.op === 'accueil') {
+    const liste = await db.select('hq_boutiques', { eq: { createur_id: c.id }, not_in: { statut: ['archivee'] }, order: ['updated_at.desc'], limit: 100 });
+    const pub = await PUB.lireEtat(db);
+    const chemins = liste.map((b) => K.resume(b).image).filter(Boolean);
+    const liens = await IM.liens(chemins, 6 * 3600).catch(() => ({}));
+    const cmd = await db.select('hq_commandes', { eq: { createur_id: c.id }, order: ['created_at.desc'], limit: 200, select: 'id,boutique_id,statut,montant,test,created_at' });
+    const nm = await db.count('hq_comptoir_messages', { eq: { createur_id: c.id, statut: 'nouveau' } }).catch(() => 0);
+    const vendeur = await PUB.vendeurDe(db, c);
+    const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
+    const trente = Date.now() - 30 * 86400000;
+    return json(res, 200, {
+      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal) },
+      boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
+      chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm },
+      stripe: etatStripe(c), vendeur, vendeur_manque: L.manques(vendeur), hote: pub.hote || null,
+      equipe: K.EQUIPE, etapes: K.ETAPES, pays: K.PAYS, statuts: K.STATUTS, statuts_commande: K.STATUTS_COMMANDE, directions: directions()
+    });
+  }
+  if (q.op === 'boutique') {
+    const b = await maBoutique(db, c, q.id);
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    return json(res, 200, { boutique: await vue(db, c, b) });
+  }
+  if (q.op === 'apercu') {
+    const b = await maBoutique(db, c, q.id);
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    if (!b.contenu || !b.contenu.titre_produit || !b.da || !b.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand Basile a écrit les textes.' });
+    const ctx = await contexteApercu(db, c, b);
+    return json(res, 200, { html: VT.rendrePage(b, ctx, String(q.page || 'accueil')) });
+  }
+  if (q.op === 'commandes') {
+    const filtre = { createur_id: c.id };
+    if (okId(q.id)) filtre.boutique_id = Number(q.id);
+    const liste = await db.select('hq_commandes', { eq: filtre, order: ['created_at.desc'], limit: 300 });
+    const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug' });
+    const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
+    return json(res, 200, { commandes: liste.map((x) => Object.assign({}, x, { boutique: noms[x.boutique_id] || '' })) });
+  }
+  if (q.op === 'messages') {
+    const filtre = { createur_id: c.id };
+    if (okId(q.id)) filtre.boutique_id = Number(q.id);
+    const liste = await db.select('hq_comptoir_messages', { eq: filtre, order: ['created_at.desc'], limit: 300 });
+    const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom' });
+    const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
+    return json(res, 200, { messages: liste.map((x) => Object.assign({}, x, { boutique: noms[x.boutique_id] || '' })) });
+  }
+  return json(res, 400, { erreur: 'opération inconnue' });
+}
+
+/* ── les modifications faites à la main ── */
+const texte = (x, n) => court(nettoie(String(x == null ? '' : x)).trim(), n);
+const CHAMPS_CONTENU = new Set(['titre_produit', 'nom_court', 'surtitre', 'accroche', 'puces', 'description', 'hero', 'benefices', 'details', 'comparaison', 'etapes', 'manifeste', 'faq', 'garantie', 'cta_final', 'seo']);
+const propre = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+function fusionContenu(avant, e) {
+  // un champ à la fois, au chemin donné (« accroche », « faq.2.r », « benefices.items.0.titre ») : seulement un champ
+  // qui existe déjà dans les textes de l'équipe (jamais __proto__ ni un nouveau champ) ; la forme reste celle des agents,
+  // nettoyée par les mêmes règles
+  const c = JSON.parse(JSON.stringify(avant || {}));
+  (Array.isArray(e) ? e : []).slice(0, 60).forEach((x) => {
+    if (!x || typeof x.champ !== 'string' || !/^[a-z_]+(\.[a-z0-9_]+){0,3}$/.test(x.champ) || /(^|\.)(__proto__|constructor|prototype)(\.|$)/.test(x.champ)) return;
+    const bouts = x.champ.split('.').map((k) => (/^\d+$/.test(k) ? Number(k) : k));
+    if (!CHAMPS_CONTENU.has(bouts[0])) return;
+    let o = c;
+    for (let i = 0; i < bouts.length - 1; i++) {
+      if (!propre(o, bouts[i]) || o[bouts[i]] == null || typeof o[bouts[i]] !== 'object') return;
+      o = o[bouts[i]];
+    }
+    const last = bouts[bouts.length - 1];
+    if (Array.isArray(o) ? !(typeof last === 'number' && last < o.length) : !propre(o, last)) return;
+    if (Array.isArray(x.valeur)) o[last] = x.valeur.map((v) => String(v == null ? '' : v)).slice(0, 8);
+    else o[last] = String(x.valeur == null ? '' : x.valeur).slice(0, 1200);
+  });
+  return AG.nettoyerContenu(c);
+}
+function fusionOffre(avant, e) {
+  const o = JSON.parse(JSON.stringify(avant || {}));
+  if (e.prix != null) { const p = Math.round(Number(e.prix) * 100) / 100; if (p >= 1 && p <= 5000) o.prix = p; }
+  if (Array.isArray(e.lots)) {
+    const lots = e.lots.slice(0, 3).map((x) => ({ quantite: Math.max(1, Math.min(5, Math.round(Number(x.quantite) || 1))), remise_pct: Math.max(0, Math.min(35, Number(x.remise_pct) || 0)) }));
+    o.lots = lots.filter((x, i, t) => t.findIndex((y) => y.quantite === x.quantite) === i);
+  }
+  if (e.livraison && typeof e.livraison === 'object') {
+    const l = Object.assign({}, o.livraison || {}), n = e.livraison;
+    if (n.gratuite != null) l.gratuite = !!n.gratuite;
+    if (n.prix != null) l.prix = Math.max(0, Math.min(100, Math.round(Number(n.prix) * 100) / 100 || 0));
+    if (n.seuil_gratuite != null) l.seuil_gratuite = Math.max(0, Number(n.seuil_gratuite) || 0) || null;
+    if (n.delai_min != null) l.delai_min = Math.max(1, Math.min(30, Math.round(Number(n.delai_min) || 1)));
+    if (n.delai_max != null) l.delai_max = Math.max(1, Math.min(45, Math.round(Number(n.delai_max) || 1)));
+    if (l.delai_max <= l.delai_min) l.delai_max = Math.min(45, l.delai_min + 2);
+    if (l.gratuite) { l.prix = 0; l.seuil_gratuite = null; }
+    o.livraison = l;
+  }
+  return o;
+}
+function fusionReglages(avant, e) {
+  const r = Object.assign({}, K.REGLAGES, avant || {});
+  if (Array.isArray(e.pays)) { const p = e.pays.filter((x, i, t) => K.PAYS[x] && t.indexOf(x) === i); if (p.length) r.pays = p; }
+  if (e.retours_jours != null) { r.retours_jours = Math.max(14, Math.min(100, Math.round(Number(e.retours_jours) || 30))); r.retours_manuel = true; }
+  if (e.preparation_jours != null) r.preparation_jours = Math.max(0, Math.min(10, Math.round(Number(e.preparation_jours) || 0)));
+  if (e.email != null) r.email = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i.test(String(e.email).trim()) ? String(e.email).trim() : '';
+  if (e.mediateur && typeof e.mediateur === 'object') {
+    const u = String(e.mediateur.url || '').trim();
+    r.mediateur = { nom: texte(e.mediateur.nom, 120), url: /^https:\/\/[^\s<>"]{4,200}$/.test(u) ? u : '' };
+  }
+  return r;
+}
+function fusionImages(avant, e) {
+  const par = new Map((avant || []).map((i) => [i.sha, Object.assign({}, i)]));
+  (Array.isArray(e) ? e : []).slice(0, 40).forEach((x, k) => {
+    const i = x && par.get(String(x.sha || ''));
+    if (!i) return;
+    if (x.garde != null) i.garde = !!x.garde;
+    if (['produit', 'ambiance', 'detail', 'schema', 'taille', 'ecarte'].indexOf(x.role) >= 0) i.role = x.role;
+    if (x.alt != null) i.alt = texte(x.alt, 140);
+    i.ordre = x.ordre != null ? Number(x.ordre) : k;
+  });
+  return Array.from(par.values()).sort((a, b) => (Number(a.ordre) || 0) - (Number(b.ordre) || 0));
+}
+function nettoyerVendeur(e) {
+  const v = {};
+  ['prenom', 'nom', 'entreprise', 'forme', 'adresse', 'cp', 'ville', 'pays', 'telephone'].forEach((k) => { v[k] = texte(e[k], k === 'adresse' ? 160 : 80); });
+  v.siret = String(e.siret || '').replace(/\s+/g, '').slice(0, 14);
+  if (v.siret && !/^\d{14}$/.test(v.siret)) return { erreur: 'Le SIRET compte 14 chiffres.' };
+  v.email = /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,24}$/i.test(String(e.email || '').trim()) ? String(e.email).trim() : '';
+  v.tva = e.tva === 'assujetti' ? 'assujetti' : 'franchise';
+  if (!v.pays) v.pays = 'France';
+  v.le = iso();
+  return { vendeur: v };
+}
+async function enLigneTouchee(db, b, raison) {
+  if (b.statut !== 'en_ligne' && b.statut !== 'pause') return null;
+  await db.update('hq_boutiques', { version: (Number(b.version) || 1) + 1, modifie_le: iso(), updated_at: iso() }, { eq: { id: b.id } });
+  return PUB.demander(db, raison).catch((e) => ({ publie: false, resume: 'Mise à jour en attente : ' + court(e.message, 160) }));
+}
+
+async function action(req, res, db, e) {
+  const op = String(e.op || '');
+  if (op === 'connexion') return AC.connexion(req, res, db, e);
+  if (op === 'deconnexion') return AC.deconnexion(req, res, db, false);
+  const s = await AC.exiger(req, res, db);
+  if (!s) return;
+  let c = s.createur;
+  if (!K.ouvert(c)) return json(res, 403, { erreur: 'Le Comptoir n\'est pas ouvert sur ce compte : demande à Louis.' });
+
+  if (op === 'creer') {
+    const r = await CH.creer(db, c, e);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
+  }
+  if (op === 'cle_stripe') {
+    const r = await P.essayer(e.cle);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    const secrets = Object.assign({}, c.secrets || {}, { stripe: Object.assign(SEC.chiffrer(r.cle, 'stripe:' + c.id), { mode: r.mode, le: iso() }) });
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'Clé Stripe branchée (Comptoir)', r.mode + ', se termine par ' + r.cle.slice(-4)), updated_at: iso() }, { eq: { id: c.id } });
+    c = await db.one('hq_createurs', { eq: { id: c.id } });
+    return json(res, 200, { ok: true, stripe: etatStripe(c) });
+  }
+  if (op === 'cle_stripe_supprimer') {
+    const secrets = Object.assign({}, c.secrets || {}); delete secrets.stripe;
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'Clé Stripe retirée (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
+    c = await db.one('hq_createurs', { eq: { id: c.id } });
+    return json(res, 200, { ok: true, stripe: etatStripe(c) });
+  }
+  if (op === 'vendeur') {
+    const r = nettoyerVendeur(e.vendeur || {});
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    await PUB.enregistrerVendeur(db, c, r.vendeur);
+    const enLigne = await db.select('hq_boutiques', { eq: { createur_id: c.id, statut: 'en_ligne' }, select: 'id', limit: 1 });
+    if (enLigne.length) await PUB.demander(db, 'identité du vendeur').catch(() => null);
+    return json(res, 200, { ok: true, vendeur: r.vendeur, vendeur_manque: L.manques(r.vendeur) });
+  }
+
+  // une commande, un message : retrouvés par leur numéro, sur ce compte seulement
+  if (op === 'commande') {
+    const cmd = okId(e.commande) ? await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }) : null;
+    if (!cmd) return json(res, 404, { erreur: 'commande introuvable' });
+    const patch = { updated_at: iso() };
+    const journal = [];
+    if (e.statut && K.STATUTS_COMMANDE[e.statut] && e.statut !== cmd.statut) { patch.statut = e.statut; journal.push(K.STATUTS_COMMANDE[e.statut]); }
+    if (e.suivi && typeof e.suivi === 'object') {
+      const u = String(e.suivi.url || '').trim();
+      patch.suivi = { numero: texte(e.suivi.numero, 60), transporteur: texte(e.suivi.transporteur, 40), url: /^https:\/\/[^\s<>"]{4,300}$/.test(u) ? u : '' };
+      if (patch.suivi.numero) journal.push('Suivi : ' + patch.suivi.numero);
+    }
+    if (e.note != null) patch.note = texte(e.note, 600);
+    patch.journal = journal.map((q) => ({ le: iso(), quoi: q })).concat(cmd.journal || []).slice(0, 30);
+    await db.update('hq_commandes', patch, { eq: { id: cmd.id } });
+    let email = null;
+    if (patch.statut === 'expediee' && e.prevenir !== false) {
+      const bc = await db.one('hq_boutiques', { eq: { id: cmd.boutique_id } });
+      email = bc ? await prevenirExpedition(db, bc, Object.assign({}, cmd, patch)).catch((x) => 'non parti : ' + court(x.message, 120)) : null;
+    }
+    return json(res, 200, { ok: true, email, commande: await db.one('hq_commandes', { eq: { id: cmd.id } }) });
+  }
+  if (op === 'message') {
+    const m = okId(e.message) ? await db.one('hq_comptoir_messages', { eq: { id: Number(e.message), createur_id: c.id } }) : null;
+    if (!m) return json(res, 404, { erreur: 'message introuvable' });
+    if (['nouveau', 'lu', 'repondu', 'clos'].indexOf(e.statut) < 0) return json(res, 400, { erreur: 'statut inconnu' });
+    await db.update('hq_comptoir_messages', { statut: e.statut, updated_at: iso() }, { eq: { id: m.id } });
+    return json(res, 200, { ok: true });
+  }
+
+  let b = await maBoutique(db, c, e.id);
+  if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+
+  if (op === 'lien_envoi') {
+    const n = Math.max(1, Math.min(12, Math.round(Number(e.n) || 1)));
+    const out = [];
+    for (let k = 0; k < n; k++) {
+      const chemin = 'b/' + b.id + '/envoi-' + crypto.randomBytes(8).toString('hex') + '.jpg';
+      out.push({ chemin, url: await IM.lienEnvoi(chemin) });
+    }
+    return json(res, 200, { ok: true, envois: out });
+  }
+  if (op === 'photos') {
+    const r = await CH.ajouterPhotos(db, b, e.chemins);
+    if (r.ajoutees && b.statut === 'en_ligne') await enLigneTouchee(db, r.b, 'photos');
+    return json(res, 200, { ok: true, ajoutees: r.ajoutees, ratees: r.rates.length, boutique: await vue(db, c, r.b) });
+  }
+  if (op === 'avancer') {
+    if (b.statut === 'fabrication') {
+      const r = await CH.avancer(db, c, b);
+      b = r.b || b;
+      return json(res, 200, { ok: true, avance: !!r.avance, erreur: r.erreur || null, boutique: await vue(db, c, b) });
+    }
+    await PUB.suivre(db).catch(() => null);
+    return json(res, 200, { ok: true, avance: false, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  if (op === 'relancer') {
+    b = await CH.relancer(db, b);
+    return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
+  }
+  if (op === 'refaire') {
+    if (K.FABRICATION.indexOf(e.etape) < 0) return json(res, 400, { erreur: 'étape inconnue' });
+    // une boutique déjà en ligne reste visible telle quelle pendant que l'équipe refait : la nouvelle version remplace
+    // l'ancienne à la fin de la chaîne
+    b = await CH.refaire(db, b, e.etape);
+    return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
+  }
+  if (op === 'modifier') {
+    const patch = {};
+    if (e.contenu) patch.contenu = fusionContenu(b.contenu, e.contenu);
+    if (e.offre) patch.offre = fusionOffre(b.offre, e.offre);
+    if (e.reglages) patch.reglages = fusionReglages(b.reglages, e.reglages);
+    if (e.images) patch.images = fusionImages(b.images, e.images);
+    if (e.da && typeof e.da === 'object') {
+      if (e.da.direction && DA.IDS.indexOf(e.da.direction) < 0) return json(res, 400, { erreur: 'direction inconnue' });
+      patch.da = DA.composer({ direction: e.da.direction || (b.da || {}).direction, accent: e.da.accent != null ? e.da.accent : (b.da || {}).accent_choisi, hero: e.da.hero || (b.da || {}).hero, raison: (b.da || {}).raison });
+    }
+    if (e.marque && typeof e.marque === 'object') {
+      const m = Object.assign({}, b.marque || {});
+      if (e.marque.nom != null && texte(e.marque.nom, 30).length >= 2) m.nom = texte(e.marque.nom, 30);
+      if (e.marque.slogan != null) m.slogan = texte(e.marque.slogan, 70);
+      patch.marque = m; patch.nom = m.nom;
+    }
+    if (!Object.keys(patch).length) return json(res, 400, { erreur: 'rien à modifier' });
+    patch.updated_at = iso();
+    await db.update('hq_boutiques', patch, { eq: { id: b.id } });
+    b = Object.assign({}, b, patch);
+    const r = await enLigneTouchee(db, b, 'modification');
+    return json(res, 200, { ok: true, publication: r ? r.resume : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  if (op === 'publier') {
+    if (b.statut === 'fabrication') return json(res, 409, { erreur: 'L\'équipe n\'a pas fini : la boutique se publie toute seule à la fin de la chaîne.' });
+    const vendeur = await PUB.vendeurDe(db, c);
+    const bloquants = AG.verifier(b, vendeur).filter((x) => x.niveau === 'bloquant');
+    if (bloquants.length) return json(res, 409, { erreur: bloquants.map((x) => x.texte).join(' ') });
+    await db.update('hq_boutiques', { statut: 'en_ligne', updated_at: iso() }, { eq: { id: b.id } });
+    const r = await PUB.demander(db, 'boutique ' + b.slug);
+    return json(res, 200, { ok: true, publication: r.resume, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  if (op === 'pause') {
+    if (['en_ligne', 'pause'].indexOf(b.statut) < 0) return json(res, 409, { erreur: 'Seule une boutique en ligne se met en pause.' });
+    await db.update('hq_boutiques', { statut: e.pause ? 'pause' : 'en_ligne', updated_at: iso() }, { eq: { id: b.id } });
+    const r = await PUB.demander(db, e.pause ? 'pause ' + b.slug : 'reprise ' + b.slug);
+    return json(res, 200, { ok: true, publication: r.resume, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  if (op === 'ventes') {
+    const r0 = K.reglagesDe(b);
+    if (e.ouvrir) {
+      if (b.statut !== 'en_ligne') return json(res, 409, { erreur: 'Mets d\'abord la boutique en ligne.' });
+      if (!P.cleDe(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé Stripe (Réglages du Comptoir).' });
+      const manque = L.manques(await PUB.vendeurDe(db, c));
+      if (manque.length) return json(res, 409, { erreur: 'Il manque ' + manque.join(', ') + ' pour les mentions légales (Réglages, Vendeur).' });
+    }
+    const reglages = Object.assign({}, b.reglages || {}, { ventes: !!e.ouvrir });
+    await db.update('hq_boutiques', { reglages, updated_at: iso() }, { eq: { id: b.id } });
+    b = Object.assign({}, b, { reglages });
+    const r = await enLigneTouchee(db, b, e.ouvrir ? 'ventes ouvertes' : 'ventes fermées');
+    return json(res, 200, { ok: true, publication: r ? r.resume : null, alerte: e.ouvrir && !r0.mediateur.nom ? 'Pense au médiateur de la consommation (obligatoire pour vendre aux particuliers) : Réglages de la boutique.' : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  if (op === 'archiver') {
+    const etait = b.statut;
+    await db.update('hq_boutiques', { statut: 'archivee', updated_at: iso() }, { eq: { id: b.id } });
+    if (etait === 'en_ligne' || etait === 'pause') await PUB.demander(db, 'archive ' + b.slug).catch(() => null);
+    return json(res, 200, { ok: true });
+  }
+  return json(res, 400, { erreur: 'opération inconnue' });
+}
+// L'email « votre commande est partie » (avec le suivi quand il y en a un)
+async function prevenirExpedition(db, b, cmd) {
+  const M = require('../lib/mail');
+  const email = (cmd.client || {}).email;
+  if (!M.branchee() || !email) return 'pas d\'email';
+  const nom = (b.marque || {}).nom || b.nom, sv = cmd.suivi || {};
+  const texteMail = 'Bonjour' + ((cmd.client || {}).nom ? ' ' + cmd.client.nom.split(' ')[0] : '') + ',\n\nVotre commande ' + cmd.numero + ' est partie.' +
+    (sv.numero ? '\n\nNuméro de suivi : ' + sv.numero + (sv.transporteur ? ' (' + sv.transporteur + ')' : '') + (sv.url ? '\nSuivre le colis : ' + sv.url : '') : '') +
+    '\n\nUne question ? Répondez simplement à cet email.\n\n' + nom;
+  await M.envoyer({ to: email, subject: 'Votre commande ' + cmd.numero + ' est partie', text: texteMail, nom, replyTo: K.reglagesDe(b).email || undefined, transactionnel: true });
+  return 'envoyé';
+}
+
+/* ── la porte des boutiques en ligne ── */
+async function publique(req, res, db, e) {
+  const op = String(e.op || '');
+  const lim = PUBLIQUES[op];
+  const k = 'comptoir:' + op + ':' + A.empreinteAdresse(A.cleAdresse(A.adresse(req)));
+  const r = await A.reserver(db, k, { max: lim.max, blocage: 900, croissant: false });
+  if (r.bloque) return repondrePublic(res, 429, { erreur: 'Trop de demandes : réessayez dans quelques minutes.' });
+  const out = op === 'commander' ? await CMD.commander(db, e) : op === 'confirmer' ? await CMD.confirmer(db, e) : op === 'suivi' ? await CMD.suivi(db, e) : await CMD.contact(db, e);
+  return repondrePublic(res, out.code, out.corps);
+}
+
+async function traiter(req, res) {
+  try {
+    if (req.method === 'OPTIONS') {
+      res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'content-type');
+      res.setHeader('Access-Control-Max-Age', '86400');
+      return repondrePublic(res, 204, null);
+    }
+    const db = open();
+    if (req.method === 'POST') {
+      const e = corps(req);
+      if (PUBLIQUES[e.op]) {
+        if (!db) return repondrePublic(res, 503, { erreur: 'Service indisponible, réessayez dans un instant.' });
+        return publique(req, res, db, e);
+      }
+      if (!db) return json(res, 503, { erreur: 'la base de la tour n\'est pas branchée' });
+      if (!A.memeOrigine(req)) return json(res, 403, { erreur: 'à faire depuis la page du Comptoir' });
+      return action(req, res, db, e);
+    }
+    if (req.method === 'GET') {
+      const q = req.query || Object.fromEntries(new URL(req.url || '/', 'http://x').searchParams);
+      if (q.tick || (!q.op && req.headers && req.headers.authorization)) {
+        if (!A.cronAutorise(req)) return json(res, 401, { erreur: 'refusé' });
+        if (!db) return json(res, 503, { erreur: 'base absente' });
+        return json(res, 200, await CH.tick(db, { secondes: 230 }));
+      }
+      if (!db && q.op !== 'police' && q.op !== 'vitrine_js') return json(res, 503, { erreur: 'la base de la tour n\'est pas branchée' });
+      return lecture(req, res, db, q);
+    }
+    return json(res, 405, { erreur: 'méthode non autorisée' });
+  } catch (err) {
+    console.error('[comptoir]', err && err.stack ? court(err.stack, 900) : err);
+    if (req.method === 'POST' && PUBLIQUES[(corps(req) || {}).op]) return repondrePublic(res, 500, { erreur: 'Un souci de notre côté : réessayez dans un instant.' });
+    return json(res, 500, { erreur: court(String((err && err.message) || err), 300) });
+  }
+}
+module.exports = function (req, res) { return CL.avecEcheance(Date.now() + 280000, () => traiter(req, res)); };
+module.exports.traiter = traiter;
