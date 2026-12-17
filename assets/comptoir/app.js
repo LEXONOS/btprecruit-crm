@@ -17,7 +17,7 @@
   const arrondi = (x) => Math.round(Number(x) * 100) / 100;
 
   const S = {
-    etat: null, d: null, vue: 'boutiques', sel: null, b: null, onglet: 'textes', sale: false,
+    etat: null, d: null, vue: 'boutiques', sel: null, b: null, onglet: 'dossier', sale: false,
     apercu: { page: 'accueil', appareil: matchMedia('(max-width: 820px)').matches ? 'mobile' : 'ordi', signature: null, html: false },
     pompe: null, veille: null, commandes: null, messages: null, cmd: null, photos: [], creation: false
   };
@@ -74,7 +74,7 @@
     const m = h.match(/^b\/(\d+)/);
     if (m) { S.vue = 'boutiques'; choisir(Number(m[1])); }
     else if (h === 'nouvelle') { S.vue = 'boutiques'; choisir('nouvelle'); }
-    else if (h === 'commandes' || h === 'messages' || h === 'reglages') { S.vue = h; arreterPompe(); rendreVue(); }
+    else if (h === 'commandes' || h === 'messages' || h === 'reglages' || h === 'radar') { S.vue = h; arreterPompe(); rendreVue(); }
     else { S.vue = 'boutiques'; const enCours = S.d && S.d.boutiques[0]; choisir(enCours ? enCours.id : 'nouvelle', true); }
     $$('.nav a').forEach((a) => a.classList.toggle('actif', a.dataset.vue === S.vue));
   }
@@ -102,7 +102,7 @@
     const d = S.d, c = d.chiffres;
     const manque = d.vendeur_manque.length || !d.stripe.branche;
     return '<header class="barre"><a class="logo" href="#/" aria-label="Comptoir, accueil"><span class="logo-signe" aria-hidden="true"></span>Comptoir</a>' +
-      '<nav class="nav" aria-label="Sections"><a href="#/" data-vue="boutiques">Boutiques</a>' +
+      '<nav class="nav" aria-label="Sections"><a href="#/" data-vue="boutiques">Boutiques</a><a href="#/radar" data-vue="radar">Radar</a>' +
       '<a href="#/commandes" data-vue="commandes">Commandes' + (c.a_preparer ? ' <span class="compte">' + c.a_preparer + '</span>' : '') + '</a>' +
       '<a href="#/messages" data-vue="messages">Messages' + (c.messages ? ' <span class="compte">' + c.messages + '</span>' : '') + '</a>' +
       '<a href="#/reglages" data-vue="reglages">Réglages' + (manque ? ' <span class="point" title="À compléter"></span>' : '') + '</a></nav>' +
@@ -118,6 +118,7 @@
     if (S.vue === 'commandes') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Commandes</h1><p class="doux">Les paiements reçus sur toutes les boutiques. Marque l\'expédition avec le suivi : le client reçoit l\'email.</p></div><div id="commandes" class="carte-blanche"><div class="chargement">Chargement…</div></div></div><aside id="tiroir" class="tiroir" hidden></aside>'; chargerCommandes(); return; }
     if (S.vue === 'messages') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Messages</h1><p class="doux">Ce que les clients écrivent depuis la page Contact des boutiques. Réponds depuis ta boîte mail : le bouton prépare la réponse.</p></div><div id="messages" class="carte-blanche"><div class="chargement">Chargement…</div></div></div>'; chargerMessages(); return; }
     if (S.vue === 'reglages') { v.innerHTML = vueReglages(); return; }
+    if (S.vue === 'radar') { v.innerHTML = vueRadar(); chargerRadar(); return; }
     v.innerHTML = '<div class="atelier"><aside class="liste" id="liste" aria-label="Tes boutiques"></aside><section class="detail" id="detail"></section></div>';
     majListe();
     majDetail();
@@ -287,18 +288,35 @@
   function majChaine() {
     const b = S.b, z = $('#b-chaine');
     if (!z) return;
-    const actuelle = b.statut === 'fabrication' ? b.etape : null;
-    z.innerHTML = '<ol class="chaine">' + b.chaine.map((e, k) => {
-      const a = S.d.equipe[e.agent];
+    const actuelle = b.prochaine;
+    const poles = Object.fromEntries((S.d.poles || []).map((p) => [p.id, p.nom]));
+    // les missions groupées par pôle, dans l'ordre de la chaîne (les « bientôt » à la fin)
+    const groupes = [];
+    b.chaine.forEach((e, k) => {
+      const cle = e.bientot ? 'bientot' : e.pole;
+      const g = groupes[groupes.length - 1];
+      if (g && g.cle === cle) g.etapes.push([e, k]); else groupes.push({ cle, nom: e.bientot ? 'Bientôt dans l\'équipe' : (poles[e.pole] || e.pole), etapes: [[e, k]] });
+    });
+    const carte = ([e, k]) => {
+      const a = S.d.equipe[e.agent] || { prenom: '?', couleur: '#999' };
       const courante = e.id === actuelle || (e.id === 'mise_en_ligne' && e.etat === 'en_cours');
       const etat = e.etat === 'attente' && courante && (S.pompe || b.statut === 'fabrication') ? 'attente' : e.etat;
-      const refaire = e.etat === 'fait' && !e.bientot && b.statut !== 'fabrication' && e.id !== 'mise_en_ligne';
-      return '<li class="etape ' + esc(etat) + (courante ? ' courante' : '') + '" style="--c:' + esc(a.couleur) + '">' +
+      const refaire = e.etat === 'fait' && !e.bientot && e.id !== 'mise_en_ligne' && (e.apres || b.statut !== 'fabrication');
+      return '<li class="etape ' + esc(etat) + (courante ? ' courante' : '') + '" style="--c:' + esc(a.couleur) + '"' + (courante ? ' data-courante' : '') + '>' +
         '<span class="avatar" aria-hidden="true">' + (e.etat === 'fait' ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>' : esc(a.prenom[0])) + '</span>' +
         '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
         (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
-        (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette étape et les suivantes">Refaire</button>' : '') + '</li>';
-    }).join('') + '</ol>';
+        (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') + '</li>';
+    };
+    const av = b.avancement || {}, ancien = $('.chaine', z), garde = ancien ? ancien.scrollLeft : 0;
+    z.innerHTML = '<div class="chaine-tete"><span class="doux petit">' + (av.missions || 0) + ' missions faites sur ' + (av.total_missions || b.chaine.length) + ' · IA ' + usd(b.cout_usd || 0) + '</span><button type="button" class="btn petit" data-action="ouvrir-dossier">Le dossier de la marque</button></div>' +
+      '<div class="chaine">' + groupes.map((g) => '<section class="pole' + (g.cle === 'bientot' ? ' pole-bientot' : '') + '"><h4>' + esc(g.nom) + '</h4><ol>' + g.etapes.map(carte).join('') + '</ol></section>').join('') + '</div>';
+    // on garde la position de lecture ; on ne défile vers la mission en cours que quand elle change
+    const c = $('[data-courante]', z), ch = $('.chaine', z), cle = b.id + ':' + actuelle;
+    if (!ch) return;
+    if (c && (S.chaineVue !== cle || !ancien)) ch.scrollLeft = Math.max(0, c.getBoundingClientRect().left - ch.getBoundingClientRect().left - 80);
+    else ch.scrollLeft = garde;
+    S.chaineVue = cle;
   }
   function majBandeau() {
     const b = S.b, z = $('#b-bandeau');
@@ -309,8 +327,14 @@
       z.innerHTML = '<div class="bandeau rouge"><div><strong>' + esc(a.prenom) + (e.etat === 'bloque' ? ' bloque la boutique' : ' s\'est arrêté') + '</strong><p>' + esc(e.erreur || 'Erreur inconnue.') + '</p></div><div class="bandeau-actions"><button class="btn noir" data-action="relancer">Relancer ' + esc(a.prenom) + '</button>' + (e.id !== 'produit' ? '<button class="btn" data-action="refaire" data-etape="produit">Tout reprendre</button>' : '') + '</div></div>';
       return;
     }
-    const enAttente = b.statut === 'fabrication' && b.chaine.find((x) => x.id === b.etape && x.etat === 'attente' && x.erreur);
+    const enAttente = b.prochaine && b.chaine.find((x) => x.id === b.prochaine && x.etat === 'attente' && x.erreur);
     if (enAttente) { z.innerHTML = '<div class="bandeau jaune"><p>' + esc(enAttente.erreur) + '</p></div>'; return; }
+    if (b.prochaine && b.statut !== 'fabrication') {
+      const x = b.chaine.find((y) => y.id === b.prochaine) || {};
+      const a = S.d.equipe[x.agent] || { prenom: 'L\'équipe' };
+      z.innerHTML = '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>' + esc(a.prenom) + '</strong> ' + esc((x.fait || '').replace(/^\w/, (m) => m.toLowerCase())) + ' <span class="doux">La boutique reste en ligne pendant ce temps.</span></p></div>';
+      return;
+    }
     if (b.statut === 'fabrication') {
       const x = b.chaine.find((y) => y.id === b.etape) || {};
       const a = S.d.equipe[x.agent] || { prenom: 'L\'équipe' };
@@ -342,13 +366,13 @@
   function aSuivre(b) {
     if (!b) return false;
     const ml = b.chaine.find((x) => x.id === 'mise_en_ligne');
-    return b.statut === 'fabrication' || !!(ml && ml.etat === 'en_cours') || !!(b.publication && b.publication.en_cours);
+    return b.statut === 'fabrication' || !!b.prochaine || !!(ml && ml.etat === 'en_cours') || !!(b.publication && b.publication.en_cours);
   }
   function demarrerSuivi() {
     const b = S.b;
     if (!aSuivre(b)) return;
     if (!S.veille) S.veille = setInterval(rafraichir, 5000);
-    if (b.statut === 'fabrication') pomper(b.id);
+    if (b.statut === 'fabrication' || b.prochaine) pomper(b.id);
   }
   async function rafraichir() {
     const b = S.b;
@@ -364,14 +388,14 @@
     S.pompe = p;
     while (p.actif && S.pompe === p) {
       const b = S.b;
-      if (!b || b.id !== id || b.statut !== 'fabrication') break;
-      const x = b.chaine.find((e) => e.id === b.etape) || {};
+      if (!b || b.id !== id || (b.statut !== 'fabrication' && !b.prochaine)) break;
+      const x = b.chaine.find((e) => e.id === (b.prochaine || b.etape)) || {};
       if (x.etat === 'erreur' || x.etat === 'bloque') break;
       try {
         const r = await agir('avancer', { id });
         if (!p.actif || S.pompe !== p) break;
         appliquer(r.boutique);
-        if (!r.avance) await attendre(6000);
+        if (!r.avance && !r.encore) await attendre(6000);
       } catch (e) { toast(e.message, 'ko'); await attendre(12000); }
     }
     if (S.pompe === p) S.pompe = null;
@@ -390,7 +414,17 @@
     if (!b || !zone) return;
     $$('[data-appareil]', $('.apercu-barre')).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.appareil === S.apercu.appareil)));
     zone.dataset.appareil = S.apercu.appareil;
-    const sel = $('[data-page]'); if (sel) sel.value = S.apercu.page;
+    const sel = $('[data-page]');
+    if (sel) {
+      const gs = (b.guides || []).filter((g) => g && g.slug);
+      const cle = gs.map((g) => g.slug).join(',');
+      if (sel.dataset.guides !== cle) {
+        $$('option[data-guide]', sel).forEach((o) => o.remove());
+        if (gs.length) sel.insertAdjacentHTML('beforeend', '<option data-guide value="guides">Guides : la liste</option>' + gs.map((g) => '<option data-guide value="guides/' + esc(g.slug) + '">Guide : ' + esc(g.titre) + '</option>').join(''));
+        sel.dataset.guides = cle;
+      }
+      sel.value = S.apercu.page;
+    }
     const sig = signature(b);
     if (!force && sig === S.apercu.signature) { ajusterApercu(); return; }
     S.apercu.signature = sig;
@@ -426,7 +460,7 @@
   });
 
   /* ── les onglets d'édition ── */
-  const ONGLETS = [['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['reglages', 'Vente'], ['commandes', 'Commandes']];
+  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['pub', 'Pub et SEO'], ['reglages', 'Vente'], ['commandes', 'Commandes']];
   function majOnglets() {
     const z = $('.onglets');
     if (!z) return;
@@ -437,9 +471,12 @@
     if (!z || !b) return;
     S.sale = false;
     const pret = b.contenu && b.contenu.titre_produit;
-    if (S.onglet === 'textes') z.innerHTML = pret ? panneauTextes(b) : attenteEquipe('Basile écrit les textes après la marque et le prix.');
+    if (S.onglet === 'dossier') z.innerHTML = panneauDossier(b);
+    else if (S.onglet === 'marque') z.innerHTML = panneauMarque(b);
+    else if (S.onglet === 'pub') { z.innerHTML = panneauPub(b); chargerAudience(b); }
+    else if (S.onglet === 'textes') z.innerHTML = pret ? panneauTextes(b) : attenteEquipe('Basile écrit les textes après la marque et le SEO.');
     else if (S.onglet === 'produit') z.innerHTML = b.offre && b.offre.prix ? panneauProduit(b) : attenteEquipe('Nils lit le produit, puis Ava fixe l\'offre.');
-    else if (S.onglet === 'design') z.innerHTML = b.da && b.da.direction ? panneauDesign(b) : attenteEquipe('Léna choisit la marque et le design après l\'offre.');
+    else if (S.onglet === 'design') z.innerHTML = b.da && b.da.direction ? panneauDesign(b) : attenteEquipe('Salomé pose la charte après la plateforme de marque et le nom.');
     else if (S.onglet === 'photos') z.innerHTML = panneauPhotos(b);
     else if (S.onglet === 'reglages') z.innerHTML = panneauVente(b);
     else if (S.onglet === 'commandes') { z.innerHTML = '<div class="chargement">Chargement…</div>'; lire('commandes', { id: b.id }).then((r) => { if (S.onglet === 'commandes' && S.b && S.b.id === b.id) z.innerHTML = tableCommandes(r.commandes, true); }).catch((e) => { z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }); }
@@ -502,10 +539,16 @@
     return out.sort((a, c) => a.q - c.q);
   }
   function calculMarge(b, prix) {
+    // les mêmes formules que la tour (lib/comptoir/economie.js) : coût rendu (port, droit de douane, TVA d'import), Stripe, emballage
+    const base = ((b.offre || {}).economie || {}).base;
+    if (base) {
+      const droit = base.hors_ue ? 3 : 0, tvaImport = base.hors_ue && !base.assujetti ? (base.achat + base.port + droit) * 0.2 : 0, tvaVente = base.assujetti ? prix - prix / 1.2 : 0;
+      const stripe = prix * 0.015 + 0.25, emballage = 0.4, reste = prix - tvaVente - base.achat - base.port - droit - tvaImport - stripe - emballage;
+      return { cout: base.achat, port: base.port, douane: droit, tva: arrondi(tvaImport + tvaVente), stripe: arrondi(stripe), emballage, reste: arrondi(reste), roas: reste > 0 ? Math.round(prix / reste * 100) / 100 : null, complet: true };
+    }
     const cout = Number((b.produit || {}).cout_estime_eur) || 0, d = douane(b);
     const stripe = arrondi(prix * 0.015 + 0.25);
-    const liv = b.offre.livraison || {};
-    return { cout, douane: d, stripe, reste: arrondi(prix - cout - d - stripe), port: liv.gratuite ? 0 : Number(liv.prix) || 0 };
+    return { cout, douane: d, stripe, reste: arrondi(prix - cout - d - stripe) };
   }
   function panneauProduit(b) {
     const f = b.produit || {}, o = b.offre || {}, l = o.livraison || {};
@@ -514,13 +557,14 @@
     return '<form data-form="produit" class="formulaire">' +
       '<div class="fiche"><div class="fiche-ligne"><span class="doux">Produit</span><strong>' + esc(f.nom_generique || '') + '</strong></div>' +
       (f.categorie ? '<div class="fiche-ligne"><span class="doux">Catégorie</span><span>' + esc(f.categorie) + '</span></div>' : '') +
-      '<div class="fiche-ligne"><span class="doux">Coût d\'achat estimé</span><span class="mono">' + (f.cout_estime_eur ? eur(f.cout_estime_eur) : 'inconnu') + '</span></div>' +
+      '<div class="fiche-ligne"><span class="doux">Coût d\'achat</span><span class="mono">' + (f.cout_estime_eur ? eur(f.cout_estime_eur) : 'inconnu') + '</span></div>' +
+      (f.fournisseur ? '<div class="fiche-ligne"><span class="doux">Fournisseur (Sami)</span><span><a href="' + esc(f.fournisseur.url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.fournisseur.nom) + '</a>' + (f.fournisseur.verifie ? ' <span class="pill bleu">prix API</span>' : '') + ' · rendu <span class="mono">' + eur(f.fournisseur.cout_rendu) + '</span></span></div>' : '') +
       '<div class="fiche-ligne"><span class="doux">Expédié depuis</span><span>' + esc(({ chine: 'Chine', ue: 'Union européenne', france: 'France' })[(f.livraison || {}).depuis] || 'inconnu') + '</span></div>' +
       (b.source.lien ? '<div class="fiche-ligne"><span class="doux">Source</span><a href="' + esc(b.source.lien) + '" target="_blank" rel="noopener noreferrer" class="ellipse">' + esc(b.source.lien.replace(/^https?:\/\/(www\.)?/, '').slice(0, 60)) + '</a></div>' : '') +
       ((f.points_vigilance || []).length ? '<div class="fiche-bloc"><span class="doux">Points de vigilance (Nils)</span><ul>' + f.points_vigilance.slice(0, 5).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' : '') + '</div>' +
       '<h3 class="titre-bloc">Prix</h3><div class="grille-2"><label class="champ"><span>Prix de vente (TTC)</span><div class="avec-unite"><input name="prix" type="number" step="0.1" min="1" max="5000" value="' + esc(o.prix) + '"><span>€</span></div></label>' +
       '<div class="marge" data-marge>' + vueMarge(m, o.prix) + '</div></div>' +
-      (o.justification_prix ? '<p class="petit doux">Ava : ' + esc(o.justification_prix) + '</p>' : '') +
+      (o.justification_prix ? '<p class="petit doux">Ava : ' + esc(o.justification_prix) + '</p>' : '') + blocEconomie(b) +
       '<h3 class="titre-bloc">Lots</h3><p class="petit doux">Des lots seulement si on en achète plusieurs (cadeau, famille, consommable). Le total est arrondi à ,90 et la remise affichée est la vraie.</p><div class="lots">' +
       lots.map((x, i) => '<div class="lot-ligne"><label><span class="sr">Quantité</span><input type="number" min="1" max="5" step="1" name="lot_q_' + i + '" value="' + esc(x.quantite) + '" placeholder="Qté"' + (i === 0 ? ' readonly' : '') + '></label><span class="doux">produits, remise</span><label><span class="sr">Remise</span><div class="avec-unite"><input type="number" min="0" max="35" step="1" name="lot_r_' + i + '" value="' + esc(x.remise_pct) + '" placeholder="0"' + (i === 0 ? ' readonly' : '') + '><span>%</span></div></label><span class="lot-total mono" data-lot-total="' + i + '"></span></div>').join('') + '</div>' +
       '<h3 class="titre-bloc">Livraison</h3><div class="grille-2"><label class="case"><input type="checkbox" name="gratuite"' + (l.gratuite ? ' checked' : '') + '> Livraison offerte</label><label class="champ" data-si-payante' + (l.gratuite ? ' hidden' : '') + '><span>Frais de port</span><div class="avec-unite"><input name="port" type="number" step="0.1" min="0" max="100" value="' + esc(l.prix || 0) + '"><span>€</span></div></label></div>' +
@@ -530,7 +574,18 @@
       '</form>';
   }
   function vueMarge(m, prix) {
+    if (m.complet) return '<span class="doux petit">Marge avant la pub</span><strong class="mono ' + (m.reste < 8 ? 'rouge-texte' : '') + '">' + eur(m.reste) + '</strong><span class="petit doux">' + eur(prix) + ' − produit ' + eur(m.cout) + ' − port ' + eur(m.port) + (m.douane ? ' − douane ' + eur(m.douane) : '') + (m.tva ? ' − TVA ' + eur(m.tva) : '') + ' − Stripe ' + eur(m.stripe) + ' − emballage ' + eur(m.emballage) + '</span><span class="petit">ROAS de rentabilité : <strong class="mono">' + (m.roas ? String(m.roas).replace('.', ',') : 'perte') + '</strong></span>';
     return '<span class="doux petit">Reste par vente, avant la pub</span><strong class="mono ' + (m.reste < 8 ? 'rouge-texte' : '') + '">' + eur(m.reste) + '</strong><span class="petit doux">' + eur(prix) + ' − achat ' + eur(m.cout) + (m.douane ? ' − douane UE ' + eur(m.douane) : '') + ' − Stripe ' + eur(m.stripe) + (m.cout ? '' : ' (coût d\'achat inconnu)') + '</span>';
+  }
+  function blocEconomie(b) {
+    const e = (b.offre || {}).economie;
+    if (!e) return '';
+    const V = { rentable: ['vert', 'Rentable au scénario moyen'], serre: ['jaune', 'Serré : rentable si la pub marche bien'], difficile: ['rouge', 'Difficile : la marge ne couvre pas une pub moyenne'], perte: ['rouge', 'Chaque vente perd de l\'argent'] }[e.verdict] || ['', e.verdict];
+    const val = (x) => '<strong class="mono' + (x < 0 ? ' rouge-texte' : '') + '">' + eur(x) + '</strong>';
+    return '<h3 class="titre-bloc">La publicité, en chiffres</h3><p><span class="pill ' + V[0] + '">' + esc(V[1]) + '</span></p>' +
+      '<div class="scenarios">' + e.scenarios.map((x) => '<div class="scenario"><b>' + esc(x.nom.replace(/^\w/, (m) => m.toUpperCase())) + '</b><small>' + String(x.conversion).replace('.', ',') + ' % des visiteurs achètent, ' + eur(x.cpc) + ' le clic</small>' +
+        '<span>Pub par vente</span>' + val(x.cpa) + '<span>Reste par vente</span>' + val(x.benefice_vente) + '<span>Par jour</span>' + val(x.benefice_jour) + '</div>').join('') + '</div>' +
+      '<p class="petit doux">Pour ' + eur(e.hypotheses.budget_jour) + ' de pub par jour. ' + (e.prix_rentable_moyen ? 'Prix rentable au scénario moyen : <strong>' + eur(e.prix_rentable_moyen) + '</strong>. ' : '') + 'Les lots montent le panier sans payer plus de pub.</p>';
   }
   function majCalculsProduit() {
     const f = $('[data-form="produit"]'), b = S.b;
@@ -575,7 +630,7 @@
   async function enregistrerDesign() {
     const f = $('[data-form="design"]');
     const accent = /^#[0-9a-f]{6}$/i.test(f.accent_texte.value) ? f.accent_texte.value : f.accent.value;
-    return sauver({ da: { direction: (f.querySelector('input[name="direction"]:checked') || {}).value, accent, hero: f.hero.value }, marque: { nom: f.marque_nom.value, slogan: f.slogan.value } }, 'Design enregistré');
+    return sauver({ da: { direction: (f.querySelector('input[name="direction"]:checked') || {}).value, accent, hero: f.hero.value, polices: (S.b.da || {}).polices }, marque: { nom: f.marque_nom.value, slogan: f.slogan.value } }, 'Design enregistré');
   }
 
   // Photos : l'ordre, celles qu'on garde, leur rôle
@@ -583,7 +638,7 @@
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
     return '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
-      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : '') + '</span>' +
+      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : '') + (i.genere ? '<span class="pill bleu">Mise en scène IA</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
         '<span class="photo-ordre"><button type="button" class="mini" data-action="photo-haut" aria-label="Monter"' + (k === 0 ? ' disabled' : '') + '>↑</button><button type="button" class="mini" data-action="photo-bas" aria-label="Descendre"' + (k === imgs.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
@@ -705,7 +760,11 @@
       '<section class="carte-blanche"><div class="section-tete"><h2>Le paiement (Stripe)</h2><p class="doux">' + (st.branche ? 'Branché : ' + (st.source === 'tour' ? 'la clé Stripe de la tour' : 'ta clé') + ', mode ' + (st.mode === 'test' ? 'test' : 'réel') + ', se termine par ' + esc(st.fin) + '.' : 'Pas encore branché.') + '</p></div>' +
       '<p class="petit doux">Conseil : un compte Stripe à part pour tes boutiques (dans Stripe, « Nouveau compte », même entreprise) garde tes ventes e-commerce séparées de Studio Novalem. Colle sa clé secrète (sk_…) ou une clé limitée (rk_…, droit « Checkout Sessions : écriture »). Une clé de test (sk_test_…) permet d\'essayer un achat sans être débité.</p>' +
       '<form data-form="stripe" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé Stripe</span><input name="cle" type="password" autocomplete="off" placeholder="sk_live_… ou rk_live_…"></label><button class="btn noir" type="submit">Brancher</button>' + (st.branche && st.source === 'compte' ? '<button class="btn fantome" type="button" data-action="stripe-retirer">Retirer ma clé</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude ? ' (branchée)' : ' (pas branchée)') + ', dans ton budget du jour : ' + usd(m.budget_jour) + '. Les deux se règlent dans le studio.</p></div><a class="btn" href="/studio" target="_blank" rel="noopener">Ouvrir le studio <span aria-hidden="true">↗</span></a></section>' +
+      '<section class="carte-blanche"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude ? ' (branchée)' : ' (pas branchée : studio, Réglages, Connexions)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
+      '<form data-form="budget" class="formulaire ligne-form"><label class="champ"><span>Budget IA du jour</span><div class="avec-unite"><input name="budget_jour" type="number" min="0.05" max="' + esc(m.budget_max || 200) + '" step="0.5" value="' + esc(m.budget_jour) + '"><span>$</span></div><small>Dépensé aujourd\'hui : ' + usd(m.depense_jour || 0) + '. Partagé avec le studio vidéo.</small></label><button class="btn noir" type="submit">Enregistrer</button></form></section>' +
+      '<section class="carte-blanche"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
+      '<p class="petit doux">Sur cjdropshipping.com : Mon CJ, Authorization, API, puis copie la valeur de la colonne « API Key ». La tour ne commande rien chez CJ : elle cherche et demande des devis de port.</p>' +
+      '<form data-form="cj" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…"></label><button class="btn noir" type="submit">Brancher</button>' + (m.cj ? '<button class="btn fantome" type="button" data-action="cj-retirer">Retirer</button>' : '') + '</form></section>' +
       '<section class="carte-blanche"><div class="section-tete"><h2>Les boutiques en ligne</h2><p class="doux">Elles vivent sur ' + esc(S.d.hote || 'un projet Vercel public à part (créé à la première mise en ligne)') + ', une adresse par boutique (/b/nom/). Un domaine à toi se branche dans Vercel sur ce projet.</p></div></section></div>';
   }
   async function enregistrerVendeur(f) {
@@ -735,6 +794,17 @@
       return;
     }
     if (t === 'commande') return enregistrerCommande(f);
+    if (t === 'radar') return lancerRadar(f);
+    if (t === 'cj') {
+      try { const r = await agir('cle_cj', { cle: f.cle.value }); S.d.moi.cj = true; S.d.moi.cj_fin = r.cj_fin; toast('CJ branché : Sami et Inès voient les vrais prix', 'ok'); rendreVue(); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
+    if (t === 'budget') {
+      try { const r = await agir('budget', { budget_jour: Number(f.budget_jour.value) }); S.d.moi.budget_jour = r.budget_jour; toast('Budget du jour : ' + usd(r.budget_jour), 'ok'); rendreVue(); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
   });
   document.addEventListener('input', (e) => {
     const p = e.target.closest('#panneau');
@@ -803,9 +873,21 @@
     if (act === 'fermer-tiroir') { const t = $('#tiroir'); if (t) t.hidden = true; return; }
     if (act === 'message-clos' || act === 'repondre') { agir('message', { message: Number(a.dataset.id), statut: act === 'repondre' ? 'repondu' : 'clos' }).then(() => { if (act === 'message-clos') chargerMessages(); charger().then(majCoquille); }).catch((x) => toast(x.message, 'ko')); return; }
     if (act === 'stripe-retirer') { try { const r = await agir('cle_stripe_supprimer'); S.d.stripe = r.stripe; majCoquille(); rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
+    if (act === 'cj-retirer') { try { await agir('cle_cj_supprimer'); S.d.moi.cj = false; rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
+    if (act === 'fermer-dossier') { fermerDossier(); return; }
+    if (act === 'imprimer-dossier') { const f = $('.dossier-voile iframe'); if (f && f.contentWindow) f.contentWindow.print(); return; }
+    if (act === 'copier') { try { await navigator.clipboard.writeText(a.dataset.texte); toast('Copié', 'ok'); } catch (x) { toast('Copie impossible : sélectionne le texte.', 'ko'); } return; }
+    if (act === 'radar-lancer' || act === 'radar-relancer' || act === 'radar-supprimer') return actionRadar(act, a);
     const b = S.b;
     if (!b) return;
     try {
+      if (act === 'ouvrir-dossier') return ouvrirDossier(b);
+      if (act === 'voir-page') { S.apercu.page = a.dataset.page; majApercu(); return; }
+      if (act === 'choisir-logo') { const r = await agir('logo_choisir', { id: b.id, index: Number(a.dataset.i) }); S.b = null; appliquer(r.boutique, true); toast('Logo choisi' + (r.publication ? ' · ' + r.publication : ''), 'ok'); demarrerSuivi(); return; }
+      if (act === 'prendre-nom') {
+        if (!(await confirmer('Prendre le nom « ' + a.dataset.nom + ' » ?', (a.dataset.conflit ? 'Attention : Arthur a trouvé une marque proche déjà utilisée. ' : '') + 'Le nom change partout dans la boutique. Le logo garde l\'ancien nom : refais la mission « Le logo » ensuite pour le redessiner.', 'Prendre ce nom', !!a.dataset.conflit))) return;
+        await sauver({ marque: { nom: a.dataset.nom } }, 'Nom changé'); return;
+      }
       if (act === 'relancer') { const r = await agir('relancer', { id: b.id }); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); return; }
       if (act === 'refaire') {
         const etape = a.dataset.etape, e2 = b.chaine.find((x) => x.id === etape), ag = S.d.equipe[e2.agent];
@@ -832,6 +914,182 @@
   });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.b && aSuivre(S.b)) { rafraichir(); demarrerSuivi(); } });
   window.addEventListener('beforeunload', (e) => { if (S.sale || S.creation) { e.preventDefault(); e.returnValue = ''; } });
+
+  /* ── le dossier de la marque : tout ce que l'équipe a produit ── */
+  const PARTIES = [['fournisseurs', 'Fournisseurs', 'sami'], ['marche', 'Marché et niche', 'camille'], ['concurrents', 'Veille', 'victor'], ['analyse', 'Concurrence', 'victor'], ['voix_client', 'Voix du client', 'chloe'], ['plateforme', 'Plateforme', 'lena'], ['naming', 'Nom et voix', 'arthur'], ['charte', 'Charte', 'salome'], ['mots_cles', 'SEO', 'sofia'], ['audit', 'Audit SEO', 'hugo'], ['pub_google', 'Google Ads', 'max'], ['pub_social', 'Meta et TikTok', 'zoe'], ['rapport', 'Rapport', 'margaux']];
+  function panneauDossier(b) {
+    const d = b.dossier || {}, e = (b.offre || {}).economie, r = d.rapport || {};
+    const faites = PARTIES.filter(([k]) => d[k]);
+    if (!faites.length && !e) return attenteEquipe('Le dossier se remplit à chaque mission : fournisseurs, marché, concurrence, clients, marque, SEO, publicité.');
+    const k = (l, v, s) => '<div class="kpi-carte"><span>' + esc(l) + '</span><strong class="mono">' + v + '</strong>' + (s ? '<small>' + esc(s) + '</small>' : '') + '</div>';
+    let h = '<div class="formulaire"><button type="button" class="btn noir grand" data-action="ouvrir-dossier">Ouvrir le dossier complet</button><p class="petit doux">Un document à lire, imprimer ou enregistrer en PDF : chaque mission, ses chiffres, ses sources.</p>';
+    if (r.resume) h += '<div class="note-margaux"><strong>Margaux</strong><p>' + esc(r.resume) + '</p></div>';
+    if (e) h += '<div class="kpis-grille">' + k('Marge avant pub', eur(e.unite.marge), String(e.unite.taux_marge).replace('.', ',') + ' % du prix') + k('Coût rendu', eur(e.unite.cout_rendu.total), 'produit, port, douane') + k('ROAS de rentabilité', e.unite.roas_seuil ? String(e.unite.roas_seuil).replace('.', ',') : 'perte', 'pub max. ' + eur(e.unite.cpa_max) + ' par vente') + k('Score SEO', d.audit ? d.audit.score + '/100' : '…') + '</div>';
+    const m = d.marche;
+    if (m) h += '<h3 class="titre-bloc">La niche</h3><p><strong>' + esc(m.niche_recommandee || '') + '</strong>. ' + esc(m.raison_niche || '') + '</p><p class="petit doux">Marché ' + esc(String((m.verdict || {}).note || '').replace('.', ',')) + '/10, demande ' + esc((m.demande || {}).niveau || '') + ', tendance ' + esc((m.demande || {}).tendance || '') + '.</p>';
+    const a = d.analyse;
+    if (a && a.angle_differenciant) h += '<h3 class="titre-bloc">La place à prendre</h3><p>' + esc(a.angle_differenciant) + '</p>';
+    const fo = d.fournisseurs;
+    if (fo && (fo.offres || []).length) h += '<h3 class="titre-bloc">Le fournisseur</h3><p>' + esc(fo.offres[0].fournisseur) + ' (' + esc(fo.offres[0].entrepot) + ') : <span class="mono">' + eur(fo.offres[0].cout_rendu.total) + '</span> rendu en France, ' + fo.offres.length + ' offres comparées' + (fo.cj && fo.cj.offres ? ', dont ' + fo.cj.offres + ' au prix CJ réel' : '') + '.</p>';
+    h += '<h3 class="titre-bloc">Les livrables</h3><ul class="livrables">' + PARTIES.map(([cle, nom, ag]) => '<li class="' + (d[cle] ? 'fait' : '') + '"><span class="avatar petit" style="--c:' + esc((S.d.equipe[ag] || {}).couleur || '#999') + '">' + esc(((S.d.equipe[ag] || {}).prenom || '?')[0]) + '</span><span>' + esc(nom) + '</span><span class="doux petit">' + (d[cle] ? 'prêt' : 'à venir') + '</span></li>').join('') + '</ul></div>';
+    return h;
+  }
+  async function ouvrirDossier(b) {
+    fermerDossier();
+    const v = document.createElement('div');
+    v.className = 'dossier-voile';
+    v.innerHTML = '<div class="dossier-boite" role="dialog" aria-modal="true" aria-label="Le dossier de la marque"><div class="dossier-barre"><strong>Dossier de ' + esc(b.nom || 'la marque') + '</strong><span class="doux petit">Tout le travail de l\'équipe</span><button type="button" class="btn" data-action="imprimer-dossier">Imprimer ou PDF</button><button type="button" class="btn fantome" data-action="fermer-dossier" aria-label="Fermer">Fermer</button></div><iframe title="Dossier de la marque" sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-modals"></iframe></div>';
+    document.body.appendChild(v);
+    v.addEventListener('click', (e) => { if (e.target === v) fermerDossier(); });
+    try { const r = await lire('dossier', { id: b.id }); const f = $('iframe', v); if (f) f.srcdoc = r.html; }
+    catch (x) { toast(x.message, 'ko'); fermerDossier(); }
+  }
+  function fermerDossier() { const v = $('.dossier-voile'); if (v) v.remove(); }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermerDossier(); });
+
+  /* ── la marque : le logo choisi, le nom, la plateforme, la palette ── */
+  function panneauMarque(b) {
+    const d = b.dossier || {}, id = b.identite || {}, lg = id.logos || [], n = d.naming, p = d.plateforme, ch = d.charte, L = b.liens || {};
+    if (!p && !n && !lg.length) return attenteEquipe('Léna, Arthur, Salomé, Clémence et Élise construisent la marque après les études et l\'offre.');
+    let h = '<div class="formulaire">';
+    if (p) h += '<div class="plateforme"><p class="surtitre">La niche</p><p class="grand-texte">' + esc((p.niche || {}).nom || '') + '</p><p>' + esc(p.promesse || '') + '</p><p class="petit doux">Contre : ' + esc((p.niche || {}).ennemi || '') + ' · Archétype : ' + esc(p.archetype || '') + ' · ' + esc((p.personnalite || []).join(', ')) + '</p></div>';
+    if (lg.length) {
+      h += '<h3 class="titre-bloc">Le logo</h3><div class="logos-grille">' + lg.map((x, i) => {
+        const choisi = i === Number(id.choisi);
+        return '<div class="logo-carte' + (choisi ? ' choisi' : '') + '"><div class="logo-planche" style="background:' + esc(((b.da || {}).palette || {}).fond || '#fff') + '"><img src="' + esc(L[x.fichiers.horizontal || x.fichiers.mot] || '') + '" alt="Logo ' + esc(x.nom) + '"></div>' +
+          '<div class="logo-infos"><strong>' + esc(x.nom) + '</strong><span class="petit doux">' + esc(x.idee || '') + '</span><span class="logo-fichiers">' + Object.keys(x.fichiers).map((v) => '<a href="' + esc(L[x.fichiers[v]] || '#') + '" download="' + esc((b.slug || 'logo') + '-' + v + '.svg') + '" target="_blank" rel="noopener">' + esc(v) + '</a>').join(' · ') + '</span>' +
+          (choisi ? '<span class="pill vert">Sur la boutique</span>' : '<button type="button" class="btn petit" data-action="choisir-logo" data-i="' + i + '">Choisir ce logo</button>') + '</div></div>';
+      }).join('') + '</div><p class="petit doux">Les fichiers sont en SVG (vectoriel) : ils s\'agrandissent sans flou, pour l\'impression comme pour les réseaux.</p>';
+    }
+    if (n) {
+      h += '<h3 class="titre-bloc">Le nom</h3><p><strong>' + esc((b.marque || {}).nom || '') + '</strong>' + (n.slogan ? ' · « ' + esc(n.slogan) + ' »' : '') + '</p><div class="table-defile"><table class="table"><thead><tr><th>Nom</th><th>Domaines</th><th></th></tr></thead><tbody>' +
+        (n.candidats || []).slice(0, 8).map((x) => '<tr><td><strong>' + esc(x.nom) + '</strong> <span class="doux petit">' + x.score + '/10</span>' + (x.conflit ? ' <span class="pill rouge">marque proche</span>' : '') + '<br><span class="petit doux">' + esc(x.raison || '') + '</span></td><td class="petit">' + ((x.domaines || []).map((dm) => '<span class="' + (dm.libre === true ? 'vert-texte' : dm.libre === false ? 'doux' : '') + '">' + esc(dm.domaine) + (dm.libre === true ? ' libre' : dm.libre === false ? ' pris' : '') + '</span>').join('<br>') || '<span class="doux">non vérifié</span>') + '</td><td>' + (x.nom === (b.marque || {}).nom ? '<span class="pill vert">Retenu</span>' : '<button type="button" class="mini" data-action="prendre-nom" data-nom="' + esc(x.nom) + '"' + (x.conflit ? ' data-conflit="1"' : '') + '>Prendre</button>') + '</td></tr>').join('') + '</tbody></table></div>' +
+        '<p class="petit doux">Un domaine libre se réserve dans Vercel (prochaine mission : achat en un clic, avec ta confirmation). Vérification de marques indicative : un dépôt INPI se fait avant d\'investir en publicité.</p>';
+      if ((n.ton || {}).on_dit) h += '<div class="grille-2"><div><p class="surtitre">On dit</p><ul class="petit">' + n.ton.on_dit.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div><div><p class="surtitre">On ne dit pas</p><ul class="petit">' + (n.ton.on_ne_dit_pas || []).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div></div>';
+    }
+    if (ch && (ch.palette || []).length) h += '<h3 class="titre-bloc">La palette</h3><div class="palette-mini">' + ch.palette.map((x) => '<span title="' + esc(x.usage || '') + '"><i style="background:' + esc(x.hex) + '"></i><b>' + esc(x.nom) + '</b><small class="mono">' + esc(x.hex) + '</small></span>').join('') + '</div>';
+    return h + '</div>';
+  }
+
+  /* ── pub et SEO : l'audit, les guides, Google Ads, Meta et TikTok, l'audience ── */
+  function panneauPub(b) {
+    const d = b.dossier || {}, au = d.audit, mc = d.mots_cles, g = d.pub_google, so = d.pub_social;
+    let h = '<div class="formulaire">';
+    if (au) {
+      const ko = au.checks.filter((x) => !x.ok);
+      h += '<div class="score-seo"><strong class="mono">' + au.score + '</strong><span>/100</span><p>Score SEO de Hugo, sur les vraies pages' + (mc ? ' · mot-clé « ' + esc(mc.principal.mot_cle) + ' »' : '') + '</p></div>' +
+        (ko.length ? '<ul class="checks">' + ko.map((x) => '<li><strong>' + esc(x.texte) + '</strong><br><span class="petit doux">' + esc(x.conseil || '') + '</span></li>').join('') + '</ul>' : '<p class="petit vert-texte">Tout est en ordre.</p>');
+    } else h += attenteEquipe('Sofia, Jeanne et Hugo s\'occupent du SEO après la marque.');
+    if ((b.guides || []).length) h += '<h3 class="titre-bloc">Les guides de Jeanne</h3><ul class="liste-simple">' + b.guides.map((x) => '<li><button type="button" class="lien" data-action="voir-page" data-page="guides/' + esc(x.slug) + '">' + esc(x.titre) + '</button> <span class="doux petit">' + x.mots + ' mots · « ' + esc(x.mot_cle || '') + ' »</span></li>').join('') + '</ul>';
+    if (b.url) {
+      const flux = b.url + 'flux/google.xml';
+      h += '<h3 class="titre-bloc">Google Shopping</h3><p class="petit doux">Le flux produit se met à jour à chaque publication. Dans Google Merchant Center : Produits, Ajouter une source, Fichier à une URL, colle cette adresse.</p><div class="copie"><code>' + esc(flux) + '</code><button type="button" class="mini" data-action="copier" data-texte="' + esc(flux) + '">Copier</button></div>';
+    }
+    if (g) {
+      h += '<h3 class="titre-bloc">Google Ads (Max)</h3><div class="kpis-grille">' + '<div class="kpi-carte"><span>Budget</span><strong class="mono">' + eur(g.budget_jour) + '</strong><small>par jour</small></div><div class="kpi-carte"><span>Coût par vente visé</span><strong class="mono">' + eur(g.cpa_cible) + '</strong></div><div class="kpi-carte"><span>Maximum</span><strong class="mono">' + eur(g.cpa_max) + '</strong></div></div>' +
+        '<p class="petit">' + esc(g.strategie || '') + '</p><p><a class="btn" href="' + esc(API + '?op=export_google&id=' + b.id) + '" download>Télécharger pour Google Ads Editor</a></p><p class="petit doux">' + g.groupes.length + ' groupes d\'annonces, ' + g.groupes.reduce((s, x) => s + x.mots_cles.length, 0) + ' mots-clés, ' + (g.negatifs || []).length + ' négatifs. La campagne arrive EN PAUSE : rien n\'est dépensé tant que tu ne l\'actives pas.</p>';
+    } else if (b.statut === 'en_ligne') h += '<p class="petit doux">Max prépare Google Ads dès que la boutique est en ligne.</p>';
+    if (so) {
+      const rg = so.regles || {};
+      h += '<h3 class="titre-bloc">Meta et TikTok (Zoé)</h3><div class="regles"><p><strong>Budget de test :</strong> ' + eur(rg.budget_test_jour) + ' par jour</p><p><strong>Couper :</strong> ' + esc(rg.couper || '') + '</p><p><strong>Monter :</strong> ' + esc(rg.monter || '') + '</p></div>' +
+        '<ol class="angles">' + (so.angles || []).map((a) => '<li><strong>' + esc(a.nom) + '</strong> <span class="pill contour">' + esc(a.format) + '</span><br>« ' + esc(a.accroche) + ' »<details><summary class="petit">Le script</summary><ul class="petit">' + (a.script || []).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul><p class="petit"><strong>Texte :</strong> ' + esc(a.texte || '') + '</p></details></li>').join('') + '</ol>';
+    }
+    h += '<h3 class="titre-bloc">L\'audience (30 jours, sans cookie)</h3><div data-audience class="petit doux">' + (b.statut === 'en_ligne' ? 'Chargement…' : 'Elle se compte dès que la boutique est en ligne.') + '</div>';
+    return h + '</div>';
+  }
+  async function chargerAudience(b) {
+    if (b.statut !== 'en_ligne') return;
+    try {
+      const r = await lire('stats', { id: b.id });
+      const z = $('[data-audience]');
+      if (!z || !S.b || S.b.id !== b.id) return;
+      const tot = {};
+      r.jours.forEach((j) => Object.entries(j.compteurs || {}).forEach(([k, v]) => { tot[k] = (tot[k] || 0) + Number(v || 0); }));
+      if (!tot.vues) { z.textContent = 'Pas encore de visite.'; return; }
+      const src = Object.keys(tot).filter((k) => /^src:/.test(k)).sort((x, y) => tot[y] - tot[x]).slice(0, 6);
+      const max = Math.max.apply(null, r.jours.map((j) => (j.compteurs || {}).vues || 0).concat([1]));
+      z.className = '';
+      z.innerHTML = '<div class="kpis-grille"><div class="kpi-carte"><span>Visites</span><strong class="mono">' + tot.vues + '</strong></div><div class="kpi-carte"><span>Paniers</span><strong class="mono">' + (tot.paniers || 0) + '</strong><small>' + Math.round((tot.paniers || 0) / tot.vues * 1000) / 10 + ' %</small></div><div class="kpi-carte"><span>Paiements commencés</span><strong class="mono">' + (tot.paiements || 0) + '</strong></div></div>' +
+        '<div class="histo">' + r.jours.map((j) => '<i style="height:' + Math.round(((j.compteurs || {}).vues || 0) / max * 100) + '%" title="' + esc(j.jour) + ' : ' + ((j.compteurs || {}).vues || 0) + '"></i>').join('') + '</div>' +
+        '<p class="petit doux">D\'où ils viennent : ' + src.map((k) => esc(k.slice(4)) + ' ' + tot[k]).join(', ') + '.</p>';
+    } catch (x) { /* plus tard */ }
+  }
+
+  /* ── le radar d'Inès : les produits qui se vendent, avec leurs chiffres ── */
+  function vueRadar() {
+    const m = S.d.moi;
+    return '<div class="page radar"><div class="page-tete"><h1>Le radar</h1><p class="doux">Inès cherche ce qui se vend et monte en ce moment (TikTok, Amazon, AliExpress, Google), construit une niche autour de chaque produit, et la tour calcule tout : coût rendu en France, marge, coût par vente maximum, ROAS de rentabilité, score sur 100.' + (m.cj ? ' Avec ta clé CJ, les trois meilleurs ont leur vrai prix fournisseur.' : ' <a href="#/reglages">Branche CJ</a> pour avoir les vrais prix fournisseur.') + '</p></div>' +
+      '<form data-form="radar" class="carte-blanche formulaire radar-form"><div class="grille-3"><label class="champ"><span>Un thème (ou rien)</span><input name="theme" maxlength="200" placeholder="ex. sommeil, cuisine, animaux, sport à la maison"></label><label class="champ"><span>Prix de vente visé</span><div class="grille-2"><div class="avec-unite"><input name="prix_min" type="number" min="0" max="1000" placeholder="20"><span>€</span></div><div class="avec-unite"><input name="prix_max" type="number" min="0" max="2000" placeholder="60"><span>€</span></div></div></label><label class="champ"><span>Budget de pub</span><div class="avec-unite"><input name="budget" type="number" min="0" max="10000" value="20"><span>€ / jour</span></div></label></div>' +
+      '<label class="champ"><span>À éviter</span><input name="exclure" maxlength="300" placeholder="ex. électronique, tailles, produits de beauté"></label><button class="btn noir" type="submit">Lancer Inès</button></form><div id="idees"><div class="chargement">Chargement…</div></div></div>';
+  }
+  async function chargerRadar() {
+    try { S.radar = (await lire('radar')).idees; } catch (x) { S.radar = []; toast(x.message, 'ko'); }
+    rendreIdees();
+    pomperRadar();
+  }
+  const SCORE_NOMS = { demande: 'Demande', marge: 'Marge', concurrence: 'Peu de concurrence', video: 'Se montre en vidéo', tendance: 'Tendance', risque: 'Peu de risques' };
+  function carteProduit(i, p, k) {
+    const u = p.economie.unite, sc = p.economie.scenarios;
+    const V = { rentable: 'vert', serre: 'jaune', difficile: 'rouge', perte: 'rouge' }[p.economie.verdict] || '';
+    return '<article class="produit-radar"><div class="pr-tete"><div class="pr-score" style="--s:' + p.score.total + '"><strong>' + p.score.total + '</strong><small>/100</small></div><div><h3>' + esc(p.nom) + '</h3><p class="petit"><strong>Niche :</strong> ' + esc(p.niche) + '</p></div></div>' +
+      '<p>' + esc(p.probleme || p.description || '') + '</p>' + ((p.pourquoi || []).length ? '<ul class="petit">' + p.pourquoi.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+      '<div class="pr-chiffres"><div><span>Prix conseillé</span><strong class="mono">' + eur(u.prix) + '</strong></div><div><span>Coût rendu' + (p.prix_verifie ? ' (CJ)' : '') + '</span><strong class="mono">' + eur(u.cout_rendu.total) + '</strong></div><div><span>Marge</span><strong class="mono">' + eur(u.marge) + '</strong></div><div><span>ROAS seuil</span><strong class="mono">' + (u.roas_seuil ? String(u.roas_seuil).replace('.', ',') : 'perte') + '</strong></div></div>' +
+      '<p class="petit"><span class="pill ' + V + '">' + esc({ rentable: 'rentable', serre: 'serré', difficile: 'difficile', perte: 'perte' }[p.economie.verdict] || '') + '</span> Avec une pub moyenne (' + eur(sc[1].cpa) + ' par vente), il reste ' + eur(sc[1].benefice_vente) + ' par vente' + (p.economie.prix_rentable_moyen && p.economie.prix_rentable_moyen > u.prix ? ' ; rentable dès ' + eur(p.economie.prix_rentable_moyen) : '') + '.</p>' +
+      '<details><summary class="petit">Le détail : score, stratégie, site, pubs, preuves</summary><div class="score-detail">' + Object.keys(p.score.detail).map((c) => '<span>' + esc(SCORE_NOMS[c] || c) + ' <b>' + p.score.detail[c] + '/5</b> <small>×' + p.score.poids[c] + ' %</small></span>').join('') + '</div>' +
+      (p.angle ? '<p class="petit"><strong>Angle :</strong> ' + esc(p.angle) + '</p>' : '') + (p.strategie ? '<p class="petit"><strong>Stratégie :</strong> ' + esc(p.strategie) + '</p>' : '') +
+      ((p.structure_site || []).length ? '<p class="petit"><strong>Le site :</strong> ' + p.structure_site.map(esc).join(' → ') + '</p>' : '') + ((p.idees_pub || []).length ? '<p class="petit"><strong>Pubs :</strong> ' + p.idees_pub.map(esc).join(' ; ') + '</p>' : '') +
+      ((p.preuves || []).length ? '<p class="petit"><strong>Preuves :</strong> ' + p.preuves.map(esc).join(' ; ') + '</p>' : '') + ((p.risques || []).length ? '<p class="petit"><strong>Risques :</strong> ' + p.risques.map(esc).join(' ; ') + '</p>' : '') +
+      ((p.sources || []).length ? '<p class="petit">' + p.sources.map((s) => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.titre || 'source') + '</a>').join(' · ') + '</p>' : '') + '</details>' +
+      (p.boutique ? '<a class="btn" href="#/b/' + p.boutique + '">Voir la boutique</a>' : '<button type="button" class="btn noir" data-action="radar-lancer" data-idee="' + i.id + '" data-index="' + k + '">Lancer la boutique</button>') + '</article>';
+  }
+  function rendreIdees() {
+    const z = $('#idees');
+    if (!z) return;
+    const l = S.radar || [];
+    if (!l.length) { z.innerHTML = '<div class="vide"><p>Lance une première recherche : Inès revient avec huit à dix produits chiffrés.</p></div>'; return; }
+    z.innerHTML = l.map((i) => {
+      const d = i.demande || {}, r = i.resultat || {};
+      const tete = '<div class="idee-tete"><div><strong>' + esc(d.theme || 'Recherche libre') + '</strong><span class="doux petit"> · ' + esc(quand(i.created_at)) + (d.prix_min || d.prix_max ? ' · ' + (d.prix_min || 0) + ' à ' + (d.prix_max || '…') + ' €' : '') + (i.cout_usd ? ' · IA ' + usd(i.cout_usd) : '') + '</span></div><button type="button" class="mini" data-action="radar-supprimer" data-idee="' + i.id + '">Retirer</button></div>';
+      if (i.statut === 'attente' || i.statut === 'en_cours') return '<section class="idee carte-blanche">' + tete + '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>Inès cherche : tendances, preuves de traction, fournisseurs. Une à deux minutes.</p></div></section>';
+      if (i.statut === 'erreur') return '<section class="idee carte-blanche">' + tete + '<div class="bandeau rouge"><p>' + esc(i.erreur || 'Erreur') + '</p><button type="button" class="btn" data-action="radar-relancer" data-idee="' + i.id + '">Relancer</button></div></section>';
+      return '<section class="idee carte-blanche">' + tete + ((r.tendances || []).length ? '<p class="petit doux">Tendances : ' + r.tendances.map(esc).join(' · ') + '</p>' : '') + '<div class="produits-radar">' + (r.produits || []).map((p, k) => carteProduit(i, p, k)).join('') + '</div></section>';
+    }).join('');
+  }
+  async function pomperRadar() {
+    if (S.radarPompe) return;
+    const i = (S.radar || []).find((x) => x.statut === 'attente' || x.statut === 'en_cours');
+    if (!i || S.vue !== 'radar') return;
+    S.radarPompe = true;
+    try {
+      const r = await agir('radar_avancer', { idee: i.id });
+      const k = S.radar.findIndex((x) => x.id === i.id); if (k >= 0) S.radar[k] = r.idee;
+      rendreIdees();
+      if (!r.avance) await attendre(8000);
+    } catch (x) { await attendre(12000); }
+    S.radarPompe = false;
+    if (S.vue === 'radar' && (S.radar || []).some((x) => x.statut === 'attente' || x.statut === 'en_cours')) pomperRadar();
+  }
+  async function lancerRadar(f) {
+    const b = $('button[type="submit"]', f); b.disabled = true;
+    try {
+      const r = await agir('radar', { theme: f.theme.value.trim(), prix_min: f.prix_min.value, prix_max: f.prix_max.value, budget: f.budget.value, exclure: f.exclure.value.trim() });
+      S.radar = [r.idee].concat(S.radar || []); rendreIdees(); f.reset(); pomperRadar();
+    } catch (x) { toast(x.message, 'ko'); }
+    b.disabled = false;
+  }
+  async function actionRadar(act, a) {
+    const id = Number(a.dataset.idee);
+    try {
+      if (act === 'radar-supprimer') { if (!(await confirmer('Retirer cette recherche ?', 'Les boutiques déjà lancées restent.', 'Retirer', true))) return; await agir('radar_supprimer', { idee: id }); S.radar = S.radar.filter((x) => x.id !== id); rendreIdees(); return; }
+      if (act === 'radar-relancer') { const r = await agir('radar_relancer', { idee: id }); const k = S.radar.findIndex((x) => x.id === id); if (k >= 0) S.radar[k] = r.idee; rendreIdees(); return; }
+      if (act === 'radar-lancer') {
+        a.disabled = true;
+        const r = await agir('radar_lancer', { idee: id, index: Number(a.dataset.index) });
+        await charger(); majCoquille(); toast('Boutique lancée : l\'équipe s\'y met', 'ok');
+        location.hash = '#/b/' + r.boutique.id;
+      }
+    } catch (x) { a.disabled = false; toast(x.message, 'ko'); }
+  }
 
   demarrer();
 })();

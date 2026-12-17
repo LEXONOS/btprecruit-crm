@@ -44,7 +44,8 @@ const ARBRES_PARC = [20, 85, 115, 160, 190, 255, 290, 345];
 const ARBRES_PELOUSE = [160, 186, 262, 286];
 
 // Où va chaque entreprise : la tour au centre, Novalemo devant, les chantiers sur les îlots du fond et des côtés
-const LOTS = { groupe: [0, 0], novalemo: [CAMPUS.x, CAMPUS.z], studio3d: [0, ESPACE], ecom: [ESPACE, 0], labo: [-ESPACE, 0], conformite: [0, -ESPACE], leads: [ESPACE, -ESPACE], fiches: [-ESPACE, ESPACE], recover: [-ESPACE, -ESPACE] };
+// (le Comptoir, la machine à boutiques, prend l'îlot à droite de la tour ; l'E-commerce Lab passe au fond)
+const LOTS = { groupe: [0, 0], novalemo: [CAMPUS.x, CAMPUS.z], studio3d: [0, ESPACE], comptoir: [ESPACE, 0], labo: [-ESPACE, 0], conformite: [0, -ESPACE], leads: [ESPACE, -ESPACE], fiches: [-ESPACE, ESPACE], recover: [-ESPACE, -ESPACE] };
 const LIBRES = [[-ESPACE, -ESPACE * 1.6], [ESPACE * 1.6, -ESPACE], [-ESPACE * 1.6, ESPACE]];
 
 const C = {
@@ -554,6 +555,7 @@ export function creerVille(conteneur, rappels) {
   const STYLE = {
     studio3d: { w: 20.5, d: 17, decor: 'studio' },   // 18 postes : la salle d'écriture et la fabrication
     ecom: { w: 15, d: 13, decor: 'entrepot' },
+    comptoir: { w: 21, d: 19.5, decor: 'comptoir' },   // 24 postes : la chaîne de la boutique, du radar à la pub
     labo: { w: 14, d: 12, decor: 'labo' }
   };
   const lotDe = {};
@@ -611,6 +613,12 @@ export function creerVille(conteneur, rappels) {
     } else if (st.decor === 'entrepot') {
       for (let k = 0; k < 3; k++) { a.boite(0.8, 0.12, 4.4, -W / 2 + 1.1, 0.45 + 0.4 + k * 1.3, D / 2 - 3.6, C.pied); for (let j = 0; j < 3; j++) a.boite(0.62, 0.62, 0.9, -W / 2 + 1.1, 0.45 + 0.52 + k * 1.3, D / 2 - 5.2 + j * 1.35, j % 2 ? '#E6C28A' : '#F1D6A8'); }
       a.boite(1.6, 0.18, 1.6, W / 2 - 2, 0.45, D / 2 - 2.2, '#D9C7A4'); a.boite(1.2, 1.1, 1.2, W / 2 - 2, 0.63, D / 2 - 2.2, '#F1D6A8');
+    } else if (st.decor === 'comptoir') {
+      // la vitrine de la boutique : un comptoir avec sa caisse, des étagères de colis, un auvent rayé sur le mur du fond
+      a.boite(4.6, 1.05, 1.0, W / 2 - 3.2, 0.45, D / 2 - 1.6, '#FFFFFF'); a.boite(4.8, 0.08, 1.2, W / 2 - 3.2, 0.45 + 1.05, D / 2 - 1.6, '#' + coul.getHexString());
+      a.boite(0.7, 0.45, 0.55, W / 2 - 4.6, 0.45 + 1.13, D / 2 - 1.7, C.ecran);
+      for (let k = 0; k < 3; k++) { a.boite(0.7, 0.1, 3.8, -W / 2 + 1.05, 0.45 + 0.35 + k * 1.25, D / 2 - 3.2, C.pied); for (let j = 0; j < 3; j++) a.boite(0.56, 0.56, 0.86, -W / 2 + 1.05, 0.45 + 0.45 + k * 1.25, D / 2 - 4.5 + j * 1.25, j % 2 ? '#E6C28A' : '#F1D6A8'); }
+      for (let i = 0; i < 9; i++) tuiles.boite(W * 0.62 / 9, 0.5, 0.9, -W * 0.31 + (i + 0.5) * W * 0.62 / 9 + W * 0.1, 0.45 + HM - 1.9, -D / 2 + 0.9, i % 2 ? '#FFFFFF' : '#' + coul.getHexString());
     } else if (st.decor === 'labo') {
       a.boite(4.2, 1.0, 1.1, W / 2 - 3, 0.45, D / 2 - 2, '#FFFFFF');
       [0, 1, 2].forEach(function (k) { a.cylindre(0.16, 0.5, W / 2 - 4.4 + k * 1.1, 1.45, D / 2 - 2, k === 1 ? pastel : '#DCE6F7'); a.boule(0.24, W / 2 - 4.4 + k * 1.1, 1.62, D / 2 - 2, k === 1 ? pastel : '#DCE6F7', 0.8, true); });
