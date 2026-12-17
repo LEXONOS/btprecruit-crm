@@ -55,6 +55,7 @@ function majTete() {
 }
 export async function agent(id) {
   const a = agentDe(id); if (!a) return;
+  if (a.comptoir) return agentComptoir(a);
   montrer(tete(a) + '<div class="f-sec" id="fMaintenant">' + maintenant(a) + '</div><p style="color:var(--doux)">Chargement de la fiche…</p>', { type: 'agent', id: id });
   let f;
   try { f = await lireApi('agent', { id: id }); } catch (e) { toast(e.message, 'err'); return; }
@@ -77,9 +78,35 @@ export async function agent(id) {
   montrer(h, { type: 'agent', id: id });
 }
 
+/* ── le Comptoir : ses agents travaillent sur la chaîne des boutiques, pilotée depuis /comptoir ── */
+const lienComptoir = (bid) => '/comptoir' + (bid ? '#/b/' + encodeURIComponent(bid) : '');
+function agentComptoir(a) {
+  const equipe = S.m.agents.filter((x) => x.parent_id === a.id);
+  let h = tete(a) + '<div class="f-sec" id="fMaintenant">' + maintenant(a) + '</div>';
+  h += '<div class="f-sec ligne-actions"><a class="btn btn-primaire btn-petit" href="' + esc(lienComptoir(a.boutique)) + '">' + ico('lecture') + (a.boutique ? 'Voir la boutique dans le Comptoir' : 'Ouvrir le Comptoir') + '</a></div>';
+  h += '<div class="f-sec"><h3>Ses missions</h3><div class="texte">' + esc(a.mission || '') + '</div></div>';
+  if (equipe.length) h += '<div class="f-sec"><h3>Son équipe <small>' + equipe.length + '</small></h3><div class="lignes">' + equipe.map((x) => '<button class="ligne" data-agent="' + esc(x.id) + '"><span class="avatar petit" style="--c:' + esc(couleur(x.company_id)) + '">' + esc(initiales(x.name)) + '</span><span class="l-c"><b>' + esc(x.name) + '</b><small>' + esc(x.title) + '</small></span></button>').join('') + '</div></div>';
+  montrer(h, { type: 'agent', id: a.id });
+}
+async function entrepriseComptoir(c) {
+  const t = '<div class="f-tete"><span class="avatar grand" style="--c:' + esc(c.color) + '">' + esc(initiales(c.name)) + '</span><div><h2>' + esc(c.name) + '</h2><p>' + esc(c.tagline || '') + '</p></div></div>';
+  const r = S.m.comptoir || {};
+  const ag = S.m.agents.filter((a) => a.company_id === c.id);
+  const ETAT = { en_cours: 'au travail', attente: 'en file', erreur: 'arrêtée', bloque: 'bloquée', fait: 'faite' };
+  let h = t + '<div class="f-sec ligne-actions"><a class="btn btn-primaire" href="/comptoir">' + ico('lecture') + 'Ouvrir le Comptoir</a><a class="btn btn-petit" href="/comptoir#/radar">Le radar de produits</a></div>';
+  h += '<div class="f-sec"><div class="mini-kpi"><div><small>Boutiques</small><b>' + (r.boutiques || 0) + '</b></div><div><small>En ligne</small><b>' + (r.en_ligne || 0) + '</b></div><div><small>Ventes 30 j</small><b>' + (r.ventes_30j || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' }) + '</b></div><div><small>IA dépensée</small><b>' + usd(r.cout_ia_usd || 0) + '</b></div></div></div>';
+  h += '<div class="texte">' + esc(c.mission || '') + '</div>';
+  if ((r.liste || []).length) h += '<div class="f-sec"><h3>Les boutiques <small>' + r.liste.length + '</small></h3><div class="lignes">' + r.liste.map((b) => '<a class="ligne" href="' + esc(lienComptoir(b.id)) + '"><span class="l-c"><b>' + esc(b.nom) + '</b><small>' + esc(b.mission ? b.mission + ' (' + (b.agent || '') + ', ' + (ETAT[b.etat] || b.etat) + ')' : b.statut === 'en_ligne' ? 'En ligne' : b.statut) + ' · ' + (b.avancement ? b.avancement.faites + '/' + b.avancement.total : '') + '</small></span></a>').join('') + '</div></div>';
+  const att = ag.filter((a) => a.kind === 'attente');
+  h += '<div class="f-sec"><h3>L\'équipe <small>' + (ag.length - att.length) + ' au poste, ' + att.length + ' bientôt</small></h3><div class="lignes">' + ag.filter((a) => a.kind !== 'attente').map((a) => '<button class="ligne" data-agent="' + esc(a.id) + '"><span class="avatar petit" style="--c:' + esc(c.color) + '">' + esc(initiales(a.name)) + '</span><span class="l-c"><b>' + esc(a.name) + '</b><small>' + esc(a.title) + (a.current_task ? ' · ' + esc(a.current_task) : '') + '</small></span></button>').join('') + '</div></div>';
+  if (att.length) h += '<div class="f-sec"><h3>Bientôt dans l\'équipe</h3>' + att.map((a) => '<div class="attend" style="margin-bottom:6px"><b>' + esc(a.name) + ', ' + esc(a.title) + '</b><br>' + esc(a.waiting_for || '') + '</div>').join('') + '</div>';
+  montrer(h, { type: 'company', id: c.id });
+}
+
 /* ── une entreprise ── */
 export async function entreprise(id) {
   const c = coDe(id); if (!c) return;
+  if (c.comptoir) return entrepriseComptoir(c);
   if (c.status === 'proposee') { const p = (S.m.proposals || []).find((x) => x.kind === 'nouvelle_entreprise' && x.details && x.details.company_id === id); if (p) return proposition(p.id); }
   const t = '<div class="f-tete"><span class="avatar grand" style="--c:' + esc(c.color) + '">' + esc(initiales(c.name)) + '</span><div><h2>' + esc(c.name) + '</h2><p>' + esc(c.tagline || '') + '</p></div></div>';
   montrer(t + '<p style="color:var(--doux)">Chargement…</p>', { type: 'company', id: id });

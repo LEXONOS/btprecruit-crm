@@ -35,6 +35,13 @@ const V = require('../lib/sites/vercel');
 const M = require('../lib/mail');
 const W = require('../lib/web');
 const comptoir = require('../api/comptoir');
+const FAL = require('../lib/createurs/fal');
+const CJ = require('../lib/comptoir/cj');
+const E = require('../lib/comptoir/economie');
+const SEOM = require('../lib/comptoir/equipe/seo');
+const CRO = require('../lib/comptoir/equipe/croissance');
+const DAm = require('../lib/comptoir/directions');
+E.forcerChange({ USD: 0.9, CNY: 0.125, source: 'test' });
 
 let OK = 0;
 function vrai(c, m) { assert.ok(c, m); OK++; }
@@ -55,7 +62,13 @@ const PAGE = '<!doctype html><html><head><title>Clip reading lamp rechargeable</
   '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Clip-on Reading Lamp, 3 colors","description":"Rechargeable LED book light with clip, 40h battery, USB-C.","image":["https://ae01.alicdn.com/kf/S2.jpg","https://ae01.alicdn.com/kf/S3.png"],"offers":{"@type":"Offer","price":"6.40","priceCurrency":"EUR"}}</script></head>' +
   '<body><h1>Clip reading lamp</h1>' + '<p>Battery 40h, 3 color temperatures, 4cm clip opening, weight 86 g.</p>'.repeat(12) + '<img src="https://ae01.alicdn.com/kf/S4.jpg" alt=""><img src="/logo.gif"></body></html>';
 const IMAGES = { 'https://ae01.alicdn.com/kf/S1.jpg': png(1000, 1000, 1), 'https://ae01.alicdn.com/kf/S2.jpg': png(1200, 1200, 2), 'https://ae01.alicdn.com/kf/S3.png': png(1600, 1200, 3), 'https://ae01.alicdn.com/kf/S4.jpg': png(200, 200, 4) };
-W.telecharger = async (url) => (/aliexpress/.test(url) ? { html: PAGE, statut: 200, url } : { erreur: 'injoignable' });
+const CONCURRENT = (nom, prix, note, avis) => '<!doctype html><html><head><title>' + nom + '</title><meta name="description" content="La lampe de ' + nom + '"><script type="application/ld+json">{"@type":"Product","name":"' + nom + '","offers":{"@type":"Offer","price":"' + prix + '","priceCurrency":"EUR"},"aggregateRating":{"ratingValue":"' + note + '","reviewCount":"' + avis + '"}}</script></head><body><p>' + 'Livraison offerte en 48h. Retours gratuits sous 30 jours. Garantie 2 ans. '.repeat(4) + '</p></body></html>';
+const PAGES_WEB = {
+  'https://www.liseuse-lumiere.fr/lampe-pince': CONCURRENT('Liseuse Lumière', '39.90', '4.6', '812'),
+  'https://www.lumicraft.fr/produit/lampe': CONCURRENT('Lumicraft', '24.90', '4.1', '96'),
+  'https://www.amazon.fr/dp/B0TESTLAMP': CONCURRENT('Lampe à pince Amazon', '15.99', '4.3', '5120')
+};
+W.telecharger = async (url) => (/aliexpress/.test(url) ? { html: PAGE, statut: 200, url } : PAGES_WEB[url] ? { html: PAGES_WEB[url], statut: 200, url } : { erreur: 'injoignable' });
 W.telechargerImage = async (url) => { const k = url.replace(/_\d+x\d+\.jpg$/, ''); return IMAGES[k] ? { data: IMAGES[k], url } : { erreur: 'HTTP 404' }; };
 
 // Claude : chaque agent rend son outil (en flux, comme la vraie API)
@@ -93,6 +106,22 @@ function sortieDe(outil, prompt) {
   if (outil === 'offre') return { public_cible: 'Les lecteurs du soir', angle: 'Lire sans réveiller', promesse: 'Une lumière sur la page, pas dans la chambre.', objections: [{ objection: 'Ça tient ?', reponse: 'Pince de 4 cm.' }], prix: 29.43, justification_prix: '4,6 fois le coût.', lots: [{ quantite: 1, remise_pct: 0 }, { quantite: 2, remise_pct: 15 }], livraison: { gratuite: true, delai_min: 8, delai_max: 15 }, retours_jours: 30, idees_contenu: ['Le geste de la pince', 'Le voisin qui dort', 'La batterie en accéléré'] };
   if (outil === 'marque_da') return { noms: [{ nom: 'Lumo', raison: 'lumière' }, { nom: 'Liseo', raison: 'lire' }, { nom: 'Nuitée', raison: 'la nuit' }], nom: 'Lumo', slogan: 'La lumière qui lit avec vous', ton: 'Calme et précis.', direction: 'atelier', accent: '#C2410C', hero: 'galerie', raison: 'Un objet de chevet chaleureux.' };
   if (outil === 'textes') return JSON.parse(JSON.stringify(TEXTES));
+  if (outil === 'fournisseurs') return { offres: [{ fournisseur: 'Shenzhen Light Store', plateforme: 'aliexpress', url: 'https://fr.aliexpress.com/item/1005002.html', prix_unitaire: 5.2, devise: 'USD', port_fr: 2.1, delai_min: 9, delai_max: 16, entrepot: 'chine', moq: 1, note: 4.8, ventes: 5000 }, { fournisseur: 'Vendeur douteux', plateforme: 'temu', url: 'javascript:alert(1)', prix_unitaire: 1, devise: 'EUR' }, { fournisseur: 'Grossiste UE', plateforme: 'europe', url: 'https://www.grossiste-ue.test/lampe', prix_unitaire: 9.5, devise: 'EUR', port_fr: 4.9, delai_min: 2, delai_max: 4, entrepot: 'ue', moq: 10, note: -1, ventes: -1 }], mots_cles_en: 'clip book light rechargeable', recommandation: 'Prendre l\'entrepôt européen de CJ : livraison rapide, sans douane.', negociation: ['Prix par 50 pièces', 'Emballage neutre'], echantillon: 'Commande un échantillon avant de lancer la pub.', qualite: ['Marquage CE de la batterie'], sources: [{ titre: 'AliExpress', url: 'https://fr.aliexpress.com/item/1005002.html' }] };
+  if (outil === 'etude_marche') return { synthese: 'La lecture au lit reste forte. Les lampes à pince se vendent toute l\'année, avec un pic en fin d\'année.', chiffres: [{ libelle: 'Lecteurs réguliers en France', valeur: '28 millions', source: 'https://www.cnl.org/etude', estimation: false }], demande: { niveau: 'forte', tendance: 'hausse', saisonnalite: 'Pic de novembre à janvier', mois_forts: [11, 12, 1], signaux: ['Vidéos #booktok'] }, niches: [{ nom: 'Lecteurs du soir en couple', client: 'Ceux qui lisent au lit à côté de quelqu\'un qui dort', besoin: 'Lire sans réveiller', taille: 'large', concurrence: 3, prix_accepte_min: 25, prix_accepte_max: 40, canal: 'tiktok', pourquoi: 'Douleur forte et visible.', score: 9 }, { nom: 'Étudiants', client: 'Révisions tard', taille: 'moyenne', concurrence: 4, canal: 'meta', pourquoi: 'Budget serré.', score: 5 }], niche_recommandee: 'Lecteurs du soir en couple', raison_niche: 'La douleur est la plus forte et la plus filmable.', prix_marche: { bas: 15, median: 27, haut: 45, observations: 'Amazon tire les prix vers le bas.' }, canaux: [{ canal: 'tiktok', pertinence: 5, pourquoi: '#booktok' }, { canal: 'canal_invente', pertinence: 5 }], tendances: ['Booktok'], risques: ['Amazon'], opportunites: ['Cadeaux de Noël'], verdict: { note: 7.5, go: true, raison: 'Marché vivant, niche claire.' }, sources: [{ titre: 'CNL', url: 'https://www.cnl.org/etude' }, { titre: 'faux', url: 'http://non-https.test' }] };
+  if (outil === 'veille') return { concurrents: [{ nom: 'Liseuse Lumière', url: 'https://www.liseuse-lumiere.fr/lampe-pince', type: 'marque' }, { nom: 'Lumicraft', url: 'https://www.lumicraft.fr/produit/lampe', type: 'dropshipping' }, { nom: 'Amazon', url: 'https://www.amazon.fr/dp/B0TESTLAMP', type: 'marketplace' }, { nom: 'Interne', url: 'https://127.0.0.1/admin', type: 'autre' }], requetes: ['lampe lecture pince'] };
+  if (outil === 'analyse_concurrence') return { tableau: [{ nom: 'Liseuse Lumière', promesse: 'La lampe des lecteurs', forces: ['Avis nombreux'], faiblesses: ['Chère'], note: 7 }], axe: { nom: 'Émotion', bas: 'fonctionnel', haut: 'émotionnel' }, positions: [{ nom: 'Liseuse Lumière', y: 6 }, { nom: 'Lumicraft', y: 3 }, { nom: 'Amazon', y: 1 }], nous: { y: 8.5, lecture: 'Seuls sur l\'émotion à prix moyen.' }, failles: ['Personne ne parle du partenaire qui dort'], angle_differenciant: 'Lire sans réveiller l\'autre', prix_conseille: { min: 27.9, max: 34.9, raison: 'Entre Amazon et la marque.' }, a_reprendre: ['Retours gratuits'], a_eviter: ['Promesses de santé'], menaces: ['Amazon'] };
+  if (outil === 'voix_client') return { personas: [{ nom: 'Claire, la lectrice du soir', age: '34 ans', situation: 'En couple, lit 30 minutes par soir', declencheur: 'Son conjoint se plaint de la lumière', frein: 'Peur d\'un gadget fragile', ou: '#booktok', phrase_type: 'Je veux finir mon chapitre sans le réveiller.' }], douleurs: [{ texte: 'La lampe de chevet réveille l\'autre', intensite: 5 }, { texte: 'Le téléphone fatigue les yeux', intensite: 3 }], desirs: ['Lire tard tranquille'], objections: [{ objection: 'Ça tient ?', reponse: 'Pince de 4 cm.' }], plaintes_concurrents: ['La pince casse'], questions: ['Est-ce que la lumière gêne le voisin ?'], vocabulaire: ['lire au lit', 'liseuse', 'lumière douce'], moments: ['Noël'] };
+  if (outil === 'plateforme') return { niche: { nom: 'Les lecteurs du soir', client: 'Ceux qui lisent au lit à côté de quelqu\'un qui dort', ennemi: 'La lumière qui réveille', territoire: 'La chambre, le soir' }, mission: 'Rendre la lecture du soir possible pour tous.', vision: 'Chaque chambre a sa lumière de lecture.', promesse: 'Une lumière sur la page, pas dans la chambre.', positionnement: { pour: 'les lecteurs du soir', qui: 'veulent lire sans déranger', categorie: 'une lampe de lecture à pince', benefice: 'éclaire la page seule', contrairement_a: 'la lampe de chevet', preuve: 'faisceau orienté, 3 teintes' }, valeurs: [{ nom: 'Calme', sens: 'Pas de bruit, pas d\'éblouissement', jamais: 'Crier dans nos pubs' }], archetype: 'soignant', archetype_raison: 'Elle prend soin du sommeil de l\'autre.', personnalite: ['calme', 'précise', 'chaleureuse'], pas_nous: ['tapageuse'], piliers: [{ titre: 'Lire sans réveiller', preuve: 'Faisceau orienté' }], manifeste: 'Le soir appartient aux lecteurs.', raisons_de_croire: ['40 h d\'autonomie'] };
+  if (outil === 'naming') return { candidats: [{ nom: 'Lumina', type: 'evocateur', raison: 'lumière', conflit: true, risques: 'Marque de luminaires existante', score: 9 }, { nom: 'Lumo', type: 'invente', raison: 'lumière, court', conflit: false, score: 9 }, { nom: 'Liseo', type: 'evocateur', raison: 'lire', score: 8 }, { nom: 'Lumo', type: 'invente', raison: 'doublon', score: 1 }], slogan: 'La lumière qui lit avec vous', slogans_alternatifs: ['Lisez, il dort'], ton: { description: 'Calme et précis.', on_dit: ['Une lumière sur la page.'], on_ne_dit_pas: ['Révolutionnaire !'] }, lexique: { mots_marque: ['page', 'soir'], mots_bannis: ['révolutionnaire'] }, conflits: [{ nom: 'Lumina', constat: 'Luminaires', url: 'https://lumina.test' }] };
+  if (outil === 'charte') return { direction: 'atelier', accent: '#C2410C', raison: 'Un objet de chevet chaleureux.', palette: [{ role: 'principale', nom: 'Encre du soir', hex: '#241F1A', usage: 'textes' }, { role: 'accent', nom: 'Braise', hex: '#C2410C', usage: 'boutons' }, { role: 'fond', nom: 'Papier', hex: '#F6F1E8', usage: 'fond' }, { role: 'neutre', nom: 'faux', hex: 'rouge', usage: 'x' }], typo_titres: 'youngserif', typo_texte: 'albert', typo_logo: 'fraunces', logo_poids: 640, logo_casse: 'normale', logo_espacement: -0.01, hero: 'immersif', photo: { lumiere: 'Lumière chaude de fin de soirée', decors: ['Chambre', 'Livre ouvert'], cadrages: ['Plongée sur la page'], a_eviter: ['Studio blanc'] }, iconographie: 'Traits fins', regles: { faire: ['Beaucoup d\'air'], ne_pas_faire: ['Fonds criards'] } };
+  if (outil === 'logos') return { pistes: [{ nom: 'La goutte de lumière', idee: 'Une goutte qui éclaire une page', forme: 'symbole', symbole_prompt: 'a drop of light over an open book', couleur: 'accent', pourquoi: 'La lumière qui tombe sur la page.' }, { nom: 'Le L', idee: 'Un L en faisceau', forme: 'monogramme', symbole_prompt: 'letter L as a light beam', couleur: 'les_deux', pourquoi: 'Simple.' }, { nom: 'Le nom seul', idee: 'Le nom dessiné', forme: 'mot_seul', symbole_prompt: '', couleur: 'encre', pourquoi: 'Le plus sûr.' }] };
+  if (outil === 'rendus') return { scenes: [{ titre: 'Le lit le soir', prompt: 'A woman reading in bed at night, the clip lamp on the book, partner sleeping', format: '16:9', usage: 'ouverture', alt: 'La lampe pincée sur un livre, la nuit' }, { titre: 'La table de chevet', prompt: 'Bedside table', format: '4:5', usage: 'galerie', alt: 'La lampe sur la table de chevet' }, { titre: 'Les mains', prompt: 'Hands clipping the lamp', format: '4:5', usage: 'galerie', alt: 'La pince en main' }, { titre: 'Carré', prompt: 'Flat lay', format: '1:1', usage: 'reseaux', alt: 'Vue de dessus' }] };
+  if (outil === 'strategie_seo') return { principal: { mot_cle: 'Lampe de lecture à pince', intention: 'transactionnelle', volume: 'moyen', difficulte: 3, pourquoi: 'Réaliste' }, secondaires: [{ mot_cle: 'lampe pour lire au lit', intention: 'commerciale', volume: 'moyen', difficulte: 2 }], longue_traine: ['lampe lecture sans déranger'], questions: ['Quelle lampe pour lire au lit sans déranger ?'], serp: { resultats: ['Amazon', 'comparatifs'], lecture: 'Des comparatifs : place pour un guide.' }, balises: { title: 'Lampe de lecture à pince rechargeable | Lumo', description: 'Lampe de lecture à pince : une lumière chaude sur la page, 40 h d\'autonomie, sans réveiller votre voisin. Livraison offerte.', h1: 'Lampe de lecture à pince' }, guides: [{ titre: 'Comment lire au lit sans déranger', mot_cle: 'lire au lit sans déranger', angle: 'Le couple', plan: ['La lumière', 'La position'] }, { titre: 'Quelle lampe pour lire le soir', mot_cle: 'lampe pour lire le soir', angle: 'Comparatif', plan: [] }, { titre: 'Lumière chaude ou froide pour lire', mot_cle: 'lumière chaude lecture', angle: 'Les yeux', plan: [] }], sources: [] };
+  if (outil === 'guides') { const para = 'Une lampe de lecture bien placée éclaire la page sans inonder la pièce, et votre voisin continue de dormir pendant que vous tournez les pages tranquillement. '; const g = (t) => ({ titre: t, description: 'Nos conseils pour ' + t.toLowerCase() + '.', chapo: 'La réponse courte : une lumière chaude, dirigée vers la page. Voici comment faire.', sections: [1, 2, 3, 4].map((k) => ({ titre: 'Partie ' + k + ' de ' + t, paragraphes: [para.repeat(5), para.repeat(4)], liste: ['Un conseil', 'Un autre'] })), faq: [{ q: 'Combien de lumens ?', r: 'Entre 50 et 100 suffisent.' }], appel: 'Lumo éclaire la page, pas la chambre.' }); return { guides: [g('Comment lire au lit sans déranger'), g('Quelle lampe pour lire le soir'), g('Lumière chaude ou froide pour lire')] }; }
+  if (outil === 'google_ads') return { strategie: 'Une campagne Recherche serrée sur la lecture au lit, puis Shopping.', groupes: [{ nom: 'Lampe lecture lit', mots_cles: [{ texte: 'lampe de lecture pince', correspondance: 'exacte' }, { texte: 'lampe pour lire au lit', correspondance: 'expression' }], titres: ['Lampe de lecture à pince', 'Lisez sans réveiller', 'Livraison offerte', 'Ce titre est beaucoup trop long pour Google Ads', '40 h d\'autonomie'], descriptions: ['Une lumière chaude sur la page, pas dans la chambre. 40 h d\'autonomie.', 'Pince 4 cm, 3 teintes, recharge USB-C. 30 jours pour changer d\'avis.'], chemins: ['lampe lecture', 'a-pince'] }], negatifs: ['gratuit', 'occasion'], accroches: ['Livraison offerte', 'Retours 30 jours', 'Une accroche beaucoup trop longue ici'], liens_annexes: [{ texte: 'Nos guides', ligne1: 'Lire au lit', ligne2: 'Sans déranger', page: 'guide' }], shopping: { titre_produit: 'Lampe de lecture à pince rechargeable Lumo, lumière chaude, 40 h', conseils: ['Photo sur fond blanc'] }, calendrier: [{ jour: 'J1', action: 'Lancer en pause, vérifier, activer' }] };
+  if (outil === 'pub_social') return { strategie: 'Cinq angles en UGC, tests par angle.', angles: [{ nom: 'Le voisin qui dort', accroche: 'Il dort. Moi je finis mon livre.', probleme: 'La lumière réveille', promesse: 'Lire sans réveiller', preuve: 'Faisceau orienté', format: 'ugc', script: ['0-3 s : plan sur le voisin qui dort', '3-6 s : la lampe s\'allume sur la page'], texte: 'Lire au lit sans réveiller personne.', titre: 'Lumo, la lampe à pince', appel: 'Voir la lampe', cible: 'Claire' }], audiences: [{ nom: 'Booktok', plateforme: 'tiktok', ciblage: 'Intérêts lecture' }], tests: ['Un angle à la fois'], createurs: ['Lectrices booktok'] };
+  if (outil === 'rapport') return { resume: 'La boutique est en ligne, la marge tient au scénario bon. Décision : monter le prix à 31,90 € ou vendre des lots.', etat: [{ pole: 'Marque', statut: 'pret', detail: 'Logo et charte prêts' }], decisions: [{ decision: 'Ouvrir les ventes', pourquoi: 'Tout est prêt', qui: 'louis' }], risques: [{ risque: 'Coût de pub', impact: 4, parade: 'Lots' }], plan: [{ semaine: 1, objectif: '20 ventes', actions: ['Lancer TikTok'] }], kpi: [{ nom: 'Coût par vente', cible: '< 21 €', frequence: 'chaque jour' }] };
+  if (outil === 'radar') return { produits: [{ nom: 'Lampe de lecture à pince', niche: 'Lecteurs du soir en couple', description: 'Une lampe à pince', probleme: 'La lumière réveille', pourquoi: ['Douleur forte', 'Démontrable'], public: 'Lecteurs', preuves: ['10 M de vues #booktok (décembre 2026)'], demande: 4, tendance: 'hausse', concurrence: 3, demonstrable: 5, risque: 2, risques: ['Batterie'], prix_marche_bas: 15, prix_marche_haut: 45, prix_conseille: 31.5, cout_achat_eur: 4.7, port_eur: 2, entrepot: 'chine', saisonnalite: 'Noël', angle: 'Lire sans réveiller', strategie: 'Lots de 2 pour les couples', structure_site: ['Héros immersif', 'Avant après'], idees_pub: ['Le voisin qui dort'], mots_cles_en: 'clip book light', lien_fournisseur: 'https://fr.aliexpress.com/item/1005003.html', sources: [{ titre: 'TikTok', url: 'https://www.tiktok.com/tag/booktok' }] }, { nom: 'Gourde filtrante', niche: 'Randonneurs', probleme: 'Eau', pourquoi: ['Utile'], demande: 3, tendance: 'stable', concurrence: 5, demonstrable: 2, risque: 4, prix_conseille: 19.9, cout_achat_eur: 9, port_eur: -1, entrepot: 'chine', angle: 'Boire partout', mots_cles_en: 'filter bottle', lien_fournisseur: '' }, { nom: 'Produit sans coût', niche: 'x', probleme: 'x', pourquoi: [], demande: 3, tendance: 'stable', concurrence: 3, demonstrable: 3, risque: 3, prix_conseille: 20, cout_achat_eur: 0, entrepot: 'chine', angle: 'x', mots_cles_en: 'x' }], tendances: ['Booktok'], methode: 'TikTok et Amazon.' };
   if (outil === 'relecture') return { note: 8.5, corrections: [{ champ: 'accroche', avant: 'Votre voisin dort, vous lisez.', apres: 'Votre voisin dort. Vous lisez.', raison: 'rythme' }, { champ: 'puces.2', avant: 'Se pince partout', apres: 'Se pince sur le lit, le bureau, le livre', raison: 'concret' }, { champ: 'details.0.texte', avant: 'texte qui n\'existe pas', apres: 'x', raison: 'test' }], alertes: ['Vérifie le marquage CE de la batterie avant de vendre.'], bloquant: !!CLAUDE.bloque, raison_blocage: CLAUDE.bloque ? 'promesse de santé' : '' };
   throw new Error('outil inconnu ' + outil + ' ' + prompt.slice(0, 40));
 }
@@ -104,6 +133,36 @@ CL.forcer(async (url, o) => {
   const prompt = (body.messages[0].content || []).map ? [].concat(body.messages[0].content).map((b) => (typeof b === 'string' ? b : b.text || (b.type === 'image' ? '[image ' + b.source.url + ']' : ''))).join('\n') : String(body.messages[0].content);
   CLAUDE.appels.push({ outil, prompt, model: body.model });
   return enFlux({ model: body.model, content: [{ name: outil, input: sortieDe(outil, prompt) }] });
+});
+
+// fal : Recraft V4.1 (symboles SVG) et Nano Banana 2.1 (mises en scène), et leurs fichiers
+const FALX = { appels: [], n: 0 };
+function jpeg(w, h, graine) { const b = Buffer.alloc(40); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; b[3] = 0xc0; b.writeUInt16BE(17, 4); b[6] = 8; b.writeUInt16BE(h, 7); b.writeUInt16BE(w, 9); crypto.createHash('sha256').update(String(graine)).digest().copy(b, 12, 0, 28); return b; }
+FAL.forcer(async (url, o) => {
+  if (/^https:\/\/fal\.run\//.test(url)) {
+    const modele = url.replace('https://fal.run/', ''), corps = JSON.parse(o.body);
+    FALX.appels.push({ modele, corps });
+    const k = ++FALX.n;
+    if (/recraft/.test(modele)) return repJson(200, { images: [{ url: 'https://v3.fal.media/files/test/symbole-' + k + '.svg', content_type: 'image/svg+xml' }] });
+    if (/nano-banana/.test(modele)) return repJson(200, { images: [{ url: 'https://v3.fal.media/files/test/rendu-' + k + '.jpg', width: 1600, height: 2000 }] });
+    return repJson(404, { detail: 'modèle inconnu' });
+  }
+  if (/\.svg$/.test(url)) { const t = '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><path fill="rgb(255,255,255)" d="M0 0H1024V1024H0Z"/><circle cx="512" cy="512" r="300" fill="#c2410c"/><script>alert(1)</script></svg>'; return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode(t).buffer }; }
+  if (/\.jpg$/.test(url)) { const b = jpeg(1600, 2000, url); return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
+  return repJson(404, {});
+});
+// CJ Dropshipping : un jeton, une recherche, une variante en stock en Allemagne, le port depuis la Chine et l'Allemagne
+const CJX = { appels: [] };
+CJ.forcer(async (url, o) => {
+  const u = new URL(url), p = u.pathname.replace('/api2.0/v1', '');
+  CJX.appels.push(p);
+  const ok = (data) => repJson(200, { code: 200, result: true, message: 'Success', data, success: true });
+  if (p === '/authentication/getAccessToken') { const b = JSON.parse(o.body); return /^CJ0+@api@/.test(b.apiKey) ? ok({ accessToken: 'jeton-cj-test', accessTokenExpiryDate: '2027-01-01' }) : repJson(200, { code: 1600001, result: false, message: 'Invalid API key', data: null }); }
+  if (o.headers['CJ-Access-Token'] !== 'jeton-cj-test') return repJson(200, { code: 1600001, result: false, message: 'Invalid token', data: null });
+  if (p === '/product/listV2') return ok({ content: [{ productList: [{ id: 'P1001', nameEn: 'Clip Book Light Rechargeable', sku: 'CJLA1', bigImage: 'https://cf.cjdropshipping.com/p1.jpg', sellPrice: '4.00', nowPrice: '4.00', listedNum: 2310, totalVerifiedInventory: 900 }] }] });
+  if (p === '/product/query') return ok({ productNameEn: 'Clip Book Light Rechargeable', productWeight: 120, variants: [{ vid: 'V1001', variantNameEn: 'Black', variantSellPrice: 4.0, variantWeight: 120, inventories: [{ countryCode: 'CN', totalInventory: 500 }, { countryCode: 'DE', totalInventory: 80 }] }] });
+  if (p === '/logistic/freightCalculate') { const b = JSON.parse(o.body); return ok(b.startCountryCode === 'DE' ? [{ logisticName: 'DHL DE', logisticPrice: 4.2, logisticAging: '3-6' }] : [{ logisticName: 'CJPacket', logisticPrice: 3.5, logisticAging: '8-15' }, { logisticName: 'Express', logisticPrice: 12, logisticAging: '5-8' }]); }
+  return repJson(404, { code: 404, result: false, message: 'non simulé ' + p });
 });
 
 // Vercel : le projet public des boutiques, les fichiers par empreinte, les déploiements
@@ -126,6 +185,7 @@ V.forcer(async (url, o) => {
     return vrep(200, { id, url: 'comptoir-boutiques-' + id + '.vercel.app' });
   }
   if (m === 'GET' && /^\/v13\/deployments\//.test(p)) return vrep(200, { id: p.split('/').pop(), readyState: VC.etat, errorMessage: VC.etat === 'ERROR' ? 'Build failed' : null });
+  if (m === 'GET' && /^\/v1\/registrar\/domains\/[^/]+\/availability$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]); return vrep(200, { available: ['lumo.fr', 'liseo.fr', 'liseo.com'].indexOf(d) >= 0 }); }
   return vrep(404, { error: { message: 'non simulé ' + m + ' ' + p } });
 });
 function fichierDeploye(chemin, n) {
@@ -220,6 +280,24 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     vrai(contraste(p.accent_texte, p.fond) >= 4.5, id + ' ' + accent + ' : accent en texte lisible');
   }));
   egal([K.slugDe('Élan & Cie'), K.prefixeCommande('Lumo'), K.prefixeCommande('Ô'), P.suffixeReleve('Maison Lumière Paris')], ['elan-cie', 'LUM', 'OBT', 'MAISON'], 'adresse, préfixe de commande, nom sur le relevé');
+  // l'économie : calculée par le code, jamais par l'IA
+  const u1 = E.uniteDeVente({ prix: 29.9, achat: 6.4, port: 3.5, hors_ue: true });
+  egal([u1.cout_rendu.droit, u1.cout_rendu.tva_import, u1.cout_rendu.total, u1.paiement, u1.marge, u1.roas_seuil], [3, 2.58, 15.48, 0.7, 13.32, 2.24], 'coût rendu (droit de 3 €, TVA d\'import), frais Stripe, marge, ROAS de rentabilité');
+  const u2 = E.uniteDeVente({ prix: 29.9, achat: 6.4, port: 3.5, hors_ue: false, assujetti: true });
+  egal([u2.cout_rendu.droit, u2.cout_rendu.tva_import, u2.tva_vente], [0, 0, 4.98], 'depuis l\'Europe : ni droit ni TVA d\'import ; assujetti : la TVA sort du prix');
+  const bil = E.bilan({ prix: 29.9, achat: 6.4, port: 3.5, hors_ue: true });
+  egal([bil.scenarios.map((x) => x.cpa), bil.verdict, bil.prix_rentable_moyen], [[37.5, 22.5, 15], 'difficile', 39.9], 'trois scénarios de pub, un verdict franc, le prix qui rend la vente rentable');
+  egal(E.score({ demande: 4, concurrence: 3, demonstrable: 5, tendance: 'hausse', risque: 2 }, u1).total, 82, 'un score sur 100 dont chaque critère se voit');
+  egal([E.enEur(10, 'USD', { USD: 0.9 }), E.enEur(100, 'CNY', { CNY: 0.125 })], [9, 12.5], 'les devises des fournisseurs ramenées en euros');
+  // les polices de la charte arrivent dans la vitrine, à une graisse que la police sait faire
+  const daP = DAm.composer({ direction: 'atelier', polices: { titre: 'youngserif', texte: 'inter' } });
+  vrai(/--f-titre:"Young Serif"/.test(DAm.variables(daP)) && /--t-poids:400/.test(DAm.variables(daP)) && DAm.polices(daP).map((x) => x.fichier).join() === 'youngserif.woff2,inter.woff2', 'les polices choisies par Salomé, chargées et réglées');
+  // le SVG d'un logo : rien qui s'exécute, rien qui va chercher ailleurs, le fond plein retiré
+  const OUT = require('../lib/comptoir/outils');
+  const sv = OUT.assainir('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#fff" d="M0 0H100V100H0Z"/><script>x()</script><a href="https://x"><path onclick="x()" d="M1 1"/></a><image href="https://e/x.png"/><circle r="4" fill="url(https://e/p)"/></svg>');
+  vrai(!/script|onclick|href=|<image|https:/.test(sv) && /<path d="M1 1"\/>/.test(sv) && !/M0 0H100/.test(sv), 'le logo assaini');
+  const vs = OUT.composer({ nom: 'Lumo', typo: 'fraunces', poids: 620, casse: 'normal', encre: '#241f1a', accent: '#c2410c', symbole: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>' });
+  vrai(['mot', 'monogramme', 'horizontal', 'vertical', 'symbole'].every((k) => /^<svg[^>]+viewBox="[\d. ]+"/.test(vs[k])) && ['mot', 'monogramme', 'horizontal', 'vertical'].every((k) => /<path/.test(vs[k])) && /<circle/.test(vs.symbole) && !/<text/.test(vs.mot), 'le mot du logo dessiné en contours (aucune police à charger), en cinq versions');
 
   /* 2. la vitrine : toutes les pages, sans tiret long, sans trou, et rien ne passe sans être échappé */
   const fixe = {
@@ -233,7 +311,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const vendeurTest = { prenom: 'Louis', nom: 'Renault', entreprise: 'NOVALEM', forme: 'Entreprise individuelle (micro-entreprise)', adresse: '1 rue du Test', cp: '97170', ville: 'Petit-Bourg', siret: '12345678900011', email: 'contact@novalem.test' };
   const ctx = PUB.contexteLive(fixe, 'comptoir-boutiques.vercel.app', vendeurTest, { cle: 'sk_test_x', mode: 'test' });
   const pages = VT.rendre(fixe, ctx);
-  egal(pages.map((f) => f.chemin), ['index.html', 'merci/index.html', 'suivi/index.html', 'contact/index.html', 'livraison-retours/index.html', 'cgv/index.html', 'mentions-legales/index.html', 'confidentialite/index.html', 'sitemap.xml', 'llms.txt'], 'toutes les pages de la boutique');
+  egal(pages.map((f) => f.chemin), ['index.html', 'merci/index.html', 'suivi/index.html', 'contact/index.html', 'livraison-retours/index.html', 'cgv/index.html', 'mentions-legales/index.html', 'confidentialite/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'], 'toutes les pages de la boutique, et son flux Google Shopping');
+  const fluxXml = pages.find((f) => f.chemin === 'flux/google.xml').contenu;
+  vrai(/<g:price>29\.90 EUR<\/g:price>/.test(fluxXml) && (fluxXml.match(/<item>/g) || []).length === 2 && /<g:color>Crème<\/g:color>/.test(fluxXml) && /<g:availability>in_stock/.test(fluxXml), 'le flux Shopping : un article par couleur, le vrai prix, en stock quand les ventes sont ouvertes');
   const tout = pages.map((f) => f.contenu).join('\n');
   vrai(!/[—–]/.test(tout), 'aucun tiret long dans la boutique');
   vrai(!/undefined|NaN|\[object Object\]/.test(tout), 'aucun trou dans la boutique');
@@ -273,39 +353,145 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('GET', { op: 'vitrine_js', v: require('../lib/comptoir/vitrine/client').VERSION }, { cookie: null });
   vrai(r.code === 200 && /immutable/.test(r.entetes['cache-control']), 'le programme de la vitrine, en cache long');
 
-  /* 4. une boutique, de la page du produit à la mise en ligne */
+  /* 4. le radar d'Inès, puis une boutique entière : les 18 missions de l'entreprise */
+  r = await api('POST', { op: 'cle_cj', cle: 'pas une cle' });
+  egal(r.code, 400, 'une clé CJ mal formée est refusée');
+  r = await api('POST', { op: 'cle_cj', cle: 'CJ000000@api@0123456789abcdef0123456789abcdef' });
+  egal([r.code, r.d.cj, r.d.cj_fin], [200, true, 'cdef'], 'clé CJ branchée (et vérifiée chez CJ)');
+  vrai(!/0123456789abcdef0123456789abcdef/.test(JSON.stringify((await db.one('hq_createurs', { eq: { id: louis.id } })).secrets)), 'la clé CJ est chiffrée en base');
+  await db.update('hq_createurs', { secrets: Object.assign({}, (await db.one('hq_createurs', { eq: { id: louis.id } })).secrets, { fal: SEC.chiffrer('fal-cle-de-test-0123456789', 'fal:' + louis.id) }) }, { eq: { id: louis.id } });
+  r = await api('POST', { op: 'budget', budget_jour: 500 });
+  egal(r.code, 400, 'un budget au-delà du plafond est refusé');
+  r = await api('POST', { op: 'budget', budget_jour: 12 });
+  egal([r.code, r.d.budget_jour], [200, 12], 'budget IA du jour réglé depuis le Comptoir');
+  r = await api('POST', { op: 'radar', theme: 'lecture et sommeil', prix_min: 20, prix_max: 50, budget: 25 });
+  egal([r.code, r.d.idee.statut], [200, 'attente'], 'Inès reçoit la demande');
+  const idee = r.d.idee.id;
+  r = await api('POST', { op: 'radar_avancer', idee });
+  egal([r.code, r.d.idee.statut], [200, 'fait'], 'Inès a cherché');
+  const prods = r.d.idee.resultat.produits;
+  egal(prods.length, 2, 'un produit sans coût fournisseur n\'est pas gardé');
+  egal(prods[0].nom, 'Lampe de lecture à pince', 'le meilleur score en premier');
+  vrai(prods[0].prix_verifie && prods[0].offre_cj && prods[0].achat === 3.6 && prods[0].entrepot === 'ue', 'son vrai prix CJ (API), entrepôt européen');
+  vrai(prods[0].economie.unite.marge > 0 && prods[0].score.total > prods[1].score.total && prods[0].score.detail.marge >= 4, 'chiffres et score calculés par la tour');
+  vrai(!prods[1].prix_verifie && !prods[1].offre_cj && prods[1].achat === 9, 'CJ ne remonte qu\'une lampe : la gourde garde l\'estimation d\'Inès (jamais le prix d\'un autre produit)');
+  egal([CJ.pertinent('Clip Book Light Rechargeable', 'clip book light'), CJ.pertinent('Stainless Steel Water Bottle', 'filter water bottle'), CJ.pertinent('LED Strip Lights 5m RGB', 'led strip light'), CJ.pertinent('Book Light Rechargeable Reading Lamp', 'clip book light rechargeable')], [true, false, true, true], 'un résultat CJ compte seulement s\'il reprend les mots du produit');
+  vrai(/Lecteurs du soir/.test(CLAUDE.appels[CLAUDE.appels.length - 1].prompt) === false && /lecture et sommeil/.test(CLAUDE.appels[CLAUDE.appels.length - 1].prompt), 'Inès suit le thème de Louis');
+  r = await api('GET', { op: 'radar' });
+  egal([r.code, r.d.idees.length], [200, 1], 'le radar garde ses recherches');
+  r = await api('POST', { op: 'radar_lancer', idee, index: 0 });
+  egal([r.code, r.d.boutique.statut, r.d.boutique.etape], [200, 'fabrication', 'produit'], 'Louis lance la boutique depuis le radar');
+  const idRadar = r.d.boutique.id;
+  let br = await db.one('hq_boutiques', { eq: { id: idRadar } });
+  vrai(br.source.radar && br.source.radar.niche === 'Lecteurs du soir en couple' && /Niche : Lecteurs du soir en couple/.test(br.source.notes), 'la niche et l\'angle passent à l\'équipe');
+  await api('POST', { op: 'archiver', id: idRadar });
+
   r = await api('POST', { op: 'creer', lien: 'pas un lien' });
   egal(r.code, 400, 'un lien invalide est refusé');
   r = await api('POST', { op: 'creer', lien: 'https://fr.aliexpress.com/item/1005001.html', notes: 'Vise les lecteurs du soir, prix autour de 30 €.' });
   egal(r.code, 200, 'boutique créée');
   const id = r.d.boutique.id;
-  egal([r.d.boutique.statut, r.d.boutique.etape], ['fabrication', 'produit'], 'la chaîne commence par Nils');
+  egal([r.d.boutique.statut, r.d.boutique.etape, r.d.boutique.chaine.length], ['fabrication', 'produit', 25], 'la chaîne commence par Nils (25 missions affichées, dont les bientôt)');
+  const debutAppels = CLAUDE.appels.length;
   // Nils : la page, les photos, la fiche
   r = await api('POST', { op: 'avancer', id });
-  egal([r.code, r.d.avance, r.d.boutique.etape], [200, true, 'offre'], 'Nils a lu le produit');
+  egal([r.code, r.d.avance, r.d.boutique.etape], [200, true, 'fournisseurs'], 'Nils a lu le produit');
   let b = await db.one('hq_boutiques', { eq: { id } });
   egal(b.images.length, 3, 'trois photos gardées sur quatre (la trop petite est écartée)');
   egal(b.images.filter((i) => i.garde !== false).length, 2, 'Nils écarte la photo couverte de texte');
   vrai(b.images[0].role === 'produit' && b.images[0].alt, 'la meilleure photo ouvre la galerie, avec son texte alternatif');
   egal(b.produit.variantes[0].valeurs.map((x) => x.image ? 'ok' : 'non'), ['ok', 'ok'], 'chaque couleur pointe sa photo');
-  vrai(/\[image https:\/\/stockage\.test\//.test(CLAUDE.appels[0].prompt), 'Nils voit les photos');
-  vrai(/Rechargeable LED book light/.test(CLAUDE.appels[0].prompt) && /Vise les lecteurs du soir/.test(CLAUDE.appels[0].prompt), 'Nils lit la page et les consignes de Louis');
-  // Ava : un passage de Claude surchargé, puis l'offre
+  vrai(/\[image https:\/\/stockage\.test\//.test(CLAUDE.appels[debutAppels].prompt), 'Nils voit les photos');
+  vrai(/Rechargeable LED book light/.test(CLAUDE.appels[debutAppels].prompt) && /Vise les lecteurs du soir/.test(CLAUDE.appels[debutAppels].prompt), 'Nils lit la page et les consignes de Louis');
+  // Sami : un passage de Claude surchargé, puis le comparatif (avec les vrais prix CJ)
   CLAUDE.panne = 2;
   r = await api('POST', { op: 'avancer', id });
-  egal([r.d.avance, r.d.boutique.chaine.find((x) => x.id === 'offre').etat], [false, 'attente'], 'Claude surchargé : l\'étape attend, sans erreur');
+  egal([r.d.avance, r.d.boutique.chaine.find((x) => x.id === 'fournisseurs').etat], [false, 'attente'], 'Claude surchargé : la mission attend, sans erreur');
   b = await db.one('hq_boutiques', { eq: { id } });
-  b.chaine.offre.attente_jusqu = null; await db.update('hq_boutiques', { chaine: b.chaine }, { eq: { id } });
+  b.chaine.fournisseurs.attente_jusqu = null; await db.update('hq_boutiques', { chaine: b.chaine }, { eq: { id } });
   r = await api('POST', { op: 'avancer', id });
-  egal([r.d.avance, r.d.boutique.offre.prix, r.d.boutique.etape], [true, 29.9, 'marque'], 'Ava fixe 29,90 € (prix ramené à ,90)');
-  // Léna, Basile, Rose
+  egal([r.d.avance, r.d.boutique.etape], [true, 'marche'], 'Sami a comparé');
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const fo = b.dossier.fournisseurs;
+  vrai(fo.offres.every((o) => /^https:\/\//.test(o.url)) && !fo.offres.some((o) => o.fournisseur === 'Vendeur douteux'), 'une offre sans vraie adresse est écartée');
+  egal([fo.offres[0].fournisseur, fo.offres[0].entrepot, fo.offres[0].verifie, fo.offres[0].cout_rendu.total], ['CJ Dropshipping', 'ue', true, 7.38], 'le moins cher rendu en France : CJ, entrepôt allemand (prix et port réels de l\'API)');
+  const ali = fo.offres.find((o) => o.plateforme === 'aliexpress');
+  egal([ali.prix_unitaire, ali.port_fr, ali.cout_rendu.droit, ali.cout_rendu.total], [4.68, 1.89, 3, 11.48], 'AliExpress converti en euros, avec droit de douane et TVA d\'import');
+  egal([b.produit.fournisseur.nom, b.produit.livraison.depuis, b.produit.livraison.delai_min, b.produit.livraison.delai_max], ['CJ Dropshipping', 'ue', 3, 6], 'la fiche prend le fournisseur retenu');
+  vrai(CJX.appels.indexOf('/logistic/freightCalculate') >= 0, 'le port vient du devis de CJ');
+  // les études : Camille, Victor (veille puis analyse), Chloé
   r = await api('POST', { op: 'avancer', id });
-  egal([r.d.boutique.nom, r.d.boutique.slug, r.d.boutique.da.direction], ['Lumo', 'lumo', 'atelier'], 'Léna : la marque et sa direction');
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.etape, b.dossier.marche.niche_recommandee, b.dossier.marche.canaux.length, b.dossier.marche.sources.length], ['concurrents', 'Lecteurs du soir en couple', 1, 1], 'Camille : la niche, les canaux valides, les sources https seulement');
   r = await api('POST', { op: 'avancer', id });
-  egal(r.d.boutique.contenu.titre_produit, 'Lumo, la lampe de lecture à pince', 'Basile écrit');
-  // l'aperçu existe dès que les textes sont là
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const cc = b.dossier.concurrents;
+  egal([cc.liste.length, cc.lues], [3, 3], 'Victor trouve trois concurrents et la tour lit leurs pages (une adresse interne est refusée)');
+  egal(cc.liste.map((x) => [x.prix, x.note, x.avis]), [[39.9, 4.6, 812], [24.9, 4.1, 96], [15.99, 4.3, 5120]], 'prix, notes et avis lus dans les pages');
+  vrai(/48h/.test(cc.liste[0].livraison || '') && /30 jours/.test(cc.liste[0].retours || ''), 'livraison et retours des concurrents relevés');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const carte = b.dossier.analyse.carte;
+  egal([carte.positions.map((x) => x.x), carte.prix_min, carte.prix_max], [[10, 3.7, 0], 15.99, 39.9], 'la carte de positionnement : le prix en abscisse, calculé par la tour');
+  vrai(/Liseuse Lumière/.test(CLAUDE.appels[CLAUDE.appels.length - 1].prompt) && /39\.9/.test(CLAUDE.appels[CLAUDE.appels.length - 1].prompt), 'Victor analyse les pages réellement lues');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.etape, b.dossier.voix_client.personas.length, b.dossier.voix_client.douleurs[0].intensite], ['offre', 1, 5], 'Chloé : personas et douleurs, la plus forte d\'abord');
+  // Ava : la grille de prix de la tour, puis l'économie de l'offre
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const pAva = CLAUDE.appels[CLAUDE.appels.length - 1].prompt;
+  vrai(/Grille de la tour/.test(pAva) && /"prix":29\.9/.test(pAva) && /Lecteurs du soir en couple/.test(pAva), 'Ava choisit son prix sur la grille calculée et les études');
+  egal([b.offre.prix, b.offre.economie.unite.marge, b.offre.economie.unite.roas_seuil, b.offre.economie.verdict, b.offre.economie.prix_rentable_moyen], [29.9, 21.42, 1.4, 'serre', 31.9], 'l\'économie de l\'offre : marge, ROAS de rentabilité, verdict, prix rentable');
+  // la marque : Léna, Arthur (noms vérifiés), Salomé, Clémence (deux passages), Élise (trois passages)
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.etape, b.dossier.plateforme.niche.nom, b.dossier.plateforme.archetype], ['naming', 'Les lecteurs du soir', 'soignant'], 'Léna : la plateforme de marque');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.marque.nom, b.slug, b.dossier.naming.candidats.length, b.dossier.naming.domaines_verifies], ['Lumo', 'lumo', 3, true], 'Arthur : Lumina écartée (marque proche), Lumo retenu, doublons retirés, domaines vérifiés');
+  egal(b.dossier.naming.candidats.find((x) => x.nom === 'Lumo').domaines, [{ domaine: 'lumo.fr', libre: true }, { domaine: 'lumo.com', libre: false }], 'lumo.fr libre, lumo.com pris (registre)');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.da.direction, b.da.polices, b.dossier.charte.palette.length, b.dossier.charte.typos.logo], ['atelier', { titre: 'youngserif', texte: 'albert' }, 3, 'fraunces'], 'Salomé : direction, polices de la charte, palette (couleur invalide retirée)');
+  r = await api('POST', { op: 'avancer', id });
+  egal([r.d.encore, r.d.boutique.etape, r.d.boutique.chaine.find((x) => x.id === 'logo').etat], [true, 'logo', 'attente'], 'Clémence : trois pistes, le dessin suit au passage suivant');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const lgs = b.identite.logos;
+  egal([lgs.length, lgs.map((x) => x.symbole), b.identite.choisi], [3, [true, true, false], 0], 'trois logos : deux symboles vectoriels (Recraft), un typographique');
+  egal(FALX.appels.filter((x) => /recraft/.test(x.modele)).length, 2, 'deux symboles demandés à fal');
+  vrai(FALX.appels[0].corps.colors.length === 1 && FALX.appels[0].corps.colors[0].r === b.da.palette.accent.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16))[0] && /no text/.test(FALX.appels[0].corps.prompt), 'aux couleurs de la charte, sans texte');
+  const svgLogo = STOCK.get(lgs[0].fichiers.horizontal).toString();
+  vrai(/<svg/.test(svgLogo) && !/script/.test(svgLogo) && /<path/.test(svgLogo) && STOCK.has(lgs[0].fichiers.monogramme), 'le logo horizontal est rangé, assaini, le monogramme aussi');
+  r = await api('POST', { op: 'avancer', id });
+  egal([r.d.encore, r.d.boutique.etape], [true, 'rendus'], 'Élise écrit les scènes');
+  r = await api('POST', { op: 'avancer', id });
+  egal([r.d.encore, r.d.boutique.chaine.find((x) => x.id === 'rendus').note], [true, '2 photo(s) d\'ambiance sur 4'], 'deux scènes par passage');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const gen = b.images.filter((i) => i.genere);
+  egal([gen.length, gen.every((i) => i.role === 'ambiance' && i.garde), b.etape, b.da.hero, b.da.polices.titre], [4, true, 'mots_cles', 'immersif', 'youngserif'], 'quatre photos d\'ambiance, la grande image d\'ouverture prend le relais, les polices restent');
+  vrai(FALX.appels.filter((x) => /nano-banana/.test(x.modele)).every((x) => x.corps.image_urls.length === 2 && x.corps.image_urls.every((u) => /stockage\.test/.test(u)) && /exactly as in the reference/.test(x.corps.prompt)), 'chaque scène part des vraies photos du produit');
+  // le SEO et les textes : Sofia, Basile, Jeanne, puis l'audit de Hugo
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.etape, b.dossier.mots_cles.principal.mot_cle, b.dossier.mots_cles.guides.length], ['textes', 'lampe de lecture à pince', 3], 'Sofia : le mot-clé principal et trois guides');
+  r = await api('POST', { op: 'avancer', id });
+  const pBasile = CLAUDE.appels[CLAUDE.appels.length - 1].prompt;
+  vrai(/lampe de lecture à pince/.test(pBasile) && /lire au lit/.test(pBasile) && /La lumière qui réveille/.test(pBasile), 'Basile écrit avec le mot-clé, les mots des clients et la plateforme');
   r = await api('GET', { op: 'apercu', id });
-  vrai(r.code === 200 && /data-page="cgv"/.test(r.d.html) && /\/api\/comptoir\?op=police&amp;f=/.test(r.d.html) && /noindex/.test(r.d.html), 'l\'aperçu : liens internes, polices de la tour, jamais indexé');
+  vrai(r.code === 200 && /data-page="cgv"/.test(r.d.html) && /\/api\/comptoir\?op=police&amp;f=youngserif\.woff2/.test(r.d.html) && /noindex/.test(r.d.html) && /class="logo-img"/.test(r.d.html), 'l\'aperçu : liens internes, polices de la charte, logo dans l\'en-tête, jamais indexé');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.etape, b.guides.length, b.guides.every((g) => g.mots >= 700 && /^[a-z0-9-]+$/.test(g.slug))], ['audit', 3, true], 'Jeanne : trois guides de plus de 700 mots');
+  r = await api('GET', { op: 'apercu', id, page: 'guides/' + b.guides[0].slug });
+  vrai(/class="guide-produit"/.test(r.d.html) && /Comment lire au lit sans déranger/.test(r.d.html) && /"@type":"Article"/.test(r.d.html), 'un guide s\'affiche dans l\'aperçu, avec le produit et ses données');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const au = b.dossier.audit;
+  vrai(au.score >= 80 && au.checks.find((x) => x.id === 'guides').ok && au.checks.find((x) => x.id === 'donnees').ok && au.checks.find((x) => x.id === 'maillage').ok, 'Hugo : audit SEO ' + au.score + '/100 sur les vraies pages');
+  egal(b.chaine.audit.cout, 0, 'l\'audit ne coûte rien (le code lit les pages)');
   // Rose : corrections appliquées, celles qui ne collent pas sont laissées, la mise en ligne attend l'identité du vendeur
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
@@ -325,15 +511,39 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal([VC.public, VC.deploiements.length], [true, 1], 'projet public créé, un déploiement');
   const index = fichierDeploye('b/lumo/index.html');
   vrai(/Bientôt disponible/.test(index) && /<meta name="robots" content="noindex">/.test(index), 'ventes fermées : la boutique se visite, le bouton dit « bientôt », Google n\'indexe pas encore');
-  vrai(fichierDeploye('b/lumo/img/' + b.images[0].sha + '.png') !== null || VC.deploiements[0].files.some((f) => f.file === 'b/lumo/img/' + b.images[0].sha + '.png'), 'les photos sont du déploiement');
-  vrai(fichierDeploye('_c/f/fraunces.woff2') !== null || VC.deploiements[0].files.some((f) => /^_c\/f\//.test(f.file)), 'les polices de la direction sont servies par la boutique');
+  vrai(VC.deploiements[0].files.some((f) => f.file === 'b/lumo/img/' + b.images[0].sha + '.png'), 'les photos sont du déploiement');
+  vrai(VC.deploiements[0].files.some((f) => f.file === 'b/lumo/img/' + gen[0].sha + '.jpg'), 'les photos d\'ambiance aussi');
+  vrai(VC.deploiements[0].files.some((f) => /^_c\/f\/youngserif\.woff2$/.test(f.file)), 'les polices de la charte sont servies par la boutique');
+  vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg$/.test(f.file)), 'le logo en en-tête et en icône d\'onglet, ses fichiers déployés');
+  vrai(fichierDeploye('b/lumo/guides/' + b.guides[0].slug + '/index.html') !== null && /guides\//.test(fichierDeploye('b/lumo/sitemap.xml')) && /## Guides/.test(fichierDeploye('b/lumo/llms.txt')) && fichierDeploye('b/lumo/flux/google.xml') !== null, 'guides, plan du site, llms.txt et flux Shopping en ligne');
   const vj = JSON.parse(fichierDeploye('vercel.json'));
   vrai(/connect-src 'self' https:\/\/tour\.test/.test(JSON.stringify(vj)) && vj.images.sizes.length > 3, 'la boutique ne parle qu\'à la tour, les images sont optimisées');
   // le suivi voit le déploiement prêt
   r = await api('POST', { op: 'avancer', id });
   egal([r.d.boutique.chaine.find((x) => x.id === 'mise_en_ligne').etat, !!r.d.boutique.en_ligne, r.d.boutique.url], ['fait', true, 'https://comptoir-boutiques.vercel.app/b/lumo/'], 'la boutique est en ligne');
-  egal(CLAUDE.appels.map((x) => x.outil), ['fiche_produit', 'offre', 'marque_da', 'textes', 'relecture'], 'cinq appels à Claude, un par agent');
-  vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.every((x) => x.bientot || x.id === 'mise_en_ligne' || x.cout > 0), 'le coût de chaque étape est noté');
+  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'plateforme', 'naming', 'charte', 'logos', 'rendus', 'strategie_seo', 'textes', 'guides', 'relecture'], 'seize appels à Claude, un par mission qui écrit ou cherche');
+  vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.filter((x) => !x.bientot && !x.apres && ['mise_en_ligne', 'audit'].indexOf(x.id) < 0).every((x) => x.cout > 0), 'le coût de chaque mission est noté');
+  // la croissance, une fois en ligne : Max (Google Ads), Zoé (Meta et TikTok), Margaux (le rapport)
+  egal(r.d.boutique.prochaine, 'pub_google', 'la boutique en ligne passe à la croissance');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const gg = b.dossier.pub_google;
+  egal([gg.budget_jour, gg.cpa_cible, gg.groupes[0].titres.length, gg.groupes[0].titres.every((x) => x.length <= 30), gg.accroches.length, gg.rejetes.length], [32, 16.07, 4, true, 2, 1], 'Max : budget et coût par vente fixés par la tour, titres de 30 caractères au plus (un trop long écarté)');
+  egal([b.statut, b.etape], ['en_ligne', 'mise_en_ligne'], 'la croissance ne touche pas à la boutique en ligne');
+  r = await api('GET', { op: 'export_google', id });
+  const csv = r.txt;
+  vrai(r.code === 200 && /attachment; filename="google-ads-lumo\.csv"/.test(r.entetes['content-disposition']) && /Campaign,Campaign Type,Budget/.test(csv) && /,Paused,/.test(csv) && /\[?lampe de lecture pince\]?,Exact/.test(csv) && /Negative Phrase/.test(csv) && /utm_source=google/.test(csv), 'le fichier Google Ads Editor : campagne en pause, mots-clés exacts, négatifs, suivi');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.dossier.pub_social.regles.budget_test_jour, /14,99 €/.test(b.dossier.pub_social.regles.monter)], [32, true], 'Zoé : les règles pour couper ou monter viennent de la marge');
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.dossier.rapport.decisions.length, b.dossier.rapport.plan.length, r.d.boutique.prochaine], [1, 1, null], 'Margaux rend le rapport ; la chaîne est complète');
+  // le dossier de marque : un document imprimable avec tout le travail de l'équipe
+  r = await api('GET', { op: 'dossier', id });
+  const dos = r.d.html;
+  vrai(r.code === 200 && ['La synthèse', 'L\'économie de la boutique', 'Le comparatif fournisseurs', 'Le marché et la niche', 'La concurrence', 'La voix du client', 'La plateforme de marque', 'Le nom et la voix', 'La charte graphique', 'Le logo', 'Les photos d\'ambiance', 'Le référencement', 'Google Ads', 'Meta et TikTok', 'Le plan à 30 jours', 'Les sources'].every((x) => dos.indexOf(x.replace(/'/g, '&#39;')) >= 0), 'le dossier a ses seize parties');
+  vrai(/Carte de positionnement/.test(dos) && /21,42/.test(dos) && /https:\/\/stockage\.test\/b\/\d+\/marque\//.test(dos) && !/<script>/.test(dos.replace(/<script>alert/g, 'X')) && !/undefined|NaN/.test(dos), 'chiffres, carte, logos ; rien de cassé');
 
   /* 5. Louis retouche : un texte, le prix, le design ; la boutique en ligne se republie */
   r = await api('POST', { op: 'modifier', id, contenu: [{ champ: 'hero.titre', valeur: 'Lisez tard — sans réveiller personne' }, { champ: '__proto__.x', valeur: 'non' }, { champ: 'faq.constructor', valeur: 'non' }, { champ: 'faq.length', valeur: 'non' }, { champ: 'champ_invente', valeur: 'non' }, { champ: 'puces', valeur: ['Un', 'Deux'] }] });
@@ -341,8 +551,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(!Object.prototype.x && !('champ_invente' in r.d.boutique.contenu) && r.d.boutique.contenu.faq.length === 3, 'rien ne pollue les objets, aucun champ inventé, les listes gardent leur forme');
   r = await api('POST', { op: 'modifier', id, offre: { prix: 34.9, lots: [{ quantite: 1, remise_pct: 0 }, { quantite: 3, remise_pct: 20 }], livraison: { gratuite: false, prix: 3.9, delai_min: 6, delai_max: 4 } } });
   egal([r.d.boutique.offre.prix, r.d.boutique.lots.map((l) => l.total), r.d.boutique.offre.livraison.delai_max], [34.9, [34.9, 82.9], 8], 'prix et lots recalculés, délais remis dans l\'ordre');
+  egal([r.d.boutique.offre.economie.unite.prix, r.d.boutique.offre.economie.unite.marge], [34.9, 26.35], 'l\'économie suit le nouveau prix');
   r = await api('POST', { op: 'modifier', id, da: { direction: 'luxe', accent: '#FFFF00' } });
-  egal([r.d.boutique.da.direction, r.d.boutique.da.hero], ['luxe', 'galerie'], 'une autre direction, la même vitrine');
+  egal([r.d.boutique.da.direction, r.d.boutique.da.hero, r.d.boutique.da.polices], ['luxe', 'immersif', { titre: 'youngserif', texte: 'albert' }], 'une autre direction, la même vitrine, les polices de la charte gardées');
   r = await api('POST', { op: 'modifier', id, da: { direction: 'inconnue' } });
   egal(r.code, 400, 'direction inconnue refusée');
   const avantDeps = VC.deploiements.length;
@@ -451,9 +662,48 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   await PUB.publier(db, { raison: 'test' });
   vrai(VC.deploiements[nAvant].files.some((x) => x.file === 'b/lumo/index.html'), 'pendant ce temps, la boutique reste en ligne (fichiers repris)');
   await PUB.suivre(db);
-  for (let i = 0; i < 4; i++) await api('POST', { op: 'avancer', id });
+  vrai(!r.d.boutique.dossier.pub_google && !r.d.boutique.dossier.audit && r.d.boutique.dossier.mots_cles, 'refaire efface le travail des missions d\'après (pas celui d\'avant)');
+  for (let i = 0; i < 9; i++) await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
-  egal([b.statut, b.chaine.mise_en_ligne.etat], ['en_ligne', 'fait'], 'la nouvelle version est en ligne');
+  egal([b.statut, b.chaine.mise_en_ligne.etat, b.chaine.pub_google.etat, b.chaine.rapport.etat], ['en_ligne', 'fait', 'fait', 'fait'], 'la nouvelle version est en ligne, la croissance refaite');
+  // une mission de croissance se refait seule, la boutique reste en ligne
+  r = await api('POST', { op: 'refaire', id, etape: 'pub_social' });
+  egal([r.d.boutique.statut, r.d.boutique.prochaine, r.d.boutique.chaine.find((x) => x.id === 'pub_google').etat], ['en_ligne', 'pub_social', 'fait'], 'Zoé recommence, la boutique reste en ligne');
+  // le choix d'un autre logo : la boutique se republie avec lui
+  const depsAvant = VC.deploiements.length;
+  r = await api('POST', { op: 'logo_choisir', id, index: 2 });
+  egal([r.code, r.d.boutique.identite.choisi], [200, 2], 'un autre logo choisi');
+  for (let i = 0; i < 3; i++) await api('POST', { op: 'avancer', id });
+  vrai(VC.deploiements.length > depsAvant && /-mot\.svg"/.test(fichierDeploye('b/lumo/index.html')), 'le logo typographique est en ligne');
+  r = await api('POST', { op: 'logo_choisir', id, index: 9 });
+  egal(r.code, 400, 'un logo qui n\'existe pas est refusé');
+
+  /* 8 bis. l'audience, sans cookie : la boutique compte ses vues, ses paniers et ses paiements commencés */
+  await client({ op: 'vu', boutique: 'lumo', ev: 'vue', page: 'accueil', src: 'www.google.com' }, '91.1.1.1');
+  await client({ op: 'vu', boutique: 'lumo', ev: 'vue', page: 'guides/' + b.guides[0].slug, src: 'tiktok_ads' }, '91.1.1.2');
+  await client({ op: 'vu', boutique: 'lumo', ev: 'panier' }, '91.1.1.1');
+  r = await client({ op: 'vu', boutique: 'inconnue', ev: 'vue' }, '91.1.1.3');
+  egal(r.code, 204, 'le compteur répond vide, toujours');
+  r = await api('GET', { op: 'stats', id });
+  const cpt = r.d.jours[0].compteurs;
+  egal([cpt.vues, cpt['src:google'], cpt['src:tiktok_ads'], cpt.paniers, cpt['page:accueil']], [2, 1, 1, 1, 1], 'vues, sources, paniers, par jour');
+  vrai(!JSON.stringify(db.tables.hq_comptoir_stats).match(/91\.1\.1/), 'aucune adresse gardée dans les compteurs');
+
+  /* 8 ter. la ville de la tour : le Comptoir a son bâtiment et ses vingt-quatre agents */
+  const VI = require('../lib/comptoir/ville');
+  const vi = await VI.etat(db);
+  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name)], ['comptoir', 24, ['Kenza', 'Yann', 'Alma']], 'le Comptoir dans la ville : 24 agents, les trois à venir en fantômes');
+  egal([vi.resume.en_ligne, vi.agents.find((a) => a.id === 'cpt_margaux').parent_id, vi.agents.find((a) => a.id === 'cpt_basile').parent_id], [1, 'pdg', 'cpt_sofia'], 'les chiffres réels, la hiérarchie par pôle');
+  b = await db.one('hq_boutiques', { eq: { id } });
+  b.chaine.pub_social = { etat: 'en_cours', depuis: new Date().toISOString() };
+  await db.update('hq_boutiques', { chaine: b.chaine }, { eq: { id } });
+  const vi2 = await VI.etat(db);
+  const zoe = vi2.agents.find((a) => a.id === 'cpt_zoe');
+  egal([zoe.status, zoe.boutique, /Lumo/.test(zoe.current_task)], ['working', id, true], 'un agent au travail dans la ville quand sa mission tourne');
+  b.chaine.pub_social = { etat: 'attente' }; await db.update('hq_boutiques', { chaine: b.chaine }, { eq: { id } });
+  const W0 = require('../lib/world');
+  const fi = await W0.ficheAgent('cpt_victor');
+  vrai(fi && fi.comptoir && /concurrents/.test(fi.agent.mission), 'la fiche d\'un agent du Comptoir s\'ouvre dans la tour');
 
   /* 9. un produit contrefait s'arrête chez Nils */
   CLAUDE.contrefacon = true;

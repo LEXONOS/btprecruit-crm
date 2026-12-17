@@ -78,6 +78,10 @@ function contenuEtiquette(c) {
   if (c.id === 'novalemo') {
     return { cls: 'large', html: '<span class="etq-n"><i></i>' + esc(c.name) + '</span><span class="etq-g" data-n="ca">' + eur(k.ca_eur) + '<small>encaissés</small></span><span class="etq-l">' + (k.mrr_eur ? eur(k.mrr_eur) + ' par mois, ' : '') + pluriel(k.en_ligne || 0, 'site') + ' en ligne, ' + pluriel(k.apercus || 0, 'aperçu') + '</span>' + activite };
   }
+  if (c.id === 'comptoir') {
+    const r = S.m.comptoir || {};
+    return { cls: 'large', html: '<span class="etq-n"><i></i>' + esc(c.name) + '</span><span class="etq-g">' + (r.ventes_30j ? eur(r.ventes_30j) + '<small>sur 30 jours</small>' : pluriel(r.boutiques || 0, 'boutique') + '<small>' + (r.en_ligne || 0) + ' en ligne</small>') + '</span><span class="etq-l">' + (r.fabrication ? pluriel(r.fabrication, 'boutique') + ' en fabrication' : 'Aucune boutique en fabrication') + (r.alertes ? ', ' + pluriel(r.alertes, 'alerte') : '') + '</span>' + activite };
+  }
   if (c.id === 'groupe') {
     const n = decisions().length;
     return { cls: n ? 'board' : '', html: '<span class="etq-n"><i></i>' + esc(c.name) + '</span>' + (n ? '<span class="etq-g">' + pluriel(n, 'décision') + '<small>pour toi</small></span><span class="etq-l">IA aujourd\'hui : ' + usd(j.cost_usd) + ' sur ' + usd(b.jour_usd) + '</span>' : '<span class="etq-g">' + usd(j.cost_usd) + '<small>sur ' + usd(b.jour_usd) + '</small></span><span class="etq-l">Coût de l\'IA aujourd\'hui</span>') + activite };
@@ -116,7 +120,7 @@ function majSecteurs() {
 }
 // appelé par la scène après chaque image : chaque étiquette suit son bâtiment. Les plus importantes d'abord ; une
 // étiquette qui en chevaucherait une autre se fait petite, et disparaît si ça ne suffit pas (jamais de pile illisible).
-const PRIORITE = ['novalemo', 'groupe', 'studio3d', 'ecom', 'labo'];
+const PRIORITE = ['novalemo', 'groupe', 'comptoir', 'studio3d', 'ecom', 'labo'];
 function rang(id) { const i = PRIORITE.indexOf(id); return i < 0 ? 50 : i; }
 function taille(el, id, compact) {
   const k = id + (compact ? ':c' : '');
@@ -233,6 +237,10 @@ function remplirPanneau() {
   if (c.id === 'novalemo') {
     h += '<div class="mini-kpi">' + kpi('Encaissé', eur(k.ca_eur)) + kpi('Par mois', eur(k.mrr_eur || 0)) + kpi('En ligne', nb(k.en_ligne)) + kpi('Aperçus', nb(k.apercus)) + kpi('Réponses', nb(k.reponses)) + kpi('Prospects', nb(k.prospects)) + '</div>';
     h += '<div class="f-sec ligne-actions"><button class="btn btn-primaire" data-aller="gestion/ventes">' + ico('gestion') + 'Ventes et sites</button><button class="btn btn-second" data-aller="gestion/reponses">Réponses</button><button class="btn btn-second" data-aller="gestion/prospects">Prospects</button></div>';
+  } else if (c.id === 'comptoir') {
+    const r = S.m.comptoir || {};
+    h += '<div class="mini-kpi">' + kpi('Boutiques', nb(r.boutiques || 0)) + kpi('En ligne', nb(r.en_ligne || 0)) + kpi('En fabrication', nb(r.fabrication || 0)) + kpi('Ventes 30 j', eur(r.ventes_30j || 0)) + kpi('Commandes', nb(r.commandes_30j || 0)) + kpi('IA dépensée', usd(r.cout_ia_usd || 0)) + '</div>';
+    h += '<div class="f-sec ligne-actions"><a class="btn btn-primaire" href="/comptoir">' + ico('gestion') + 'Ouvrir le Comptoir</a><a class="btn btn-second" href="/comptoir#/radar">Le radar de produits</a><button class="btn btn-second" data-ouvrir="comptoir">Les boutiques</button></div>';
   } else if (c.id === 'groupe') {
     const j = S.m.jour || {}, b = S.m.budget || {};
     h += '<div class="mini-kpi">' + kpi('IA aujourd\'hui', usd(j.cost_usd)) + kpi('Plafond', usd(b.jour_usd)) + kpi('Passages', nb(j.runs)) + '</div>';

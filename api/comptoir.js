@@ -25,13 +25,17 @@ const PUB = require('../lib/comptoir/publication');
 const CH = require('../lib/comptoir/chaine');
 const CMD = require('../lib/comptoir/commandes');
 const AG = require('../lib/comptoir/agents');
+const LV = require('../lib/comptoir/livrables');
+const RD = require('../lib/comptoir/radar');
+const CJ = require('../lib/comptoir/cj');
+const CRO = require('../lib/comptoir/equipe/croissance');
 const { open } = require('../lib/db');
 const { court, nettoie } = require('../lib/util');
 
 const iso = () => new Date().toISOString();
 const json = (res, code, obj) => A.repondre(res, code, obj);
 const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
-const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 } };
+const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, vu: { max: 400 } };
 const POLICES = path.join(__dirname, '../lib/sites/polices');
 
 function corps(req) {
@@ -52,7 +56,7 @@ function repondrePublic(res, code, obj) {
 async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
 async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
-  const liens = await IM.liens((b.images || []).map((i) => i.chemin), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' } }).catch(() => 0);
@@ -65,11 +69,11 @@ async function vue(db, c, b) {
 async function contexteApercu(db, c, b) {
   const pub = await PUB.lireEtat(db);
   const imgs = (b.images || []).filter((i) => i && i.chemin);
-  const liens = await IM.liens(imgs.map((i) => i.chemin), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b)), 6 * 3600).catch(() => ({}));
   const k = P.cleDe(c);
   return {
     mode: 'apercu', base: '/b/' + b.slug + '/', origine: 'https://' + (pub.hote || PUB.nomProjet() + '.vercel.app'), api: '/api/comptoir',
-    urlImage: (img) => liens[img.chemin] || '', urlImageAbsolue: (img) => liens[img.chemin] || '',
+    urlImage: (img) => liens[img.chemin] || '', urlImageAbsolue: (img) => liens[img.chemin] || '', urlMarque: (ch) => liens[ch] || '',
     urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f), urlJs: '/api/comptoir?op=vitrine_js&v=' + CLIENT.VERSION,
     vendeur: await PUB.vendeurDe(db, c), test: !!(k && k.mode === 'test'), ventes: K.reglagesDe(b).ventes && !!k, date: new Date()
   };
@@ -115,7 +119,8 @@ async function lecture(req, res, db, q) {
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
     const trente = Date.now() - 30 * 86400000;
     return json(res, 200, {
-      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal) },
+      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null },
+      poles: K.POLES,
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
       chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm },
       stripe: etatStripe(c), vendeur, vendeur_manque: L.manques(vendeur), hote: pub.hote || null,
@@ -133,6 +138,34 @@ async function lecture(req, res, db, q) {
     if (!b.contenu || !b.contenu.titre_produit || !b.da || !b.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand Basile a écrit les textes.' });
     const ctx = await contexteApercu(db, c, b);
     return json(res, 200, { html: VT.rendrePage(b, ctx, String(q.page || 'accueil')) });
+  }
+  if (q.op === 'dossier') {
+    const b = await maBoutique(db, c, q.id);
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    const liens = await IM.liens(LV.chemins(b), 6 * 3600).catch(() => ({}));
+    return json(res, 200, { html: LV.rendre(b, { liens, urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f) }) });
+  }
+  if (q.op === 'export_google') {
+    const b = await maBoutique(db, c, q.id);
+    const plan = b && (b.dossier || {}).pub_google;
+    if (!plan || !(plan.groupes || []).length) return json(res, 404, { erreur: 'Max n\'a pas encore préparé les campagnes.' });
+    const url = PUB.url(await PUB.lireEtat(db), b) || ('https://' + PUB.nomProjet() + '.vercel.app/b/' + b.slug + '/');
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', 'attachment; filename="google-ads-' + b.slug + '.csv"');
+    res.setHeader('Cache-Control', 'no-store');
+    return res.end(CRO.csvEditor(plan, b, url + '?utm_source=google&utm_medium=cpc&utm_campaign=' + encodeURIComponent(b.slug)));
+  }
+  if (q.op === 'radar') {
+    const liste = await db.select('hq_comptoir_idees', { eq: { createur_id: c.id }, order: ['created_at.desc'], limit: 20 });
+    return json(res, 200, { idees: liste.map(RD.publique), cj: CJ.branche(c) });
+  }
+  if (q.op === 'stats') {
+    const b = await maBoutique(db, c, q.id);
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    const depuis = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
+    const jours = await db.select('hq_comptoir_stats', { eq: { boutique_id: b.id }, gte: { jour: depuis }, order: 'jour.asc', limit: 40 }).catch(() => []);
+    return json(res, 200, { jours: jours.map((x) => ({ jour: x.jour, compteurs: x.compteurs || {} })) });
   }
   if (q.op === 'commandes') {
     const filtre = { createur_id: c.id };
@@ -276,6 +309,45 @@ async function action(req, res, db, e) {
     return json(res, 200, { ok: true, vendeur: r.vendeur, vendeur_manque: L.manques(r.vendeur) });
   }
 
+  if (op === 'cle_cj') {
+    const r = await CJ.essayer(e.cle);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    const secrets = Object.assign({}, c.secrets || {}, { cj: Object.assign(SEC.chiffrer(r.cle, 'cj:' + c.id), { le: iso() }) });
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'Clé CJ Dropshipping branchée (Comptoir)', 'se termine par ' + r.cle.slice(-4)), updated_at: iso() }, { eq: { id: c.id } });
+    await db.upsert('hq_config', { key: 'comptoir:cj:' + c.id, value: { jeton: SEC.chiffrer(r.jeton, 'cjjeton:' + c.id), le: iso() }, updated_at: iso() }, { onConflict: 'key' });
+    return json(res, 200, { ok: true, cj: true, cj_fin: r.cle.slice(-4) });
+  }
+  if (op === 'cle_cj_supprimer') {
+    const secrets = Object.assign({}, c.secrets || {}); delete secrets.cj;
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'Clé CJ retirée (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
+    await db.remove('hq_config', { eq: { key: 'comptoir:cj:' + c.id } }).catch(() => null);
+    return json(res, 200, { ok: true, cj: false });
+  }
+  if (op === 'budget') {
+    const n = Number(e.budget_jour);
+    if (!(n >= 0.05 && n <= C.BUDGET_MAX)) return json(res, 400, { erreur: 'Le budget du jour va de 0,05 à ' + C.BUDGET_MAX + ' $.' });
+    const reglages = C.nettoyerReglages({ budget_jour: n }, c.reglages);
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { budget_jour: reglages.budget_jour }), journal: C.ligneJournal(c, 'Budget IA du jour réglé depuis le Comptoir', reglages.budget_jour + ' $'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, budget_jour: reglages.budget_jour });
+  }
+  if (op === 'radar') {
+    const r = await RD.creer(db, c, e);
+    if (r.erreur) return json(res, 409, { erreur: r.erreur });
+    return json(res, 200, { ok: true, idee: RD.publique(r.idee) });
+  }
+  if (op === 'radar_avancer' || op === 'radar_relancer' || op === 'radar_lancer' || op === 'radar_supprimer') {
+    const idee = okId(e.idee) ? await db.one('hq_comptoir_idees', { eq: { id: Number(e.idee), createur_id: c.id } }) : null;
+    if (!idee) return json(res, 404, { erreur: 'recherche introuvable' });
+    if (op === 'radar_supprimer') { await db.remove('hq_comptoir_idees', { eq: { id: idee.id } }); return json(res, 200, { ok: true }); }
+    if (op === 'radar_lancer') {
+      const r = await RD.lancer(db, c, idee, e.index);
+      if (r.erreur) return json(res, 400, { erreur: r.erreur });
+      return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
+    }
+    const r = await RD.avancer(db, c, idee, { forcer: op === 'radar_relancer' });
+    return json(res, 200, { ok: true, avance: !!r.avance, erreur: r.erreur || null, idee: RD.publique(r.idee) });
+  }
+
   // une commande, un message : retrouvés par leur numéro, sur ce compte seulement
   if (op === 'commande') {
     const cmd = okId(e.commande) ? await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }) : null;
@@ -324,20 +396,30 @@ async function action(req, res, db, e) {
     return json(res, 200, { ok: true, ajoutees: r.ajoutees, ratees: r.rates.length, boutique: await vue(db, c, r.b) });
   }
   if (op === 'avancer') {
-    if (b.statut === 'fabrication') {
+    if (K.prochaine(b) || b.statut === 'fabrication' || ((b.chaine || {}).mise_en_ligne || {}).etat === 'en_cours') {
       const r = await CH.avancer(db, c, b);
       b = r.b || b;
-      return json(res, 200, { ok: true, avance: !!r.avance, erreur: r.erreur || null, boutique: await vue(db, c, b) });
+      return json(res, 200, { ok: true, avance: !!r.avance, encore: !!r.encore, erreur: r.erreur || null, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
     }
     await PUB.suivre(db).catch(() => null);
     return json(res, 200, { ok: true, avance: false, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  if (op === 'logo_choisir') {
+    const lg = ((b.identite || {}).logos || []);
+    const i = Number(e.index);
+    if (!(Number.isInteger(i) && i >= 0 && i < lg.length)) return json(res, 400, { erreur: 'logo inconnu' });
+    const identite = Object.assign({}, b.identite || {}, { choisi: i });
+    await db.update('hq_boutiques', { identite, updated_at: iso() }, { eq: { id: b.id } });
+    b = Object.assign({}, b, { identite });
+    const r = await enLigneTouchee(db, b, 'logo');
+    return json(res, 200, { ok: true, publication: r ? r.resume : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
   }
   if (op === 'relancer') {
     b = await CH.relancer(db, b);
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
   }
   if (op === 'refaire') {
-    if (K.FABRICATION.indexOf(e.etape) < 0) return json(res, 400, { erreur: 'étape inconnue' });
+    if (K.MISSIONS.indexOf(e.etape) < 0) return json(res, 400, { erreur: 'étape inconnue' });
     // une boutique déjà en ligne reste visible telle quelle pendant que l'équipe refait : la nouvelle version remplace
     // l'ancienne à la fin de la chaîne
     b = await CH.refaire(db, b, e.etape);
@@ -351,7 +433,7 @@ async function action(req, res, db, e) {
     if (e.images) patch.images = fusionImages(b.images, e.images);
     if (e.da && typeof e.da === 'object') {
       if (e.da.direction && DA.IDS.indexOf(e.da.direction) < 0) return json(res, 400, { erreur: 'direction inconnue' });
-      patch.da = DA.composer({ direction: e.da.direction || (b.da || {}).direction, accent: e.da.accent != null ? e.da.accent : (b.da || {}).accent_choisi, hero: e.da.hero || (b.da || {}).hero, raison: (b.da || {}).raison });
+      patch.da = DA.composer({ direction: e.da.direction || (b.da || {}).direction, accent: e.da.accent != null ? e.da.accent : (b.da || {}).accent_choisi, hero: e.da.hero || (b.da || {}).hero, raison: (b.da || {}).raison, polices: e.da.polices && typeof e.da.polices === 'object' ? e.da.polices : (b.da || {}).polices });
     }
     if (e.marque && typeof e.marque === 'object') {
       const m = Object.assign({}, b.marque || {});
@@ -360,6 +442,7 @@ async function action(req, res, db, e) {
       patch.marque = m; patch.nom = m.nom;
     }
     if (!Object.keys(patch).length) return json(res, 400, { erreur: 'rien à modifier' });
+    if (patch.offre) patch.offre.economie = CH.economieDe(Object.assign({}, b, { offre: patch.offre }), await PUB.vendeurDe(db, c));
     patch.updated_at = iso();
     await db.update('hq_boutiques', patch, { eq: { id: b.id } });
     b = Object.assign({}, b, patch);
@@ -423,8 +506,29 @@ async function publique(req, res, db, e) {
   const k = 'comptoir:' + op + ':' + A.empreinteAdresse(A.cleAdresse(A.adresse(req)));
   const r = await A.reserver(db, k, { max: lim.max, blocage: 900, croissant: false });
   if (r.bloque) return repondrePublic(res, 429, { erreur: 'Trop de demandes : réessayez dans quelques minutes.' });
+  if (op === 'vu') { if (!r.bloque) await compterVue(db, e).catch(() => null); return repondrePublic(res, 204, null); }
   const out = op === 'commander' ? await CMD.commander(db, e) : op === 'confirmer' ? await CMD.confirmer(db, e) : op === 'suivi' ? await CMD.suivi(db, e) : await CMD.contact(db, e);
   return repondrePublic(res, out.code, out.corps);
+}
+// L'audience d'une boutique, sans cookie ni identifiant : des compteurs par jour (vues par page, sources, paniers,
+// paiements commencés). Rien sur la personne n'est gardé.
+function sourceDe(x) {
+  const s = String(x || '').toLowerCase().trim();
+  if (!s) return 'direct';
+  if (/^(google_ads|meta_ads|tiktok_ads|interne)$/.test(s)) return s;
+  const r = [[/google\./, 'google'], [/bing\.|duckduckgo|qwant|ecosia|yahoo/, 'moteurs'], [/facebook|fb\.com|^meta/, 'facebook'], [/instagram/, 'instagram'], [/tiktok/, 'tiktok'], [/youtube|youtu\.be/, 'youtube'], [/pinterest/, 'pinterest'], [/chatgpt|openai/, 'chatgpt'], [/perplexity/, 'perplexity'], [/claude\.ai|gemini|copilot/, 'assistants']];
+  const hit = r.find((x2) => x2[0].test(s));
+  return hit ? hit[1] : (/^[a-z0-9_-]{1,30}$/.test(s) ? s : 'autre');
+}
+async function compterVue(db, e) {
+  const slug = String(e.boutique || '');
+  if (!/^[a-z0-9-]{2,60}$/.test(slug)) return;
+  const b = await db.one('hq_boutiques', { eq: { slug }, select: 'id,statut' });
+  if (!b || b.statut !== 'en_ligne') return;
+  const ev = ['vue', 'panier', 'paiement'].indexOf(e.ev) >= 0 ? e.ev : 'vue';
+  const page = /^[a-z0-9/-]{1,90}$/.test(String(e.page || '')) ? String(e.page) : 'accueil';
+  const cles = ev === 'vue' ? ['vues', 'page:' + page, 'src:' + sourceDe(e.src)] : [ev === 'panier' ? 'paniers' : 'paiements'];
+  await db.rpc('hq_comptoir_compter', { p_boutique: b.id, p_jour: new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }), p_cles: cles });
 }
 
 async function traiter(req, res) {
@@ -465,3 +569,4 @@ async function traiter(req, res) {
 }
 module.exports = function (req, res) { return CL.avecEcheance(Date.now() + 280000, () => traiter(req, res)); };
 module.exports.traiter = traiter;
+module.exports.sourceDe = sourceDe;
