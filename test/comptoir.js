@@ -1056,13 +1056,34 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // la version HTML : un rendu du même texte, à la marque de la boutique, sans rien d'extérieur
   {
     const COURRIEL = require('../lib/comptoir/courriel');
-    const h = MAILS[0].o.html, liens = (h.match(/href="[^"]+"/g) || []).map((x) => x.slice(6, -1));
+    const h = MAILS[0].o.html, liens = (h.match(/href="[^"]+"/g) || []).map((x) => x.slice(6, -1)), col0 = () => COURRIEL.couleurs({});
     vrai(/multipart\/alternative/.test(MAILS[0].raw) && /Content-Type: text\/plain/.test(MAILS[0].raw) && /Content-Type: text\/html/.test(MAILS[0].raw), 'l\'email part en texte et en HTML, ensemble');
     vrai(/^<!doctype html><html lang="fr">/.test(h) && />Lumo<\/td>/.test(h) && /<h1[^>]*>Merci pour votre commande<\/h1>/.test(h) && /LUM-1001/.test(h) && /73,70\s€/.test(h.replace(/&nbsp;/g, ' ')), 'en HTML : la marque, un titre, le numéro de commande, le montant');
     egal([liens.indexOf('https://comptoir-boutiques.vercel.app/b/lumo/suivi/') >= 0, />Suivre ma commande<\/a>/.test(h), liens.every((u) => /^https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\//.test(u)), /<(img|script|link|iframe|form|object)\b/i.test(h), /url\(/i.test(h), /@import/i.test(h)],
       [true, true, true, false, false, false], 'un bouton « Suivre ma commande », des liens vers la boutique seulement, aucune image, aucun script, rien de chargé ailleurs');
     vrai(/Vous changez d&#39;avis \? Vous avez 30 jours après la réception pour vous rétracter, en ligne : <a href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/retractation\/"/.test(h.replace(/\u00a0/g, ' ')), 'le droit de rétractation y est, avec son lien');
     vrai(/Vous changez d&#39;avis\u00a0\?/.test(h) && !/ [:;!?]/.test(h.replace(/<[^>]+>/g, '')) && /Vous changez d'avis \?/.test(MAILS[0].o.text), 'en HTML, la ponctuation française ne passe jamais seule à la ligne (espace insécable) ; le texte brut reste tel quel');
+    // la confirmation du contrat, sur un support que le client garde (article L. 221-13) : le vendeur, la rétractation et
+    // son formulaire, les garanties, le médiateur, les CGV ; dans l'email lui-même, pas seulement par un lien
+    {
+      const t = MAILS[0].o.text, apres = t.slice(t.indexOf('----------'));
+      egal([t.indexOf('----------') > t.indexOf('Une question ?'), /Votre contrat, à garder/.test(apres), /Le vendeur : .+, entrepreneur individuel \(EI\), .+, SIRET \d{14}, \S+@\S+\./.test(apres), /vous avez 14 jours à compter de la réception du produit pour vous rétracter, sans donner de raison \(nous allongeons ce délai à 30 jours\)/.test(apres), /les frais de retour sont à votre charge, sauf produit défectueux ou erreur de notre part/.test(apres), /au plus tard 14 jours après avoir été informés de votre décision/.test(apres)],
+        [true, true, true, true, true, true], 'l\'email de confirmation porte le rappel du contrat : le vendeur (EI, adresse, SIRET, email), le droit de rétractation, ses délais, les frais de retour, le remboursement');
+      egal([/Formulaire de rétractation \(facultatif[^\n]*\)\nÀ l'attention de .+ :\nJe vous notifie par la présente ma rétractation du contrat portant sur la vente du bien ci-dessous :\nCommandé le \/ reçu le :\nNuméro de commande :\nNom du consommateur :\nAdresse du consommateur :\nSignature \(uniquement en cas de notification sur papier\) :\nDate :/.test(apres), /la garantie légale de conformité \(2 ans à compter de la délivrance du bien\) et la garantie des vices cachés/.test(apres), /le médiateur de la consommation dont nous relevons/.test(apres) === !!K.reglagesDe(await db.one('hq_boutiques', { eq: { id } })).mediateur.nom, /Les conditions générales de vente : https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/cgv\//.test(apres), /[—–]/.test(apres)],
+        [true, true, true, true, false], 'avec le formulaire type de rétractation, les garanties légales, le médiateur quand la boutique en a un, et les CGV');
+      const hs = h.replace(/\u00a0/g, ' ');
+      egal([/text-transform:uppercase;">Votre contrat, à garder<\/p>/.test(hs), hs.indexOf('Votre contrat, à garder') > hs.indexOf('Répondez simplement à cet email'), /font:400 13px\/1\.6[^>]*>Le vendeur : /.test(hs), /Commandé le \/ reçu le :<br>Numéro de commande :<br>/.test(hs), /<a href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/cgv\/"/.test(hs)],
+        [true, true, true, true, true], 'en HTML : le rappel du contrat vient sous le message, en petits caractères, avec le formulaire ligne à ligne');
+      // la brique : sans médiateur ni adresse de boutique, sans vendeur renseigné
+      const LG = require('../lib/comptoir/vitrine/legal');
+      // le médiateur : son nom et son site, écrits sans lien (seules les adresses de la boutique deviennent des liens)
+      const avecMed = LG.contratTexte({ prenom: 'Ana', nom: 'Roux', forme: 'EI', adresse: '1 rue A', cp: '75001', ville: 'Paris', siret: '12345678901234', email: 'ana@exemple.fr' }, { retours_jours: 14, mediateur: { nom: 'CM2C', url: 'https://www.cm2c.net/' } }, 'https://comptoir-boutiques.vercel.app/b/lumo/');
+      const hMed = COURRIEL.annexe(avecMed, col0(), 'https://comptoir-boutiques.vercel.app/b/lumo/').replace(/\u00a0/g, ' ');
+      egal([/le médiateur de la consommation dont nous relevons : CM2C \(www\.cm2c\.net\)\./.test(avecMed), /allongeons/.test(avecMed), /Le vendeur : Ana Roux, entrepreneur individuel \(EI\), 1 rue A, 75001 Paris, SIRET 12345678901234, ana@exemple\.fr\./.test(avecMed), /CM2C \(www\.cm2c\.net\)/.test(hMed), /href="https?:\/\/www\.cm2c\.net/.test(hMed), (hMed.match(/href="[^"]+"/g) || []).every((x) => /^href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\//.test(x)), (hMed.match(/href=/g) || []).length],
+        [true, false, true, true, false, true, 2], 'le médiateur est nommé avec son site, sans lien ; un délai de 14 jours ne parle pas d\'allongement ; seules les adresses de la boutique sont des liens');
+      const nu = LG.contratTexte(null, { retours_jours: 14, mediateur: { nom: '' } }, '');
+      egal([/Le vendeur/.test(nu), /médiateur/.test(nu), /conditions générales/.test(nu), /Dites-le-nous par email, ou avec le formulaire ci-dessous\./.test(nu), /allongeons/.test(nu), /À l'attention de notre service client :/.test(nu), COURRIEL.annexe('', col0(), null)], [false, false, false, true, false, true, ''], 'sans vendeur, sans médiateur, sans adresse : le rappel se réduit à ce qui est vrai, et une annexe vide ne laisse rien');
+    }
     // les couleurs : le bouton de la boutique si son texte s'y lit, des liens lisibles sur blanc
     const TH = require('../lib/sites/theme'), bq0 = await db.one('hq_boutiques', { eq: { id } }), col = COURRIEL.couleurs(bq0);
     vrai(TH.contraste(col.surBtn, col.btn) >= 4.5 && TH.contraste(col.lien, '#ffffff') >= 4.5 && TH.contraste(col.encre, '#ffffff') >= 7 && TH.contraste(col.doux, '#ffffff') >= 4.5, 'bouton, liens, texte et texte doux : tous lisibles (contrastes vérifiés)');
