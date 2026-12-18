@@ -208,7 +208,9 @@ async function lecture(req, res, db, q) {
     if (!p) return json(res, 404, { erreur: 'Ce lien de facture n\'est pas reconnu.' });
     res.statusCode = 200;
     res.setHeader('Content-Type', 'application/pdf');
-    res.setHeader('Content-Disposition', 'inline; filename="' + (p.type === 'avoir' ? 'avoir-' : 'facture-') + p.numero + '.pdf"');
+    // (en téléchargement : la tour envoie une politique de sécurité stricte sur toutes ses réponses, et un PDF affiché
+    // dans l'onglet ne s'ouvre pas partout sous cette politique ; un fichier téléchargé s'ouvre toujours)
+    res.setHeader('Content-Disposition', 'attachment; filename="' + (p.type === 'avoir' ? 'avoir-' : 'facture-') + p.numero + '.pdf"');
     res.setHeader('Cache-Control', 'private, no-store');
     res.setHeader('X-Robots-Tag', 'noindex');
     return res.end(FA.pdf(p));
