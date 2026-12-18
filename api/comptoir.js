@@ -440,6 +440,11 @@ function fusionReglages(avant, e) {
     const u = String(e.mediateur.url || '').trim();
     r.mediateur = { nom: texte(e.mediateur.nom, 120), url: /^https:\/\/[^\s<>"]{4,200}$/.test(u) ? u : '' };
   }
+  // la sécurité du produit : ce que le fournisseur a donné (rien n'est complété ni deviné)
+  if (e.securite && typeof e.securite === 'object') {
+    const qui = (x) => ({ nom: texte((x || {}).nom, 120), adresse: texte((x || {}).adresse, 240), email: String((x || {}).email || '').trim().slice(0, 254) });
+    r.securite = K.securiteDe({ securite: { fabricant: qui(e.securite.fabricant), hors_ue: e.securite.hors_ue !== false, responsable: qui(e.securite.responsable), reference: texte(e.securite.reference, 80), avertissements: nettoie(String(e.securite.avertissements || '')).slice(0, 1500) } });
+  }
   return r;
 }
 function fusionImages(avant, e) {
@@ -930,7 +935,7 @@ async function action(req, res, db, e) {
     await db.update('hq_boutiques', { reglages, updated_at: iso() }, { eq: { id: b.id } });
     b = Object.assign({}, b, { reglages });
     const r = await enLigneTouchee(db, b, e.ouvrir ? 'ventes ouvertes' : 'ventes fermées');
-    return json(res, 200, { ok: true, publication: r ? r.resume : null, alerte: e.ouvrir && !r0.mediateur.nom ? 'Pense au médiateur de la consommation (obligatoire pour vendre aux particuliers) : Réglages de la boutique.' : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+    return json(res, 200, { ok: true, publication: r ? r.resume : null, alerte: e.ouvrir ? ([!r0.mediateur.nom ? 'Pense au médiateur de la consommation (obligatoire pour vendre aux particuliers) : Réglages de la boutique.' : null, K.securiteManque(b).length ? 'La fiche ne donne pas encore toutes les informations de sécurité du produit (obligatoires dans l\'Union européenne) : il manque ' + K.securiteManque(b).join(', ') + '. Onglet Vente.' : null].filter(Boolean).join(' ') || null) : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
   }
   if (op === 'archiver') {
     const etait = b.statut;

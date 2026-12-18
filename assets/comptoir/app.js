@@ -713,13 +713,34 @@
       '<label class="champ"><span>Préparation avant expédition</span><div class="avec-unite"><input name="preparation_jours" type="number" min="0" max="10" value="' + esc(r.preparation_jours) + '"><span>jours ouvrés</span></div></label></div>' +
       '<label class="champ"><span>Email de contact affiché</span><input name="email" type="email" value="' + esc(r.email || '') + '" placeholder="' + esc((S.d.vendeur || {}).email || 'contact@…') + '"><small>Sinon, celui du vendeur (Réglages).</small></label>' +
       '<h3 class="titre-bloc">Médiateur de la consommation</h3><p class="petit doux">Obligatoire pour vendre aux particuliers. Adhésion annuelle auprès d\'un médiateur agréé (ex. CM2C, Medicys), puis son nom et son site ici : ils s\'affichent dans les CGV.</p>' +
-      '<div class="grille-2"><label class="champ"><span>Nom du médiateur</span><input name="mediateur_nom" maxlength="120" value="' + esc((r.mediateur || {}).nom || '') + '"></label><label class="champ"><span>Son site</span><input name="mediateur_url" type="url" value="' + esc((r.mediateur || {}).url || '') + '" placeholder="https://…"></label></div></form>';
+      '<div class="grille-2"><label class="champ"><span>Nom du médiateur</span><input name="mediateur_nom" maxlength="120" value="' + esc((r.mediateur || {}).nom || '') + '"></label><label class="champ"><span>Son site</span><input name="mediateur_url" type="url" value="' + esc((r.mediateur || {}).url || '') + '" placeholder="https://…"></label></div>' + blocSecurite(b) + '</form>';
+  }
+  // La sécurité du produit (règlement (UE) 2023/988) : ce que le fournisseur donne, affiché sur la fiche du produit
+  function messageFournisseur(b) {
+    const ap = b.appro || {}, nom = (b.produit || {}).nom_generique || (b.contenu || {}).titre_produit || b.nom;
+    return 'Hello,\n\nI sell this product to consumers in the European Union: ' + nom + (ap.pid ? ' (CJ product ID: ' + ap.pid + ')' : '') + '.\n\nUnder Regulation (EU) 2023/988 on general product safety (Article 19), my online offer must show:\n1. the manufacturer\'s name (or registered trade name or trade mark), postal address and e-mail address;\n2. if the manufacturer is not established in the EU: the name, postal address and e-mail address of the responsible person established in the EU (authorised representative, importer or fulfilment service provider);\n3. the product type, model or batch reference;\n4. any warnings and safety information that come with the product.\n\nCould you send me this information? Thank you.';
+  }
+  function blocSecurite(b) {
+    const s = (b.reglages || {}).securite || { fabricant: {}, responsable: {}, hors_ue: true }, manque = b.securite_manque || [];
+    const champ = (n, label, val, attrs) => '<label class="champ"><span>' + label + '</span><input name="' + n + '" value="' + esc(val || '') + '"' + (attrs || '') + '></label>';
+    return '<h3 class="titre-bloc">Sécurité du produit <span class="pill ' + (manque.length ? 'rouge">À compléter' : 'vert">Complète') + '</span></h3>' +
+      '<p class="petit doux">Obligatoire pour vendre dans l\'Union européenne (règlement 2023/988) : la fiche du produit doit donner le fabricant et, s\'il est établi hors de l\'Union, une personne responsable dans l\'Union. Ces informations viennent du fournisseur : rien ne s\'invente ici. Elles s\'affichent sur la fiche, dans « Sécurité du produit ».</p>' +
+      (manque.length ? '<p class="petit"><strong>Il manque ' + esc(manque.join(', ')) + '.</strong></p>' : '') +
+      '<div class="grille-2">' + champ('sec_fab_nom', 'Fabricant (nom ou marque)', s.fabricant.nom, ' maxlength="120"') + champ('sec_fab_email', 'Son adresse électronique', s.fabricant.email, ' type="email"') + '</div>' +
+      champ('sec_fab_adresse', 'Son adresse postale', s.fabricant.adresse, ' maxlength="240"') +
+      '<label class="case"><input type="checkbox" name="sec_hors_ue"' + (s.hors_ue !== false ? ' checked' : '') + '> Le fabricant est établi hors de l\'Union européenne</label>' +
+      '<div data-sec-resp' + (s.hors_ue !== false ? '' : ' hidden') + '><div class="grille-2">' + champ('sec_resp_nom', 'Personne responsable dans l\'UE', s.responsable.nom, ' maxlength="120"') + champ('sec_resp_email', 'Son adresse électronique', s.responsable.email, ' type="email"') + '</div>' +
+      champ('sec_resp_adresse', 'Son adresse postale (dans l\'Union)', s.responsable.adresse, ' maxlength="240"') + '</div>' +
+      champ('sec_reference', 'Référence du produit (modèle, lot)', s.reference, ' maxlength="80"') +
+      '<label class="champ"><span>Avertissements et consignes de sécurité</span><textarea name="sec_avertissements" rows="3" maxlength="1500" placeholder="Ceux qui figurent sur le produit, son emballage ou sa notice, en français.">' + esc(s.avertissements || '') + '</textarea></label>' +
+      '<details class="groupe"><summary>Demander ces informations au fournisseur</summary><p class="petit doux">Un message prêt à envoyer (en anglais) : colle-le dans la discussion avec ton fournisseur.</p><pre class="modale-extrait" data-msg-fournisseur>' + esc(messageFournisseur(b)) + '</pre><div class="video-actions"><button type="button" class="btn" data-action="copier-fournisseur">Copier le message</button></div></details>';
   }
   async function enregistrerVente() {
     const f = $('[data-form="vente"]');
     const pays = $$('input[name="pays"]:checked', f).map((x) => x.value);
     if (!pays.length) { toast('Coche au moins un pays.', 'ko'); return; }
-    return sauver({ reglages: { pays, retours_jours: Number(f.retours_jours.value), preparation_jours: Number(f.preparation_jours.value), email: f.email.value.trim(), mediateur: { nom: f.mediateur_nom.value.trim(), url: f.mediateur_url.value.trim() } } }, 'Réglages enregistrés');
+    const securite = f.sec_fab_nom ? { fabricant: { nom: f.sec_fab_nom.value.trim(), adresse: f.sec_fab_adresse.value.trim(), email: f.sec_fab_email.value.trim() }, hors_ue: f.sec_hors_ue.checked, responsable: { nom: f.sec_resp_nom.value.trim(), adresse: f.sec_resp_adresse.value.trim(), email: f.sec_resp_email.value.trim() }, reference: f.sec_reference.value.trim(), avertissements: f.sec_avertissements.value.trim() } : undefined;
+    return sauver({ reglages: { pays, retours_jours: Number(f.retours_jours.value), preparation_jours: Number(f.preparation_jours.value), email: f.email.value.trim(), mediateur: { nom: f.mediateur_nom.value.trim(), url: f.mediateur_url.value.trim() }, securite } }, 'Réglages enregistrés');
   }
 
   async function sauver(patch, message) {
@@ -1410,6 +1431,8 @@
     }
   });
   document.addEventListener('change', async (e) => {
+    // la personne responsable dans l'Union ne se demande que pour un fabricant établi ailleurs
+    if (e.target.matches('input[name="sec_hors_ue"]')) { const z = $('[data-sec-resp]'); if (z) z.hidden = !e.target.checked; }
     if (e.target.matches('[data-videos-auto]')) {
       try { const r = await agir('videos_auto', { actif: e.target.checked }); S.d.moi.videos_auto = r.videos_auto; toast(r.videos_auto ? 'Kenza préparera les pubs sans attendre' : 'Kenza attendra ton accord', 'ok'); }
       catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
@@ -1562,6 +1585,7 @@
       return;
     }
     if (act === 'registres-annee') { a.disabled = true; return chargerRegistres(Number(a.dataset.annee)); }
+    if (act === 'copier-fournisseur') { const z = $('[data-msg-fournisseur]'); try { await navigator.clipboard.writeText(z.textContent); toast('Message copié', 'ok'); } catch (x) { const sel = getSelection(), rg = document.createRange(); rg.selectNodeContents(z); sel.removeAllRanges(); sel.addRange(rg); toast('Sélectionné : copie-le avec Ctrl+C', 'ok'); } return; }
     // « Prêt à vendre ? » : aller au réglage (une section de la page, une boutique et son onglet, le Pilotage)
     if (act === 'pret-aller') {
       const d = a.dataset, viser = (id) => { const z = id && document.getElementById(id); if (z) { z.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); const champ = z.querySelector('input, select, button'); if (champ) champ.focus({ preventScroll: true }); } };

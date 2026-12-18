@@ -2890,10 +2890,11 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     let pr = (await api('GET', { op: 'accueil' })).d.pret;
     const pt = (id) => pr.points.find((x) => x.id === id);
     // (les autres boutiques du compte reçoivent un médiateur, pour partir d'une liste propre)
-    for (const x of await db.select('hq_boutiques', { eq: { createur_id: cL.id } })) if (!K.reglagesDe(x).mediateur.nom) await db.update('hq_boutiques', { reglages: Object.assign({}, x.reglages || {}, { mediateur: { nom: 'CM2C', url: 'https://www.cm2c.net' } }) }, { eq: { id: x.id } });
+    const SECU = { fabricant: { nom: 'Shenzhen Lumo Lighting Co., Ltd.', adresse: '12 Keji Road, Nanshan, Shenzhen, Chine', email: 'safety@lumo-lighting.example' }, hors_ue: true, responsable: { nom: 'EU Rep Services GmbH', adresse: 'Musterstraße 1, 10115 Berlin, Allemagne', email: 'gpsr@eurep.example' }, reference: 'LL-CLIP-01', avertissements: 'Ne pas regarder la LED en face.\nTenir hors de portée des enfants de moins de 3 ans.' };
+    for (const x of await db.select('hq_boutiques', { eq: { createur_id: cL.id } })) await db.update('hq_boutiques', { reglages: Object.assign({}, x.reglages || {}, { securite: SECU }, K.reglagesDe(x).mediateur.nom ? {} : { mediateur: { nom: 'CM2C', url: 'https://www.cm2c.net' } }) }, { eq: { id: x.id } });
     pr = (await api('GET', { op: 'accueil' })).d.pret;
-    egal([pr.points.map((x) => x.id), pr.points.filter((x) => x.groupe === 'vendre').length, pt('vendeur').fait, pt('emails').fait, pt('hebergement').fait, pt('chaine').fait, pt('mediateur').fait, pr.total],
-      [['vendeur', 'stripe', 'emails', 'hebergement', 'mediateur', 'chaine', 'claude', 'fal', 'cj', 'usine', 'reseaux'], 6, true, true, true, true, true, 11], 'la liste : six points pour vendre, cinq pour que l\'équipe travaille ; chacun dit son état');
+    egal([pr.points.map((x) => x.id), pr.points.filter((x) => x.groupe === 'vendre').length, pt('vendeur').fait, pt('emails').fait, pt('hebergement').fait, pt('chaine').fait, pt('mediateur').fait, pt('securite').fait, pr.total],
+      [['vendeur', 'stripe', 'emails', 'hebergement', 'mediateur', 'securite', 'chaine', 'claude', 'fal', 'cj', 'usine', 'reseaux'], 7, true, true, true, true, true, true, 12], 'la liste : sept points pour vendre, cinq pour que l\'équipe travaille ; chacun dit son état');
     // la clé Stripe d'essai : dit clairement, et compte comme « à faire » avant de vendre pour de vrai
     egal([pt('stripe').fait, pr.essai, /Clé d'essai branchée : les paiements sont fictifs/.test(pt('stripe').detail), pr.pret, pr.reste, pr.reste_noms], [false, true, true, false, 1, ['Le paiement (Stripe)']], 'une clé Stripe d\'essai : les paiements sont fictifs, c\'est dit, et il reste un point avant de vendre pour de vrai');
     egal(JSON.stringify(pr).indexOf(P.cleDe(cL).cle) < 0 && !/sk_|rk_/.test(JSON.stringify(pr)), true, 'la liste ne porte jamais une clé');
@@ -2905,7 +2906,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const branchee = M.branchee; M.branchee = () => false;
     pr = (await api('GET', { op: 'accueil' })).d.pret;
     egal([pt('vendeur').fait, /Il manque le numéro SIRET/.test(pt('vendeur').detail), pt('vendeur').ou, pt('mediateur').fait, /1 boutique ne l'a pas : Lumo/.test(pt('mediateur').detail), pt('mediateur').ou, pt('emails').fait, /HQ_MAIL_USER et HQ_MAIL_PASS/.test(pt('emails').detail), pr.reste],
-      [false, true, { vue: 'reglages', ancre: 'rg-vendeur' }, false, true, { vue: 'boutique', id: idB, onglet: 'vente' }, false, true, 4], 'ce qui manque est nommé (le SIRET, la boutique sans médiateur, les variables de la boîte), avec le chemin pour le régler');
+      [false, true, { vue: 'reglages', ancre: 'rg-vendeur' }, false, true, { vue: 'boutique', id: idB, onglet: 'reglages' }, false, true, 4], 'ce qui manque est nommé (le SIRET, la boutique sans médiateur, les variables de la boîte), avec le chemin pour le régler');
     // sans boîte mail, les ventes ne s'ouvrent pas : le client ne recevrait pas la confirmation de sa commande
     await db.update('hq_config', { value: vAvant }, { eq: { key: 'comptoir:vendeur:' + cL.id } });
     const ventesAvant = K.reglagesDe(bAvant).ventes;
@@ -2925,13 +2926,13 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // une clé réelle : tout est branché
     const sAvant = (await db.one('hq_createurs', { eq: { id: cL.id } })).secrets;
     const direct = await PRET.points(db, Object.assign({}, cL, { secrets: Object.assign({}, sAvant, { claude: sAvant.claude || { c: 'x' }, fal: sAvant.fal || { c: 'x' } }) }));
-    egal([direct.points.find((x) => x.id === 'claude').fait, direct.points.find((x) => x.id === 'fal').fait, direct.total, direct.faits <= direct.total], [true, true, 11, true], 'les clés de l\'équipe se lisent sur le compte');
+    egal([direct.points.find((x) => x.id === 'claude').fait, direct.points.find((x) => x.id === 'fal').fait, direct.total, direct.faits <= direct.total], [true, true, 12, true], 'les clés de l\'équipe se lisent sur le compte');
     // un autre compte a sa propre liste
     const cookieL = COOKIE;
     await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
     const pz = (await api('GET', { op: 'accueil' })).d.pret;
     COOKIE = cookieL;
-    egal([!!pz, pz && pz.points.length, pz && /Lumo/.test(JSON.stringify(pz))], [true, 11, false], 'un autre compte lit sa propre liste, sans rien de celle de Louis');
+    egal([!!pz, pz && pz.points.length, pz && /Lumo/.test(JSON.stringify(pz))], [true, 12, false], 'un autre compte lit sa propre liste, sans rien de celle de Louis');
   }
 
   /* 6 quaterdecies. La confirmation de commande ne se perd pas : si l'email ne part pas, le passage régulier le reprend */
@@ -3062,6 +3063,44 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal(await CMDx.relancerConfirmations(db, Date.now() + 200000), { parties: 0, echecs: 0 }, 'sans boîte mail, rien n\'est tenté');
     M.branchee = br;
     for (const x of [k1, k2, k3]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: x.id } });
+  }
+
+  /* 6 quindecies. La sécurité du produit (règlement (UE) 2023/988, article 19) : le fabricant, la personne responsable
+     dans l'Union, la référence, les avertissements ; saisis par Louis, affichés sur la fiche, jamais inventés */
+  {
+    const idB = (await db.one('hq_boutiques', { eq: { slug: 'lumo' } })).id;
+    const avant = (await db.one('hq_boutiques', { eq: { id: idB } })).reglages;
+    egal([K.securiteManque({ reglages: {} }).length, K.securiteManque({ reglages: { securite: { fabricant: { nom: 'Atelier', adresse: '1 rue A, Lyon', email: 'a@b.fr' }, hors_ue: false } } }), K.securiteManque({ reglages: { securite: { fabricant: { nom: 'X Co.', adresse: 'Shenzhen', email: 'x@y.com' }, hors_ue: true, responsable: { nom: 'Rep', adresse: 'Berlin', email: '' } } } })],
+      [4, [], ['la personne responsable dans l\'Union européenne (nom, adresse postale, adresse électronique)']], 'ce qui manque est nommé ; un fabricant établi dans l\'Union n\'a pas besoin de personne responsable ; une personne responsable sans adresse électronique ne suffit pas');
+    // une fiche vide : rien ne s'affiche sur la boutique (rien n'est inventé), et la page de Louis dit ce qui manque
+    r = await api('POST', { op: 'modifier', id: idB, reglages: { securite: { fabricant: {}, hors_ue: true, responsable: {} } } });
+    let page = (await api('GET', { op: 'apercu', id: idB })).d.html;
+    egal([r.code, r.d.boutique.securite_manque.length, /Sécurité du produit/.test(page), /Fabricant/.test(page)], [200, 4, false, false], 'sans information, la fiche du produit ne dit rien sur la sécurité (rien n\'est inventé) et la page de Louis liste ce qui manque');
+    // Louis saisit ce que le fournisseur a donné : la fiche l'affiche
+    r = await api('POST', { op: 'modifier', id: idB, reglages: { securite: { fabricant: { nom: '  Shenzhen Lumo Lighting Co., Ltd. ', adresse: '12 Keji Road, Nanshan, Shenzhen, Chine', email: 'safety@lumo-lighting.example' }, hors_ue: true, responsable: { nom: 'EU Rep Services GmbH', adresse: 'Musterstraße 1, 10115 Berlin, Allemagne', email: 'gpsr@eurep.example' }, reference: 'LL-CLIP-01', avertissements: 'Ne pas regarder la LED en face.\nTenir hors de portée des enfants de moins de 3 ans.\n\n<script>alert(1)</script>' } } });
+    page = (await api('GET', { op: 'apercu', id: idB })).d.html;
+    const bloc = (/<summary>Sécurité du produit[\s\S]*?<\/details>/.exec(page) || [''])[0];
+    egal([r.code, r.d.boutique.securite_manque, r.d.boutique.reglages.securite.fabricant.nom, /<dt>Fabricant<\/dt><dd>Shenzhen Lumo Lighting Co\., Ltd\., 12 Keji Road, Nanshan, Shenzhen, Chine, safety@lumo-lighting\.example<\/dd>/.test(bloc), /<dt>Personne responsable dans l'Union européenne<\/dt><dd>EU Rep Services GmbH, Musterstraße 1, 10115 Berlin, Allemagne, gpsr@eurep\.example<\/dd>/.test(bloc), /<dt>Référence du produit<\/dt><dd>LL-CLIP-01<\/dd>/.test(bloc), /Avertissements et consignes de sécurité :<\/strong><br>Ne pas regarder la LED en face\.<br>Tenir hors de portée des enfants de moins de 3 ans\./.test(bloc), /<script>alert/.test(page)],
+      [200, [], 'Shenzhen Lumo Lighting Co., Ltd.', true, true, true, true, false], 'la fiche affiche le fabricant, la personne responsable dans l\'Union, la référence et les avertissements, tels que saisis (et échappés)');
+    // la section vient avant « Livraison et retours », dans les mêmes volets
+    egal(page.indexOf('<summary>Sécurité du produit') > 0 && page.indexOf('<summary>Sécurité du produit') < page.indexOf('<summary>Livraison et retours'), true, 'elle se range avec les autres volets de la fiche, avant la livraison');
+    // un fabricant établi dans l'Union : la personne responsable ne s'affiche pas, même si un ancien nom traîne
+    r = await api('POST', { op: 'modifier', id: idB, reglages: { securite: { fabricant: { nom: 'Atelier du Rhône', adresse: '3 quai A, 69002 Lyon', email: 'contact@atelier.example' }, hors_ue: false, responsable: { nom: 'EU Rep Services GmbH', adresse: 'Berlin', email: 'gpsr@eurep.example' }, reference: '', avertissements: '' } } });
+    page = (await api('GET', { op: 'apercu', id: idB })).d.html;
+    egal([r.d.boutique.securite_manque, /Personne responsable dans l/.test(page), /Atelier du Rhône, 3 quai A, 69002 Lyon, contact@atelier\.example/.test(page), /Référence du produit/.test(page), /Avertissements/.test(page)], [[], false, true, false, false], 'un fabricant établi dans l\'Union : pas de personne responsable affichée ; une référence ou des avertissements vides ne laissent pas de ligne vide');
+    // une adresse électronique qui n'en est pas une n'est pas gardée ; un autre réglage ne touche pas à la sécurité
+    r = await api('POST', { op: 'modifier', id: idB, reglages: { securite: { fabricant: { nom: 'X', adresse: 'Y', email: 'pas une adresse' }, hors_ue: false, responsable: {} } } });
+    egal([r.d.boutique.reglages.securite.fabricant.email, r.d.boutique.securite_manque], ['', ['l\'adresse électronique du fabricant']], 'une adresse électronique mal écrite n\'est pas gardée, et elle est réclamée');
+    r = await api('POST', { op: 'modifier', id: idB, reglages: { preparation_jours: 2 } });
+    egal([r.d.boutique.reglages.securite.fabricant.nom, r.d.boutique.reglages.preparation_jours], ['X', 2], 'enregistrer un autre réglage ne touche pas à la sécurité du produit');
+    // ouvrir les ventes avec une fiche incomplète : possible, mais c'est dit ; « Prêt à vendre ? » le compte
+    const ouvertes = K.reglagesDe(await db.one('hq_boutiques', { eq: { id: idB } })).ventes;
+    await api('POST', { op: 'ventes', id: idB, ouvrir: false });
+    r = await api('POST', { op: 'ventes', id: idB, ouvrir: true });
+    const pr2 = (await api('GET', { op: 'accueil' })).d.pret, ps = pr2.points.find((x) => x.id === 'securite');
+    egal([r.code, /informations de sécurité du produit \(obligatoires dans l'Union européenne\) : il manque l'adresse électronique du fabricant/.test(r.d.alerte || ''), ps.fait, /1 fiche est incomplète : Lumo\. Sur Lumo, il manque l'adresse électronique du fabricant/.test(ps.detail), ps.ou], [200, true, false, true, { vue: 'boutique', id: idB, onglet: 'reglages' }], 'les ventes s\'ouvrent, mais l\'oubli est dit ; « Prêt à vendre ? » compte la fiche incomplète et mène à l\'onglet Vente');
+    if (!ouvertes) await api('POST', { op: 'ventes', id: idB, ouvrir: false });
+    await db.update('hq_boutiques', { reglages: Object.assign({}, (await db.one('hq_boutiques', { eq: { id: idB } })).reglages, { securite: avant.securite, preparation_jours: avant.preparation_jours }) }, { eq: { id: idB } });
   }
 
   // les essais en rafale
