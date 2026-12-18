@@ -3859,7 +3859,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     UPX.mesures['cpt-' + id + '-' + p1.id + '-1'] = { success: true, platforms: { tiktok: { success: true, post_url: 'https://tiktok.test/post/x', post_metrics: { views: 12400, likes: 830, comments: 41, shares: 120 } }, instagram: { success: true, post_metrics: { reach: 2100, views: 3200, likes: 210, comments: 12, shares: 30, saves: 64 } }, youtube: { success: true, post_metrics: { views: 950, likes: 40, comments: 2, favorites: 0 } }, facebook: { success: false, post_metrics_error: 'not available' } } };
     await RX.tick(db, Date.now() + 120000, urlDe);
     pp = (await etatR()).posts.find((x) => x.id === p1.id);
-    await db.upsert('hq_comptoir_stats', { boutique_id: id, jour: new Date().toISOString().slice(0, 10), compteurs: Object.assign({}, ((await db.one('hq_comptoir_stats', { eq: { boutique_id: id, jour: new Date().toISOString().slice(0, 10) } })) || {}).compteurs || {}, { 'src:tiktok': 37, 'src:instagram': 9 }) }, { onConflict: 'boutique_id,jour' });
+    // (le jour des compteurs est celui de Paris, comme dans la boutique : entre 23 h et minuit UTC ce n'est pas le jour UTC)
+    const jourCpt = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' });
+    await db.upsert('hq_comptoir_stats', { boutique_id: id, jour: jourCpt, compteurs: Object.assign({}, ((await db.one('hq_comptoir_stats', { eq: { boutique_id: id, jour: jourCpt } })) || {}).compteurs || {}, { 'src:tiktok': 37, 'src:instagram': 9 }) }, { onConflict: 'boutique_id,jour' });
     rx = await vueR();
     egal([pp.releves, pp.stats.tiktok.vues, pp.stats.instagram.enregistrements, pp.stats.youtube.vues, pp.stats.facebook, rx.bilan.total.vues, rx.bilan.pubs[0].pub, rx.bilan.reseaux.tiktok.vues, rx.visites],
       [1, 12400, 64, 950, undefined, 12400 + 3200 + 950, 1, 12400, { tiktok: 37, instagram: 9 }], 'les chiffres : vues, j\'aime, partages par réseau (un réseau sans chiffre reste vide), le bilan par pub, et les visites amenées à la boutique');
@@ -4155,7 +4157,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await client({ op: 'vu', boutique: 'inconnue', ev: 'vue' }, '91.1.1.3');
   egal(r.code, 204, 'le compteur répond vide, toujours');
   r = await api('GET', { op: 'stats', id });
-  const cpt = r.d.jours[0].compteurs;
+  const cpt = r.d.jours.find((x) => x.jour === new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' })).compteurs;
   egal([cpt.vues, cpt['src:google'], cpt['src:tiktok_ads'], cpt.paniers, cpt['page:accueil']], [2, 1, 1, 1, 1], 'vues, sources, paniers, par jour');
   vrai(!JSON.stringify(db.tables.hq_comptoir_stats).match(/91\.1\.1/), 'aucune adresse gardée dans les compteurs');
 
