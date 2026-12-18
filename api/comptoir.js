@@ -31,14 +31,39 @@ const CJ = require('../lib/comptoir/cj');
 const CRO = require('../lib/comptoir/equipe/croissance');
 const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
+const RU = require('../lib/comptoir/equipe/rushes');
+const RX = require('../lib/comptoir/equipe/reseaux');
+const SAV = require('../lib/comptoir/equipe/sav');
+const AP = require('../lib/comptoir/equipe/appro');
+const PI = require('../lib/comptoir/pilotage');
+const RB = require('../lib/comptoir/remboursement');
+const AV = require('../lib/comptoir/avis');
+const RS = require('../lib/comptoir/retour-stock');
+const VS = require('../lib/comptoir/visite');
+const RL = require('../lib/comptoir/releve');
+const RG = require('../lib/comptoir/registres');
+const FA = require('../lib/comptoir/factures');
+const MAIL = require('../lib/mail');
+const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
 const { open } = require('../lib/db');
 const { court, nettoie } = require('../lib/util');
 
 const iso = () => new Date().toISOString();
 const json = (res, code, obj) => A.repondre(res, code, obj);
+// Une commande telle que la page de Louis la reçoit : son état chez le fournisseur, la date promise au client (si elle
+// est encore en route), le client prévenu d'un retard, et ce que Stripe a rendu
+// hote : l'adresse des boutiques en ligne (pour les liens des CGV dans les preuves d'un litige)
+function vuePro(x, b, cle, hote, pieces) {
+  const base = b && b.slug && hote ? 'https://' + hote + '/b/' + b.slug + '/' : null;
+  return Object.assign({}, x, { pieces: (pieces || []).map((p) => FA.vuePiece(p, '/api/comptoir')), appro: AP.publique(x), promis: b ? PI.promesse(x, b) : null, retard_prevenu: CMD.retardPrevenu(x), remboursement: RB.publique(x, cle), paiement: RL.publique(x, b, base, cle ? cle.mode : null) });
+}
+async function vueProDe(db, c, x) {
+  const b = await db.one('hq_boutiques', { eq: { id: x.boutique_id }, select: 'id,nom,slug,offre,reglages' }).catch(() => null);
+  return Object.assign(vuePro(x, b, P.cleDe(c), RL.litigeDe(x) ? (await PUB.lireEtat(db).catch(() => ({}))).hote : null, await FA.deCommande(db, x)), { boutique: b ? b.nom : '' });
+}
 const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
-const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 } };
+const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 }, avis_lire: { max: 30 }, avis_deposer: { max: 8 }, retour_stock: { max: 6 } };
 const POLICES = path.join(__dirname, '../lib/sites/polices');
 
 function corps(req) {
@@ -55,20 +80,76 @@ function repondrePublic(res, code, obj) {
   res.end(obj === null ? '' : JSON.stringify(obj));
 }
 
+/* ── upload-post : les profils du compte et leurs comptes reliés, gardés à côté de la clé ── */
+async function majProfils(db, c, profil) {
+  const r = await RX.profils(c);
+  const up = Object.assign({}, (c.secrets || {}).uploadpost);
+  const avant = up.comptoir || {};
+  const pages = Object.assign({}, avant.pages || {});
+  // les Pages Facebook du profil demandé (quand il a un compte Facebook relié)
+  const p = r.profils.find((x) => x.username === profil);
+  if (p && p.comptes.facebook) pages[p.username] = await RX.pagesFacebook(c, p.username).catch(() => pages[p.username] || []);
+  Object.keys(pages).forEach((k) => { if (!r.profils.some((x) => x.username === k)) delete pages[k]; });
+  up.comptoir = { plan: r.plan, limite: r.limite, profils: r.profils, pages, maj_le: iso() };
+  await db.update('hq_createurs', { secrets: Object.assign({}, c.secrets || {}, { uploadpost: up }), updated_at: iso() }, { eq: { id: c.id } });
+  return db.one('hq_createurs', { eq: { id: c.id } });
+}
+// la page d'upload-post où relier ses comptes (48 heures), avec le retour au Comptoir
+async function lienConnexionReseaux(c, profil, retour) {
+  if (!/^[A-Za-z0-9_.-]{3,40}$/.test(profil)) throw new Error('profil inconnu');
+  const d = await UPP.appel(UPP.cle(c), 'POST', '/uploadposts/users/generate-jwt', {
+    username: profil, redirect_url: retour, platforms: RX.ORDRE, language: 'fr',
+    connect_title: 'Relie les comptes de ta boutique', connect_description: 'Le Comptoir publiera les pubs de la boutique sur les comptes que tu relies ici.', redirect_button_text: 'Revenir au Comptoir'
+  });
+  if (!d.access_url || !/^https:\/\//.test(d.access_url)) throw new Error('upload-post n\'a pas rendu de lien');
+  return d.access_url;
+}
+
+/* ── un fil du service client, tel que la page le montre ── */
+async function vueFil(db, c, b, racine) {
+  const messages = await SAV.messagesDuFil(db, racine);
+  const f = await SAV.faits(db, b, racine, messages);
+  const s = racine.sav || {};
+  return {
+    fil: SAV.resumeFil(racine, messages.slice(1), b.nom), messages: messages.map(SAV.vueMessage),
+    sav: { categorie: s.categorie || null, categorie_nom: s.categorie_nom || null, resume: s.resume || null, urgence: s.urgence || null, besoin_louis: s.besoin_louis !== false, raison_louis: s.raison_louis || null, a_faire: s.a_faire || [], controle: s.controle || [],
+      brouillon: s.brouillon ? { sujet: s.brouillon.sujet, texte: s.brouillon.texte, consigne: s.brouillon.consigne || null } : null, erreur: s.erreur || null, note_boite: s.note_boite || null, envois: s.envois || [] },
+    faits: { commandes: f.commandes, autre_email: f.commandes_d_un_autre_email, introuvables: f.commandes_introuvables, politique: f.politique, liens: f.liens },
+    boite: MAIL.branchee(), signature: SAV.signature(b, c, false)
+  };
+}
+
 /* ── les boutiques du compte ── */
 async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
 async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
-  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b)), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
-  const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' } }).catch(() => 0);
+  const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
   const nr = await db.count('hq_comptoir_retractations', { eq: { boutique_id: b.id, statut: 'recue' } }).catch(() => 0);
-  return K.publique(b, {
-    liens, url: b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null, en_ligne: !!b.publie_le && b.statut === 'en_ligne',
+  const na = await db.count('hq_comptoir_avis', { eq: { boutique_id: b.id, statut: 'a_verifier' } }).catch(() => 0);
+  const urlBoutique = b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null;
+  const reseaux = RX.publique(b, c, urlBoutique);
+  reseaux.visites = reseaux.posts.length ? await RX.visites(db, b) : {};
+  const out = K.publique(b, {
+    liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
-    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b)
+    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
+  // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
+  const alma = out.chaine.find((x) => x.id === 'sav');
+  if (alma) { alma.etat = nm ? 'en_cours' : 'fait'; alma.note = nm ? nm + ' conversation' + (nm > 1 ? 's' : '') + ' à traiter' : null; }
+  // la ligne de Sami : les commandes payées de cette boutique qui ne sont pas encore parties chez le fournisseur
+  const sami = out.chaine.find((x) => x.id === 'approvisionnement');
+  if (sami) {
+    const ouvertes = await db.select('hq_commandes', { eq: { boutique_id: b.id }, in: { statut: ['payee', 'preparation'] }, select: 'id,statut,appro', limit: 300 }).catch(() => []);
+    const attente = ouvertes.filter((x) => ['paiement', 'payee', 'expediee', 'livree', 'commandee'].indexOf((x.appro || {}).etat) < 0).length;
+    sami.etat = attente ? 'en_cours' : out.appro.pret || nb ? 'fait' : 'attente';
+    sami.note = attente ? attente + ' commande' + (attente > 1 ? 's' : '') + ' à passer au fournisseur' : !out.appro.lie && out.appro.cle ? 'Produit à relier à sa fiche chez le fournisseur' : null;
+    out.appro.attente = attente;
+  }
+  return out;
 }
 async function contexteApercu(db, c, b) {
   const pub = await PUB.lireEtat(db);
@@ -118,6 +199,22 @@ async function lecture(req, res, db, q) {
     res.setHeader('Cache-Control', q.v === CLIENT.VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
     return res.end(CLIENT.JS);
   }
+  // Une facture ou un avoir, par son lien personnel (celui de la page de suivi du client, ou de la commande dans le
+  // Comptoir) : le PDF, tel qu'il a été émis
+  if (q.op === 'facture') {
+    const lim = await A.reserver(db, 'comptoir:facture:' + A.empreinteAdresse(A.cleAdresse(A.adresse(req))), { max: 40, blocage: 600, croissant: false });
+    if (lim.bloque) return json(res, 429, { erreur: 'Trop de demandes : réessayez dans quelques minutes.' });
+    const p = await FA.parLien(db, q.f);
+    if (!p) return json(res, 404, { erreur: 'Ce lien de facture n\'est pas reconnu.' });
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/pdf');
+    // (en téléchargement : la tour envoie une politique de sécurité stricte sur toutes ses réponses, et un PDF affiché
+    // dans l'onglet ne s'ouvre pas partout sous cette politique ; un fichier téléchargé s'ouvre toujours)
+    res.setHeader('Content-Disposition', 'attachment; filename="' + (p.type === 'avoir' ? 'avoir-' : 'facture-') + p.numero + '.pdf"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Robots-Tag', 'noindex');
+    return res.end(FA.pdf(p));
+  }
   if (q.op === 'etat') {
     const s = await AC.session(req, db).catch(() => ({ ok: false }));
     const c = s.ok ? s.createur : null;
@@ -133,17 +230,18 @@ async function lecture(req, res, db, q) {
     const chemins = liste.map((b) => K.resume(b).image).filter(Boolean);
     const liens = await IM.liens(chemins, 6 * 3600).catch(() => ({}));
     const cmd = await db.select('hq_commandes', { eq: { createur_id: c.id }, order: ['created_at.desc'], limit: 200, select: 'id,boutique_id,statut,montant,test,created_at' });
-    const nm = await db.count('hq_comptoir_messages', { eq: { createur_id: c.id, statut: 'nouveau' } }).catch(() => 0);
+    const nm = await db.count('hq_comptoir_messages', { eq: { createur_id: c.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
     const nr = await db.count('hq_comptoir_retractations', { eq: { createur_id: c.id, statut: 'recue' } }).catch(() => 0);
     const vendeur = await PUB.vendeurDe(db, c);
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
     const trente = Date.now() - 30 * 86400000;
     return json(res, 200, {
-      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
+      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, uploadpost: RX.connecte(c), uploadpost_fin: ((c.secrets || {}).uploadpost || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
       poles: K.POLES,
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
       chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm, retractations: nr },
       stripe: etatStripe(c), vendeur, vendeur_manque: L.manques(vendeur), hote: pub.hote || null,
+      pret: await require('../lib/comptoir/pret').points(db, c, { vendeur, boutiques: liste }).catch(() => null),
       equipe: K.EQUIPE, etapes: K.ETAPES, pays: K.PAYS, statuts: K.STATUTS, statuts_commande: K.STATUTS_COMMANDE, directions: directions()
     });
   }
@@ -157,6 +255,8 @@ async function lecture(req, res, db, q) {
     if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
     if (!b.contenu || !b.contenu.titre_produit || !b.da || !b.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand Basile a écrit les textes.' });
     const ctx = await contexteApercu(db, c, b);
+    ctx.avis = await AV.publics(db, b).catch(() => null);
+    ctx.alerte_retour = RS.proposee(b);
     return json(res, 200, { html: VT.rendrePage(b, ctx, String(q.page || 'accueil')) });
   }
   if (q.op === 'dossier') {
@@ -187,29 +287,100 @@ async function lecture(req, res, db, q) {
     const jours = await db.select('hq_comptoir_stats', { eq: { boutique_id: b.id }, gte: { jour: depuis }, order: 'jour.asc', limit: 40 }).catch(() => []);
     return json(res, 200, { jours: jours.map((x) => ({ jour: x.jour, compteurs: x.compteurs || {} })) });
   }
+  // les avis d'une boutique : ce qui est demandé, déposé, publié, à lire
+  if (q.op === 'avis') {
+    const b = okId(q.id) ? await db.one('hq_boutiques', { eq: { id: Number(q.id), createur_id: c.id } }) : null;
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    return json(res, 200, { avis: await AV.vueBoutique(db, c, b), boite: MAIL.branchee() });
+  }
   if (q.op === 'commandes') {
     const filtre = { createur_id: c.id };
     if (okId(q.id)) filtre.boutique_id = Number(q.id);
     const liste = await db.select('hq_commandes', { eq: filtre, order: ['created_at.desc'], limit: 300 });
-    const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug' });
+    const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug,appro,produit,offre,reglages' });
     const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
+    const parBoutique = new Map(bs.map((x) => [x.id, x]));
+    const cleStripe = P.cleDe(c);
+    const hoteBoutiques = liste.some((x) => RL.litigeDe(x)) ? (await PUB.lireEtat(db).catch(() => ({}))).hote : null;
+    // les factures et les avoirs des commandes de la liste
+    const piecesDe = new Map();
+    if (liste.length) for (const p of await db.select(FA.TABLE, { in: { commande_id: liste.map((x) => x.id) }, order: ['id.asc'], limit: 5000 }).catch(() => [])) { if (!piecesDe.has(p.commande_id)) piecesDe.set(p.commande_id, []); piecesDe.get(p.commande_id).push(p); }
+    // ce que la page doit savoir du fournisseur de chaque boutique (relié à CJ et prêt, ou à commander à la main)
+    const fournisseurs = Object.fromEntries(bs.map((x) => { const f = (x.produit || {}).fournisseur; return [x.id, { lie: !!AP.reglageDe(x).pid, pret: AP.pretPour(x), auto: AP.reglageDe(x).auto, manuel: f ? { nom: f.nom || null, url: f.url || null } : null }]; }));
     // les rétractations : celles à traiter d'abord, puis les 60 dernières traitées
     const ouvertes = await db.select('hq_comptoir_retractations', { eq: Object.assign({ statut: 'recue' }, filtre), order: ['recue_le.asc'], limit: 200 });
     const faites = await db.select('hq_comptoir_retractations', { eq: Object.assign({ statut: 'traitee' }, filtre), order: ['recue_le.desc'], limit: 60 });
     const rets = ouvertes.concat(faites).map((x) => vueRetractationPro(x, noms));
     const parCommande = new Map(rets.filter((x) => x.commande_id).map((x) => [x.commande_id, x]));
     return json(res, 200, {
-      commandes: liste.map((x) => Object.assign({}, x, { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
-      retractations: rets
+      commandes: liste.map((x) => Object.assign(vuePro(x, parBoutique.get(x.boutique_id), cleStripe, hoteBoutiques, piecesDe.get(x.id)), { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
+      retractations: rets, fournisseurs, cj: CJ.branche(c)
     });
   }
+  // Le pilotage : le bilan réel de la période (marge par commande, par boutique, par jour) et ce qui demande Louis
+  if (q.op === 'pilotage') {
+    const vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
+    const fuseau = C.reglagesDe(c).fuseau;
+    const bilan = await PI.bilan(db, c, { jours: Number(q.jours) || 30, vendeur, fuseau });
+    const battement = await require('../lib/comptoir/battement').etat(db).catch(() => null);
+    const alertes = await PI.alertes(db, c, { vendeur, fuseau, bilan, battement });
+    return json(res, 200, { bilan, alertes, battement, aujourdhui: PI.jourDe(Date.now(), fuseau), point_matin: (c.reglages || {}).comptoir_point_matin !== false, retard_auto: (c.reglages || {}).comptoir_retard_auto === true, boite: MAIL.branchee() });
+  }
+  // Les registres du micro-entrepreneur : le résumé de l'année mois par mois, et les deux fichiers (livre des
+  // recettes, registre des achats) pour une année ou un mois
+  if (q.op === 'registres' || q.op === 'registre') {
+    const fuseau = C.reglagesDe(c).fuseau, annee = q.annee || new Date().getFullYear();
+    try {
+      if (q.op === 'registres') {
+        const rg = await RG.resume(db, c, { annee, fuseau });
+        // les factures et les avoirs émis sur l'année, et par mois (la liasse à télécharger)
+        const ps = await db.select(FA.TABLE, { eq: { createur_id: c.id, annee: Number(rg.annee) }, select: 'type,emise_le,contenu', limit: 20000 }).catch(() => []);
+        const parMois = {};
+        for (const p of ps) { const m = FA.moisDe(p); parMois[m] = (parMois[m] || 0) + 1; }
+        rg.pieces = { factures: ps.filter((x) => x.type === 'facture').length, avoirs: ps.filter((x) => x.type === 'avoir').length, parties: Math.max(1, Math.ceil(ps.length / FA.PAR_LIASSE)), par_mois: parMois, par_fichier: FA.PAR_LIASSE, manque: FA.manques(await PUB.vendeurDe(db, c).catch(() => null)) };
+        return json(res, 200, { registres: rg, annees: Array.from({ length: 3 }, (x, k) => new Date().getFullYear() - k) });
+      }
+      const achats = q.quoi === 'achats', vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
+      const r = achats ? await RG.achats(db, c, { annee, mois: q.mois, fuseau }) : await RG.recettes(db, c, { annee, mois: q.mois, fuseau });
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="' + (achats ? 'registre-des-achats-' : 'livre-des-recettes-') + r.periode.prefixe + '.csv"');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end(achats ? RG.csvAchats(vendeur, r) : RG.csvRecettes(vendeur, r));
+    } catch (x) { return json(res, 400, { erreur: court(x && x.message, 200) }); }
+  }
+  // La liasse des factures et des avoirs d'un mois ou d'une année, en un PDF (pour le comptable)
+  if (q.op === 'factures_pdf') {
+    try {
+      const l = await FA.liasse(db, c, { annee: Number(q.annee || new Date().getFullYear()), mois: q.mois ? Number(q.mois) : null, partie: q.partie });
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'attachment; filename="' + l.nom + '"');
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.end(l.pdf);
+    } catch (x) { return json(res, 400, { erreur: court(x && x.message, 200) }); }
+  }
+  // Les messages des clients, rangés en fils (un client, une boutique, une conversation) : ceux qui attendent d'abord
   if (q.op === 'messages') {
     const filtre = { createur_id: c.id };
     if (okId(q.id)) filtre.boutique_id = Number(q.id);
-    const liste = await db.select('hq_comptoir_messages', { eq: filtre, order: ['created_at.desc'], limit: 300 });
+    const liste = await db.select('hq_comptoir_messages', { eq: filtre, order: ['id.desc'], limit: 600 });
     const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom' });
     const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
-    return json(res, 200, { messages: liste.map((x) => Object.assign({}, x, { boutique: noms[x.boutique_id] || '' })) });
+    const suites = {};
+    liste.filter((m) => m.fil).forEach((m) => { (suites[m.fil] = suites[m.fil] || []).unshift(m); });
+    const fils = liste.filter((m) => !m.fil).map((r) => SAV.resumeFil(r, suites[r.id], noms[r.boutique_id]));
+    const rang = (f) => (f.statut === 'clos' ? 3 : f.attend ? (f.urgence === 'haute' ? 0 : 1) : 2);
+    fils.sort((x, y) => rang(x) - rang(y) || Date.parse(y.dernier_le) - Date.parse(x.dernier_le));
+    return json(res, 200, { fils: fils.slice(0, 200), categories: SAV.CATEGORIES, boite: MAIL.branchee(), auto: !!(c.reglages || {}).comptoir_sav_auto, prevenir: (c.reglages || {}).comptoir_sav_prevenir !== false, attente: fils.filter((f) => f.attend).length });
+  }
+  // Un fil entier : ses messages, les faits qu'Alma a sous les yeux, son tri et son brouillon
+  if (q.op === 'fil') {
+    const racine = okId(q.id) ? await db.one('hq_comptoir_messages', { eq: { id: Number(q.id), createur_id: c.id } }) : null;
+    if (!racine || racine.fil) return json(res, 404, { erreur: 'conversation introuvable' });
+    const b = await db.one('hq_boutiques', { eq: { id: racine.boutique_id, createur_id: c.id } });
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    return json(res, 200, await vueFil(db, c, b, racine));
   }
   return json(res, 400, { erreur: 'opération inconnue' });
 }
@@ -268,6 +439,11 @@ function fusionReglages(avant, e) {
   if (e.mediateur && typeof e.mediateur === 'object') {
     const u = String(e.mediateur.url || '').trim();
     r.mediateur = { nom: texte(e.mediateur.nom, 120), url: /^https:\/\/[^\s<>"]{4,200}$/.test(u) ? u : '' };
+  }
+  // la sécurité du produit : ce que le fournisseur a donné (rien n'est complété ni deviné)
+  if (e.securite && typeof e.securite === 'object') {
+    const qui = (x) => ({ nom: texte((x || {}).nom, 120), adresse: texte((x || {}).adresse, 240), email: String((x || {}).email || '').trim().slice(0, 254) });
+    r.securite = K.securiteDe({ securite: { fabricant: qui(e.securite.fabricant), hors_ue: e.securite.hors_ue !== false, responsable: qui(e.securite.responsable), reference: texte(e.securite.reference, 80), avertissements: nettoie(String(e.securite.avertissements || '')).slice(0, 1500) } });
   }
   return r;
 }
@@ -351,6 +527,41 @@ async function action(req, res, db, e) {
     await db.remove('hq_config', { eq: { key: 'comptoir:cj:' + c.id } }).catch(() => null);
     return json(res, 200, { ok: true, cj: false });
   }
+  // upload-post : la clé du compte (la même que celle du studio), ses profils et leurs comptes reliés
+  if (op === 'cle_uploadpost') {
+    const r = await UPP.essayerCle(e.cle);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    const secrets = Object.assign({}, c.secrets || {}, { uploadpost: Object.assign(SEC.chiffrer(r.cle, 'uploadpost:' + c.id), { plan: r.plan, limite: r.limite, profils: r.profils }) });
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'upload-post branché (Comptoir)', 'se termine par ' + r.cle.slice(-4)), updated_at: iso() }, { eq: { id: c.id } });
+    c = await db.one('hq_createurs', { eq: { id: c.id } });
+    c = await majProfils(db, c).catch(() => c);
+    return json(res, 200, { ok: true, uploadpost: true, uploadpost_fin: r.cle.slice(-4), profils: (((c.secrets || {}).uploadpost || {}).comptoir || {}).profils || [] });
+  }
+  if (op === 'cle_uploadpost_supprimer') {
+    const attente = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,reseaux', limit: 200 }).catch(() => []);
+    if (attente.some((x) => ((x.reseaux || {}).posts || []).some((p) => p.etat === 'programmee' || p.etat === 'envoi'))) return json(res, 409, { erreur: 'Des publications sont programmées : annule-les d\'abord (onglet Réseaux de la boutique).' });
+    const secrets = Object.assign({}, c.secrets || {}); delete secrets.uploadpost;
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'upload-post retiré (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, uploadpost: false });
+  }
+  if (op === 'reseaux_profils' || op === 'reseaux_creer_profil' || op === 'reseaux_connecter') {
+    if (!RX.connecte(c)) return json(res, 409, { erreur: 'Branche d\'abord upload-post (Réglages du Comptoir).' });
+    try {
+      if (op === 'reseaux_connecter') {
+        // la page d'upload-post où Louis relie lui-même ses comptes (la tour ne voit jamais ses mots de passe)
+        const hote = String(req.headers['x-forwarded-host'] || req.headers.host || '').replace(/[^a-z0-9.:-]/gi, '');
+        return json(res, 200, { ok: true, url: await lienConnexionReseaux(c, String(e.profil || ''), 'https://' + hote + '/comptoir') });
+      }
+      if (op === 'reseaux_creer_profil') {
+        const nom = String(e.nom || '').trim();
+        if (!/^[A-Za-z0-9_.-]{3,40}$/.test(nom)) return json(res, 400, { erreur: 'Nom de profil : 3 à 40 lettres, chiffres, points ou tirets, sans espace.' });
+        await UPP.appel(UPP.cle(c), 'POST', '/uploadposts/users', { username: nom });
+      }
+      c = await majProfils(db, c, String(e.profil || e.nom || ''));
+      const up = ((c.secrets || {}).uploadpost || {}).comptoir || {};
+      return json(res, 200, { ok: true, profils: up.profils || [], pages: up.pages || {}, forfait: { plan: up.plan || null, limite: up.limite != null ? up.limite : null } });
+    } catch (x) { return json(res, 409, { erreur: RX.lisible(x) }); }
+  }
   if (op === 'budget') {
     const n = Number(e.budget_jour);
     if (!(n >= 0.05 && n <= C.BUDGET_MAX)) return json(res, 400, { erreur: 'Le budget du jour va de 0,05 à ' + C.BUDGET_MAX + ' $.' });
@@ -404,9 +615,75 @@ async function action(req, res, db, e) {
     let email = null;
     if (patch.statut === 'expediee' && e.prevenir !== false) {
       const bc = await db.one('hq_boutiques', { eq: { id: cmd.boutique_id } });
-      email = bc ? await prevenirExpedition(db, bc, Object.assign({}, cmd, patch)).catch((x) => 'non parti : ' + court(x.message, 120)) : null;
+      email = bc ? await CMD.expedierParEmail(db, bc, Object.assign({}, cmd, patch)).catch((x) => 'non parti : ' + court(x.message, 120)) : null;
     }
-    return json(res, 200, { ok: true, email, commande: await db.one('hq_commandes', { eq: { id: cmd.id } }) });
+    const apres = await db.one('hq_commandes', { eq: { id: cmd.id } });
+    return json(res, 200, { ok: true, email, commande: await vueProDe(db, c, apres) });
+  }
+  // Les avis : publier un avis retenu, refuser ou retirer un avis (avec un motif de la liste, dit au client), répondre
+  // en public, allumer ou éteindre la demande d'avis après la livraison
+  if (op === 'avis_moderer' || op === 'avis_repondre') {
+    if (!okId(e.avis)) return json(res, 404, { erreur: 'avis introuvable' });
+    try {
+      const a = op === 'avis_moderer' ? await AV.moderer(db, c, Number(e.avis), { action: String(e.action || ''), motif: String(e.motif || '') }) : await AV.repondre(db, c, Number(e.avis), e.texte);
+      const b = await db.one('hq_boutiques', { eq: { id: a.boutique_id, createur_id: c.id } });
+      return json(res, 200, { ok: true, email: a.email || null, avis: await AV.vueBoutique(db, c, b) });
+    } catch (x) { if (!(x instanceof AV.Refus)) throw x; return json(res, x.code === 404 ? 404 : 400, { erreur: court(x.message, 300) }); }
+  }
+  if (op === 'avis_demande') {
+    const actif = e.actif === true;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_avis_demande: actif }), journal: C.ligneJournal(c, actif ? 'Avis : demandés par email après la livraison' : 'Avis : plus de demande par email'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, demande: actif });
+  }
+  // Le remboursement par Stripe. « lire » relit chez Stripe ce qui a été payé et rendu (rien ne bouge) ; « faire » rend
+  // au client le montant que Louis a sous les yeux et qu'il vient de confirmer. La tour ne rembourse jamais seule.
+  if (op === 'remboursement_lire' || op === 'remboursement_faire') {
+    if (!okId(e.commande)) return json(res, 404, { erreur: 'commande introuvable' });
+    try {
+      const r = op === 'remboursement_lire' ? await RB.verifier(db, c, Number(e.commande))
+        : await RB.rembourser(db, c, Number(e.commande), { centimes: e.centimes, reste_vu: e.reste_vu, prevenir: e.prevenir !== false, motif: e.motif });
+      // un remboursement parti reçoit son avoir (et ce que la relecture a découvert chez Stripe aussi)
+      await FA.numeroter(db, c, { max: 10 }).catch(() => null);
+      return json(res, 200, { ok: true, commande: await vueProDe(db, c, r.commande), email: r.email || null, total: !!r.total, attente: r.attente || null, doute: !!r.doute });
+    } catch (x) {
+      if (!(x instanceof RB.Refus)) throw x;
+      const apres = x.commande || await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }).catch(() => null);
+      return json(res, x.code === 'introuvable' ? 404 : 409, { erreur: court(x.message, 400), code: x.code, commande: apres ? await vueProDe(db, c, apres) : null });
+    }
+  }
+  // Le relevé Stripe d'une commande, relu à la demande : ses frais réels, son niveau de risque, son litige s'il y en a un
+  if (op === 'releve_lire') {
+    if (!okId(e.commande)) return json(res, 404, { erreur: 'commande introuvable' });
+    try { return json(res, 200, { ok: true, commande: await vueProDe(db, c, await RL.relire(db, c, Number(e.commande))) }); }
+    catch (x) { return json(res, x && x.code === 'introuvable' ? 404 : 409, { erreur: x && x.statut === 403 ? 'Cette clé Stripe limitée ne peut pas lire les paiements (Payment Intents : lecture).' : x && x.statut === 401 ? 'Stripe refuse la clé : colle une clé valide dans Réglages.' : court(x && x.message, 300) }); }
+  }
+  // Sami, l'approvisionnement : le devis, la commande chez le fournisseur, son paiement (le clic de Louis, le montant
+  // qu'il a sous les yeux), l'annulation, la saisie à la main, le bac à sable
+  if (/^appro_(preparer|commander|payer|annuler|manuel|simuler|suivre)$/.test(op)) {
+    let cmd = okId(e.commande) ? await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }) : null;
+    if (!cmd) return json(res, 404, { erreur: 'commande introuvable' });
+    const bq = await db.one('hq_boutiques', { eq: { id: cmd.boutique_id, createur_id: c.id } });
+    if (!bq) return json(res, 404, { erreur: 'boutique introuvable' });
+    let extra = {};
+    try {
+      if (op === 'appro_preparer') cmd = await AP.preparer(db, c, bq, cmd);
+      else if (op === 'appro_commander') cmd = await AP.commander(db, c, bq, cmd, 'louis');
+      else if (op === 'appro_payer') cmd = await AP.payer(db, c, bq, cmd, { montant_usd: Number(e.montant_usd), par: 'louis' });
+      else if (op === 'appro_annuler') cmd = await AP.annuler(db, c, cmd);
+      else if (op === 'appro_manuel') cmd = await AP.manuel(db, cmd, e);
+      else if (op === 'appro_simuler') { await AP.simuler(db, c, cmd, String(e.quoi || '')); const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.expedierParEmail(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
+      else if ((cmd.appro || {}).etat === 'paiement') cmd = await AP.leverDoute(db, c, cmd);
+      else { const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.expedierParEmail(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
+    } catch (x) {
+      const apres = await db.one('hq_commandes', { eq: { id: cmd.id } }).catch(() => null);
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null, commande: apres ? await vueProDe(db, c, apres) : null });
+    }
+    cmd = cmd || await db.one('hq_commandes', { eq: { id: Number(e.commande) } });
+    return json(res, 200, Object.assign({ ok: true, commande: await vueProDe(db, c, cmd) }, extra));
+  }
+  if (op === 'appro_solde') {
+    if (!CJ.branche(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé CJ (Réglages du Comptoir).' });
+    try { return json(res, 200, { ok: true, solde: await CJ.solde(db, c) }); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
   }
   // (« retractation » tout court est la porte publique des boutiques)
   if (op === 'gerer_retractation') return json(res, ...(await agirRetractation(db, c, e)));
@@ -416,6 +693,50 @@ async function action(req, res, db, e) {
     if (['nouveau', 'lu', 'repondu', 'clos'].indexOf(e.statut) < 0) return json(res, 400, { erreur: 'statut inconnu' });
     await db.update('hq_comptoir_messages', { statut: e.statut, updated_at: iso() }, { eq: { id: m.id } });
     return json(res, 200, { ok: true });
+  }
+  // Alma : faire (re)préparer la réponse d'un fil, avec une consigne éventuelle ; envoyer la réponse relue par Louis
+  if (op === 'sav_preparer' || op === 'sav_envoyer') {
+    let racine = okId(e.fil) ? await db.one('hq_comptoir_messages', { eq: { id: Number(e.fil), createur_id: c.id } }) : null;
+    if (!racine || racine.fil) return json(res, 404, { erreur: 'conversation introuvable' });
+    const bq = await db.one('hq_boutiques', { eq: { id: racine.boutique_id, createur_id: c.id } });
+    if (!bq) return json(res, 404, { erreur: 'boutique introuvable' });
+    try {
+      if (op === 'sav_preparer') racine = (await SAV.analyser(db, c, bq, racine, { consigne: e.consigne ? String(e.consigne) : null })).racine;
+      else racine = (await SAV.envoyer(db, c, bq, racine, { sujet: e.sujet, texte: e.texte, par: 'louis' })).racine;
+      return json(res, 200, Object.assign({ ok: true }, await vueFil(db, c, bq, racine)));
+    } catch (x) {
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: x && (x.boite || x.cle) ? x.message : court(x.message, 300), boite: !!(x && x.boite) });
+    }
+  }
+  // Prévenir par email les clients dont la commande a dépassé la date promise : sur le clic de Louis, pour les
+  // commandes qu'il a sous les yeux ; ou le réglage qui le fait seul chaque jour
+  if (op === 'retard_prevenir') {
+    const ids = (Array.isArray(e.commandes) ? e.commandes : []).filter(okId).map(Number).slice(0, 60);
+    if (!ids.length) return json(res, 400, { erreur: 'Aucune commande choisie.' });
+    // l'aperçu : le texte exact qui partirait pour la première, sans rien envoyer
+    if (e.apercu === true) { const a = await PI.apercuRetard(db, c, ids[0]); return a ? json(res, 200, { apercu: a }) : json(res, 409, { erreur: 'Cette commande n\'est pas en retard sur la date promise.' }); }
+    try { return json(res, 200, { ok: true, prevenus: await PI.prevenirRetards(db, c, ids) }); }
+    catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+  }
+  if (op === 'retard_auto') {
+    const actif = e.actif === true;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_retard_auto: actif }), journal: C.ligneJournal(c, actif ? 'Retards : les clients sont prévenus seuls' : 'Retards : Louis prévient lui-même'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, retard_auto: actif });
+  }
+  if (op === 'pilotage_point') {
+    const actif = e.actif !== false;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_point_matin: actif }), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, point_matin: actif });
+  }
+  if (op === 'sav_prevenir') {
+    const actif = e.actif !== false;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_sav_prevenir: actif }), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, prevenir: actif });
+  }
+  if (op === 'sav_auto') {
+    const actif = e.actif === true;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_sav_auto: actif }), journal: C.ligneJournal(c, actif ? 'Service client : Alma répond seule aux questions simples' : 'Service client : Alma prépare, Louis envoie'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, auto: actif });
   }
 
   let b = await maBoutique(db, c, e.id);
@@ -455,6 +776,78 @@ async function action(req, res, db, e) {
       return json(res, 200, { ok: true, avance, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
     } catch (x) {
       if (x && x.code && /^fal/.test(x.code)) return json(res, 409, { erreur: x.message });
+      return json(res, 409, { erreur: court(x.message, 300) });
+    }
+  }
+  // La publicité dépensée pour cette boutique, un jour donné (saisie par Louis) : elle entre dans le résultat
+  if (op === 'pilotage_pub') {
+    try { const apres = await PI.noterPub(db, b, String(e.jour || ''), e.montant); return json(res, 200, { ok: true, pub: PI.pubDe(apres) }); }
+    catch (x) { return json(res, 400, { erreur: court(x.message, 200) }); }
+  }
+  // Rose : visiter la boutique tout de suite (le contrôle du client mystère, sans attendre le passage du jour)
+  if (op === 'visite_lancer') {
+    if (b.statut !== 'en_ligne' || !b.publie_le) return json(res, 409, { erreur: 'La visite se fait sur une boutique en ligne.' });
+    const k = 'comptoir:visite:' + c.id, lim = await A.reserver(db, k, { max: 12, blocage: 600, croissant: false });
+    if (lim.bloque) return json(res, 429, { erreur: 'Beaucoup de visites d\'affilée : réessaie dans quelques minutes.' });
+    try {
+      const r = await VS.visiter(db, c, b, { par: 'louis' });
+      return json(res, 200, { ok: true, repare: r.repare, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
+    } catch (x) { return json(res, 502, { erreur: 'La visite n\'a pas pu se faire : ' + court(x && x.message, 200) }); }
+  }
+  // Sami : relier le produit à sa fiche chez le fournisseur, régler la correspondance et le mode automatique
+  if (/^appro_(chercher|lier|regler|delier)$/.test(op)) {
+    try {
+      let extra = {};
+      if (op === 'appro_chercher') {
+        if (!CJ.branche(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé CJ (Réglages du Comptoir).' });
+        const mots = texte(e.mots, 80) || ((b.dossier || {}).fournisseurs || {}).mots_cles_en || '';
+        if (mots.length < 3) return json(res, 400, { erreur: 'Donne deux ou trois mots en anglais (comme dans le catalogue du fournisseur).' });
+        return json(res, 200, { ok: true, mots, fiches: (await CJ.chercher(db, c, mots, 12)).map((p) => ({ pid: p.pid, nom: p.nom, url: CJ.urlFiche(p.nom, p.pid), prix_usd: p.prix_usd, listes: p.listes })) });
+      }
+      if (op === 'appro_lier') { const r = await AP.lier(db, c, b, e.pid); b = r.b; extra = { cout: r.cout }; }
+      else if (op === 'appro_regler') b = await AP.regler(db, c, b, e.reglage || {});
+      else b = await AP.delier(db, b);
+      return json(res, 200, Object.assign({ ok: true, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) }, extra));
+    } catch (x) {
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null });
+    }
+  }
+  // Yann, les réseaux : régler la boutique, écrire ou corriger les textes, programmer, annuler, suivre
+  if (/^reseaux_(regler|ecrire|corriger|programmer|annuler|avancer)$/.test(op)) {
+    try {
+      let extra = {};
+      if (op === 'reseaux_regler') {
+        b = await RX.regler(db, b, e.reglage);
+        // le profil choisi : ses Pages Facebook sont relues (une seule fois par changement)
+        const r = RX.reglageDe(b);
+        if (r.profil && RX.connecte(c) && (e.reglage || {}).profil !== undefined) c = await majProfils(db, c, r.profil).catch(() => c);
+      } else if (op === 'reseaux_ecrire') { const r = await RX.ecrire(db, c, b, { refaire: e.refaire === true, cle: e.cle ? String(e.cle) : null }); b = r.b; extra = { ecrites: r.ecrites, cout: r.cout }; }
+      else if (op === 'reseaux_corriger') b = await RX.corriger(db, b, String(e.cle || ''), String(e.reseau || ''), e.texte);
+      else if (op === 'reseaux_programmer') { const r = await RX.programmer(db, c, b, e); if (r.code !== 200) return json(res, r.code, { erreur: r.erreur }); b = r.b; extra = { programmees: r.crees.length }; }
+      else if (op === 'reseaux_annuler') b = await RX.annuler(db, b, String(e.post || ''));
+      else { const r = await RX.avancer(db, c, b, { url: PUB.url(await PUB.lireEtat(db), b) }); b = r.b; extra = { avance: r.avance }; }
+      return json(res, 200, Object.assign({ ok: true, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) }, extra));
+    } catch (x) {
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: x && x.cle ? x.message : court(x.message, 300) });
+    }
+  }
+  // Les vraies vidéos du produit : les déposer (liens d'envoi, puis l'entrée dans la boutique et le dérushage à
+  // l'usine), suivre, relancer, supprimer
+  if (op === 'rushes_envoi') {
+    try {
+      const r = await RU.liensDepot(db, b, e.fichiers, e.droits);
+      return r.code === 200 ? json(res, 200, { ok: true, envois: r.envois }) : json(res, r.code, { erreur: r.erreur });
+    } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+  }
+  if (op === 'rushes_ajouter' || op === 'rushes_avancer' || op === 'rushes_relancer' || op === 'rushes_supprimer') {
+    try {
+      let extra = {};
+      if (op === 'rushes_ajouter') { const r = await RU.ajouter(db, b, e.clips); b = r.b; extra = { ajoutees: r.ajoutees, refus: r.refus }; }
+      else if (op === 'rushes_relancer') b = await RU.relancer(db, b);
+      else if (op === 'rushes_supprimer') { if (!/^[a-f0-9]{8}$/.test(String(e.clip || ''))) return json(res, 400, { erreur: 'vidéo inconnue' }); b = await RU.supprimer(db, b, e.clip); }
+      else { const r = await RU.avancer(db, c, b); b = r.b; extra = { avance: !!r.avance, note: r.erreur || null }; }
+      return json(res, 200, Object.assign({ ok: true, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) }, extra));
+    } catch (x) {
       return json(res, 409, { erreur: court(x.message, 300) });
     }
   }
@@ -535,12 +928,14 @@ async function action(req, res, db, e) {
       if (!P.cleDe(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé Stripe (Réglages du Comptoir).' });
       const manque = L.manques(await PUB.vendeurDe(db, c));
       if (manque.length) return json(res, 409, { erreur: 'Il manque ' + manque.join(', ') + ' pour les mentions légales (Réglages, Vendeur).' });
+      // sans boîte mail, le client ne reçoit pas la confirmation de sa commande (elle doit lui arriver sur un support durable)
+      if (!require('../lib/mail').branchee()) return json(res, 409, { erreur: 'La boîte mail de la tour n\'est pas branchée : sans elle, ton client ne reçoit pas la confirmation de sa commande. Voir « Prêt à vendre ? » dans les Réglages.' });
     }
     const reglages = Object.assign({}, b.reglages || {}, { ventes: !!e.ouvrir });
     await db.update('hq_boutiques', { reglages, updated_at: iso() }, { eq: { id: b.id } });
     b = Object.assign({}, b, { reglages });
     const r = await enLigneTouchee(db, b, e.ouvrir ? 'ventes ouvertes' : 'ventes fermées');
-    return json(res, 200, { ok: true, publication: r ? r.resume : null, alerte: e.ouvrir && !r0.mediateur.nom ? 'Pense au médiateur de la consommation (obligatoire pour vendre aux particuliers) : Réglages de la boutique.' : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+    return json(res, 200, { ok: true, publication: r ? r.resume : null, alerte: e.ouvrir ? ([!r0.mediateur.nom ? 'Pense au médiateur de la consommation (obligatoire pour vendre aux particuliers) : Réglages de la boutique.' : null, K.securiteManque(b).length ? 'La fiche ne donne pas encore toutes les informations de sécurité du produit (obligatoires dans l\'Union européenne) : il manque ' + K.securiteManque(b).join(', ') + '. Onglet Vente.' : null].filter(Boolean).join(' ') || null) : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
   }
   if (op === 'archiver') {
     const etait = b.statut;
@@ -550,21 +945,6 @@ async function action(req, res, db, e) {
   }
   return json(res, 400, { erreur: 'opération inconnue' });
 }
-// L'email « votre commande est partie » (avec le suivi quand il y en a un)
-async function prevenirExpedition(db, b, cmd) {
-  const M = require('../lib/mail');
-  const email = (cmd.client || {}).email;
-  if (!M.branchee() || !email) return 'pas d\'email';
-  const nom = (b.marque || {}).nom || b.nom, sv = cmd.suivi || {};
-  const base = PUB.url(await PUB.lireEtat(db).catch(() => ({})), b);
-  const texteMail = 'Bonjour' + ((cmd.client || {}).nom ? ' ' + cmd.client.nom.split(' ')[0] : '') + ',\n\nVotre commande ' + cmd.numero + ' est partie.' +
-    (sv.numero ? '\n\nNuméro de suivi : ' + sv.numero + (sv.transporteur ? ' (' + sv.transporteur + ')' : '') + (sv.url ? '\nSuivre le colis : ' + sv.url : '') : '') +
-    '\n\nVous changez d\'avis ? Vous avez ' + K.reglagesDe(b).retours_jours + ' jours après la réception pour vous rétracter' + (base ? ', en ligne : ' + base + 'retractation/' : ', en répondant à cet email') + '.' +
-    '\n\nUne question ? Répondez simplement à cet email.\n\n' + nom;
-  await M.envoyer({ to: email, subject: 'Votre commande ' + cmd.numero + ' est partie', text: texteMail, nom, replyTo: K.reglagesDe(b).email || undefined, transactionnel: true });
-  return 'envoyé';
-}
-
 /* ── les rétractations, côté vendeur ── */
 function vueRetractationPro(x, noms) {
   const limite = new Date(Date.parse(x.recue_le) + 14 * 86400000).toISOString();
@@ -615,7 +995,7 @@ async function publique(req, res, db, e) {
   if (r.bloque) return repondrePublic(res, 429, { erreur: 'Trop de demandes : réessayez dans quelques minutes.' });
   if (op === 'vu') { if (!r.bloque) await compterVue(db, e).catch(() => null); return repondrePublic(res, 204, null); }
   const out = op === 'commander' ? await CMD.commander(db, e) : op === 'confirmer' ? await CMD.confirmer(db, e) : op === 'suivi' ? await CMD.suivi(db, e)
-    : op === 'retractation' ? await CMD.retractation(db, e) : await CMD.contact(db, e);
+    : op === 'retractation' ? await CMD.retractation(db, e) : op === 'avis_lire' ? await AV.lire(db, e) : op === 'avis_deposer' ? await AV.deposer(db, e) : op === 'retour_stock' ? await RS.inscrire(db, e) : await CMD.contact(db, e);
   return repondrePublic(res, out.code, out.corps);
 }
 // L'audience d'une boutique, sans cookie ni identifiant : des compteurs par jour (vues par page, sources, paniers,

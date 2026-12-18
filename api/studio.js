@@ -332,6 +332,8 @@ async function traiter(req, res) {
       // le passage régulier (cron Vercel : GET /api/studio avec « Authorization: Bearer CRON_SECRET »)
       if (q.tick || (!q.op && req.headers && req.headers.authorization)) {
         if (!A.cronAutorise(req)) return json(res, 401, { erreur: 'refusé' });
+        // l'autre horloge de la tour : si la chaîne du Comptoir ne passe plus, c'est d'ici que l'exploitant l'apprend
+        if (db) await require('../lib/comptoir/battement').surveiller(db).catch((e) => console.warn('[studio] battement du Comptoir : ' + String(e && e.message).slice(0, 200)));
         return json(res, 200, await CH.tick(db, { secondes: 230 }));
       }
       return lecture(req, res, db, q);

@@ -171,3 +171,130 @@ create unique index if not exists hq_comptoir_retractations_commande on public.h
 create index if not exists hq_comptoir_retractations_compte on public.hq_comptoir_retractations (createur_id, id desc);
 create index if not exists hq_comptoir_retractations_accuse on public.hq_comptoir_retractations (recue_le) where accuse_envoye_le is null;
 alter table public.hq_comptoir_retractations enable row level security;
+
+-- Les vraies vidéos du produit (décembre 2026, lib/comptoir/equipe/rushes.js) : ce que Louis dépose (filmé lui-même ou
+-- donné par son fournisseur), dérushé par l'usine (copie propre, scènes, planche) et regardé par Kenza
+alter table public.hq_boutiques add column if not exists rushes jsonb;
+-- le stockage accepte aussi les vidéos des iPhone (MOV)
+update storage.buckets
+   set allowed_mime_types = (select array_agg(distinct t) from unnest(coalesce(allowed_mime_types, array[]::text[]) || array['video/mp4', 'video/quicktime']) as t)
+ where id = 'comptoir';
+
+-- Yann, les réseaux (décembre 2026, lib/comptoir/equipe/reseaux.js) : le réglage de la boutique (profil upload-post,
+-- réseaux, heure), les textes de chaque pub par réseau, les publications programmées et sorties, leurs chiffres
+alter table public.hq_boutiques add column if not exists reseaux jsonb;
+
+-- Alma, le service client (décembre 2026, lib/comptoir/equipe/sav.js) : les messages d'un client et les réponses qu'on
+-- lui fait se rangent en fils. Le premier message est la racine (fil vide) ; les suivants portent son identifiant.
+alter table public.hq_comptoir_messages add column if not exists fil bigint references public.hq_comptoir_messages (id) on delete cascade;
+alter table public.hq_comptoir_messages add column if not exists sens text not null default 'recu';          -- recu | envoye
+alter table public.hq_comptoir_messages add column if not exists canal text not null default 'formulaire';   -- formulaire | email
+alter table public.hq_comptoir_messages add column if not exists commande_id bigint;                         -- la commande retrouvée
+alter table public.hq_comptoir_messages add column if not exists sav jsonb;                                  -- le tri et le brouillon d'Alma
+alter table public.hq_comptoir_messages add column if not exists message_id text;                            -- l'identifiant de l'email (fil des réponses)
+create index if not exists hq_comptoir_messages_fil on public.hq_comptoir_messages (fil, id);
+create index if not exists hq_comptoir_messages_client on public.hq_comptoir_messages (boutique_id, email, id desc);
+
+-- Sami, l'approvisionnement (18 décembre 2026) : le lien de la boutique avec la fiche du fournisseur (variantes,
+-- correspondance, mode automatique et ses plafonds), et l'état de chaque commande chez le fournisseur (devis, commande,
+-- paiement, suivi, coût réel). Deux colonnes en plus, rien d'autre ne change.
+alter table public.hq_boutiques add column if not exists appro jsonb;
+alter table public.hq_commandes add column if not exists appro jsonb;
+
+-- Le pilotage (18 décembre 2026) : la publicité dépensée par boutique et par jour, saisie par Louis. Une colonne en plus.
+alter table public.hq_boutiques add column if not exists pilotage jsonb;
+
+-- Le client prévenu d'un retard (18 décembre 2026) : la date de l'email qui lui dit que sa commande a dépassé la date
+-- promise. Un seul email par commande. Une colonne en plus.
+alter table public.hq_commandes add column if not exists retard_prevenu_le timestamptz;
+
+-- Le remboursement par Stripe (18 décembre 2026) : ce qui a été payé et rendu pour chaque commande (la liste des
+-- remboursements lue chez Stripe, celui qui est en cours). Une colonne en plus.
+alter table public.hq_commandes add column if not exists remboursement jsonb;
+
+-- Les avis des clients (18 décembre 2026) : un avis par commande (achat vérifié), demandé par email après la livraison.
+-- La ligne naît à la demande (statut « demande »), reçoit la note et le texte au dépôt, puis vit sa vie : publiée,
+-- retenue pour lecture, refusée avec un motif. Le vendeur peut y répondre en public.
+create table if not exists public.hq_comptoir_avis (
+  id bigint generated always as identity primary key,
+  boutique_id bigint not null references public.hq_boutiques (id) on delete cascade,
+  createur_id bigint not null references public.hq_createurs (id) on delete cascade,
+  commande_id bigint not null unique references public.hq_commandes (id) on delete cascade,
+  statut text not null default 'demande' check (statut in ('demande', 'publie', 'a_verifier', 'refuse')),
+  note smallint check (note between 1 and 5),
+  texte text,
+  auteur text,                                      -- le nom affiché (« Léa D. »)
+  signal text,                                      -- ce que le contrôle automatique a relevé
+  motif text,                                       -- le motif du refus (liste fermée, dit au client)
+  experience_le timestamptz,                        -- la livraison (sinon la commande)
+  experience text,                                  -- « livraison » ou « commande » : ce que dit cette date
+  demande_le timestamptz,
+  depose_le timestamptz,
+  modifie_le timestamptz,
+  publie_le timestamptz,
+  reponse text,                                     -- la réponse publique de la boutique
+  reponse_le timestamptz,
+  journal jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hq_comptoir_avis_boutique on public.hq_comptoir_avis (boutique_id, statut, publie_le desc);
+create index if not exists hq_comptoir_avis_compte on public.hq_comptoir_avis (createur_id, updated_at desc);
+alter table public.hq_comptoir_avis enable row level security;
+
+-- Le retour en stock (18 décembre 2026) : devant une option en rupture, le client laisse son adresse pour recevoir UN
+-- email le jour où elle revient. L'adresse est effacée dès l'envoi (il ne reste qu'un compte), ou au bout de 90 jours.
+-- « marque » rend la demande unique par boutique, option et adresse, sans que l'adresse y soit lisible.
+create table if not exists public.hq_comptoir_retour_stock (
+  id bigint generated always as identity primary key,
+  boutique_id bigint not null references public.hq_boutiques (id) on delete cascade,
+  createur_id bigint not null references public.hq_createurs (id) on delete cascade,
+  email text,                                       -- effacée dès que l'email est parti
+  cle text not null default '',                     -- l'option attendue (« Couleur=Crème »), vide pour un produit sans option
+  detail text,                                      -- la même, lisible (« Couleur : Crème »)
+  marque text unique,                               -- une demande par boutique, option et adresse
+  statut text not null default 'attente' check (statut in ('attente', 'prevenu')),
+  prevenu_le timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hq_comptoir_retour_stock_boutique on public.hq_comptoir_retour_stock (boutique_id, statut, created_at);
+alter table public.hq_comptoir_retour_stock enable row level security;
+
+-- Le client mystère (18 décembre 2026) : ce que Rose a vu à sa dernière visite de la boutique en ligne (les points
+-- contrôlés, l'état, la réparation demandée, un état par jour sur 30 jours). Une colonne en plus.
+alter table public.hq_boutiques add column if not exists visite jsonb;
+
+-- Le relevé Stripe (18 décembre 2026) : ce que Stripe sait du paiement de chaque commande (ses frais réels, son niveau
+-- de risque, le litige bancaire s'il y en a un, avec son échéance). Une colonne en plus.
+alter table public.hq_commandes add column if not exists paiement jsonb;
+
+-- Les factures et les avoirs (18 décembre 2026) : une facture par commande payée (une vente à distance en demande
+-- une), un avoir par remboursement parti. La suite des numéros est chronologique et continue, par compte, par type et
+-- par année (« cle »). Le contenu est figé à l'émission. Une pièce se garde 10 ans : elle survit à sa commande, à sa
+-- boutique et à son compte (les liens passent à vide, la pièce reste).
+create table if not exists public.hq_comptoir_factures (
+  id bigint generated always as identity primary key,
+  createur_id bigint references public.hq_createurs (id) on delete set null,
+  boutique_id bigint references public.hq_boutiques (id) on delete set null,
+  commande_id bigint references public.hq_commandes (id) on delete set null,
+  type text not null check (type in ('facture', 'avoir')),
+  annee int not null,
+  rang int not null,
+  numero text not null,                             -- FW2026-0001, AW2026-0001
+  cle text not null unique,                         -- « compte:type:année:rang » : jamais deux pièces au même numéro
+  source text not null unique,                      -- « c:<commande> » ou « r:<remboursement> » : une pièce par fait
+  emise_le timestamptz not null default now(),
+  montant numeric(12, 2) not null,
+  contenu jsonb not null,                           -- le vendeur, le client, les lignes, les montants, tels qu'émis
+  created_at timestamptz not null default now()
+);
+create index if not exists hq_comptoir_factures_commande on public.hq_comptoir_factures (commande_id);
+create index if not exists hq_comptoir_factures_compte on public.hq_comptoir_factures (createur_id, type, annee, rang desc);
+alter table public.hq_comptoir_factures enable row level security;
+
+-- La confirmation de commande ne se perd pas (18 décembre 2026) : l'état de l'email de confirmation de chaque commande
+-- ({ le } quand il est parti ; { essais, erreur, dernier_le } tant qu'il échoue). Le passage régulier le reprend.
+alter table public.hq_commandes add column if not exists confirmation jsonb;
+-- et l'email « votre commande est partie » : même suivi ({ le } une fois parti ; { essais, erreur, dernier_le } tant qu'il échoue)
+alter table public.hq_commandes add column if not exists expedition jsonb;

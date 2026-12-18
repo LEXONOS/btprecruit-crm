@@ -48,11 +48,11 @@
     setTimeout(() => { t.classList.add('part'); setTimeout(() => t.remove(), 300); }, type === 'ko' ? 7000 : 4000);
   }
   // une petite fenêtre de confirmation (pas de boîte du navigateur)
-  function confirmer(titre, texte, bouton, danger) {
+  function confirmer(titre, texte, bouton, danger, extrait) {
     return new Promise((ok) => {
       const m = document.createElement('div');
       m.className = 'modale';
-      m.innerHTML = '<div class="modale-carte" role="dialog" aria-modal="true"><h3>' + esc(titre) + '</h3><p>' + esc(texte) + '</p><div class="modale-actions"><button class="btn" data-r="non">Annuler</button><button class="btn ' + (danger ? 'rouge' : 'noir') + '" data-r="oui">' + esc(bouton) + '</button></div></div>';
+      m.innerHTML = '<div class="modale-carte' + (extrait ? ' large' : '') + '" role="dialog" aria-modal="true"><h3>' + esc(titre) + '</h3><p>' + esc(texte) + '</p>' + (extrait ? '<pre class="modale-extrait" tabindex="0">' + esc(extrait) + '</pre>' : '') + '<div class="modale-actions"><button class="btn" data-r="non">Annuler</button><button class="btn ' + (danger ? 'rouge' : 'noir') + '" data-r="oui">' + esc(bouton) + '</button></div></div>';
       document.body.appendChild(m);
       const fin = (v) => { m.remove(); document.removeEventListener('keydown', clavier); ok(v); };
       const clavier = (e) => { if (e.key === 'Escape') fin(false); };
@@ -74,7 +74,7 @@
     const m = h.match(/^b\/(\d+)/);
     if (m) { S.vue = 'boutiques'; choisir(Number(m[1])); }
     else if (h === 'nouvelle') { S.vue = 'boutiques'; choisir('nouvelle'); }
-    else if (h === 'commandes' || h === 'messages' || h === 'reglages' || h === 'radar') { S.vue = h; arreterPompe(); rendreVue(); }
+    else if (h === 'commandes' || h === 'messages' || h === 'reglages' || h === 'radar' || h === 'pilotage') { S.vue = h; arreterPompe(); rendreVue(); }
     else { S.vue = 'boutiques'; const enCours = S.d && S.d.boutiques[0]; choisir(enCours ? enCours.id : 'nouvelle', true); }
     $$('.nav a').forEach((a) => a.classList.toggle('actif', a.dataset.vue === S.vue));
   }
@@ -100,12 +100,13 @@
   /* ── la barre du haut ── */
   function coquille() {
     const d = S.d, c = d.chiffres;
-    const manque = d.vendeur_manque.length || !d.stripe.branche;
+    const reste = d.pret ? d.pret.reste : (d.vendeur_manque.length || !d.stripe.branche ? 1 : 0);
     return '<header class="barre"><a class="logo" href="#/" aria-label="Comptoir, accueil"><span class="logo-signe" aria-hidden="true"></span>Comptoir</a>' +
       '<nav class="nav" aria-label="Sections"><a href="#/" data-vue="boutiques">Boutiques</a><a href="#/radar" data-vue="radar">Radar</a>' +
       '<a href="#/commandes" data-vue="commandes">Commandes' + (c.a_preparer ? ' <span class="compte">' + c.a_preparer + '</span>' : '') + (c.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + c.retractations + '</span>' : '') + '</a>' +
       '<a href="#/messages" data-vue="messages">Messages' + (c.messages ? ' <span class="compte">' + c.messages + '</span>' : '') + '</a>' +
-      '<a href="#/reglages" data-vue="reglages">Réglages' + (manque ? ' <span class="point" title="À compléter"></span>' : '') + '</a></nav>' +
+      '<a href="#/pilotage" data-vue="pilotage">Pilotage</a>' +
+      '<a href="#/reglages" data-vue="reglages">Réglages' + (reste ? ' <span class="compte rouge" title="' + (reste > 1 ? reste + ' points à régler avant de vendre' : 'Un point à régler avant de vendre') + '">' + reste + '</span>' : '') + '</a></nav>' +
       '<div class="kpis"><div class="kpi"><span>Ventes 30 j</span><strong>' + eur(c.ventes_30j) + '</strong></div><div class="kpi"><span>Commandes 30 j</span><strong>' + c.commandes_30j + '</strong></div></div>' +
       '<a class="btn noir" href="#/nouvelle"><span aria-hidden="true">+</span> Nouvelle boutique</a>' +
       '<button class="btn fantome icone" data-action="deconnexion" title="Se déconnecter" aria-label="Se déconnecter"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg></button></header>';
@@ -116,7 +117,8 @@
     const v = $('#vue');
     if (!v) return;
     if (S.vue === 'commandes') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Commandes</h1><p class="doux">Les paiements reçus sur toutes les boutiques. Marque l\'expédition avec le suivi : le client reçoit l\'email.</p></div><div id="retractations" hidden></div><div id="commandes" class="carte-blanche"><div class="chargement">Chargement…</div></div></div><aside id="tiroir" class="tiroir" hidden></aside>'; chargerCommandes(); return; }
-    if (S.vue === 'messages') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Messages</h1><p class="doux">Ce que les clients écrivent depuis la page Contact des boutiques. Réponds depuis ta boîte mail : le bouton prépare la réponse.</p></div><div id="messages" class="carte-blanche"><div class="chargement">Chargement…</div></div></div>'; chargerMessages(); return; }
+    if (S.vue === 'messages') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Messages</h1><p class="doux">Le service client de tes boutiques. Alma lit chaque message, retrouve la commande et prépare la réponse avec les faits sous les yeux : tu relis, tu envoies.</p></div><div id="messages" class="carte-blanche"><div class="chargement">Chargement…</div></div></div>'; S.filOuvert = null; S.fil = null; chargerMessages(); return; }
+    if (S.vue === 'pilotage') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Pilotage</h1><p class="doux">Les vrais chiffres de tes boutiques : ce que les clients ont payé, ce que le fournisseur et le paiement ont coûté, la pub que tu notes. Et ce qui t\'attend aujourd\'hui.</p></div><div id="pilotage" class="pilotage"><div class="chargement">Chargement…</div></div></div>'; chargerPilotage(); return; }
     if (S.vue === 'reglages') { v.innerHTML = vueReglages(); return; }
     if (S.vue === 'radar') { v.innerHTML = vueRadar(); chargerRadar(); return; }
     v.innerHTML = '<div class="atelier"><aside class="liste" id="liste" aria-label="Tes boutiques"></aside><section class="detail" id="detail"></section></div>';
@@ -261,9 +263,10 @@
     const resume = { id: b.id, slug: b.slug, nom: b.nom, statut: b.statut, statut_nom: b.statut_nom, produit_nom: b.produit_nom, prix: b.prix, avancement: b.avancement, couleurs: b.couleurs, ventes: b.ventes, image_url: b.image ? (b.liens || {})[b.image] : null, url: b.url };
     if (i >= 0) S.d.boutiques[i] = Object.assign({}, S.d.boutiques[i], resume); else S.d.boutiques.unshift(resume);
     majListe();
-    suivreVideos(); suivre3d();
+    suivreVideos(); suivre3d(); suivreRushes(); suivreReseaux();
     if (force || !avant || avant.id !== b.id) { majDetail(); return; }
     majTete(); majChaine(); majBandeau(); majAlertes();
+    if (((b.reseaux || {}).attente || 0) !== ((avant.reseaux || {}).attente || 0)) majOnglets();
     if (!S.sale && (b.updated_at !== avant.updated_at)) majPanneau();
     majApercu();
   }
@@ -294,20 +297,21 @@
     // les missions groupées par pôle, dans l'ordre de la chaîne (les « bientôt » à la fin)
     const groupes = [];
     b.chaine.forEach((e, k) => {
-      const cle = e.bientot ? 'bientot' : e.pole;
+      const cle = e.bientot ? 'bientot' : e.service ? 'service' : e.pole;
       const g = groupes[groupes.length - 1];
-      if (g && g.cle === cle) g.etapes.push([e, k]); else groupes.push({ cle, nom: e.bientot ? 'Bientôt dans l\'équipe' : (poles[e.pole] || e.pole), etapes: [[e, k]] });
+      if (g && g.cle === cle) g.etapes.push([e, k]); else groupes.push({ cle, nom: e.bientot ? 'Bientôt dans l\'équipe' : e.service ? 'Tous les jours' : (poles[e.pole] || e.pole), etapes: [[e, k]] });
     });
     const carte = ([e, k]) => {
       const a = S.d.equipe[e.agent] || { prenom: '?', couleur: '#999' };
       const courante = e.id === actuelle || (e.id === 'mise_en_ligne' && e.etat === 'en_cours');
       const etat = e.etat === 'attente' && courante && (S.pompe || b.statut === 'fabrication') ? 'attente' : e.etat;
-      const refaire = e.etat === 'fait' && !e.bientot && e.id !== 'mise_en_ligne' && (e.apres || b.statut !== 'fabrication');
+      const refaire = e.etat === 'fait' && !e.bientot && !e.service && e.id !== 'mise_en_ligne' && (e.apres || b.statut !== 'fabrication');
       return '<li class="etape ' + esc(etat) + (courante ? ' courante' : '') + '" style="--c:' + esc(a.couleur) + '"' + (courante ? ' data-courante' : '') + '>' +
         '<span class="avatar" aria-hidden="true">' + (e.etat === 'fait' ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>' : esc(a.prenom[0])) + '</span>' +
-        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
-        (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
-        (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') + '</li>';
+        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ((ETAT_SERVICE[e.id] || ETAT_SERVICE.reseaux)[e.etat] || e.etat) : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
+        (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot || e.service ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
+        (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') +
+        (e.service ? (e.id === 'sav' ? '<a class="mini" href="#/messages" title="Ouvrir les messages des clients">Ouvrir</a>' : '<button class="mini" data-onglet="' + esc(e.id === 'approvisionnement' ? 'fournisseur' : e.id === 'visite' ? 'reglages' : e.id) + '" title="Ouvrir son onglet">Ouvrir</button>') : '') + '</li>';
     };
     const av = b.avancement || {}, ancien = $('.chaine', z), garde = ancien ? ancien.scrollLeft : 0;
     z.innerHTML = '<div class="chaine-tete"><span class="doux petit">' + (av.missions || 0) + ' missions faites sur ' + (av.total_missions || b.chaine.length) + ' · IA ' + usd(b.cout_usd || 0) + '</span><button type="button" class="btn petit" data-action="ouvrir-dossier">Le dossier de la marque</button></div>' +
@@ -461,11 +465,11 @@
   });
 
   /* ── les onglets d'édition ── */
-  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reglages', 'Vente'], ['commandes', 'Commandes']];
+  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['fournisseur', 'Fournisseur'], ['commandes', 'Commandes'], ['avis', 'Avis']];
   function majOnglets() {
     const z = $('.onglets');
     if (!z) return;
-    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + '</button>').join('');
+    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'fournisseur' && (S.b.appro || {}).attente ? ' <span class="compte" title="Commandes à passer au fournisseur">' + S.b.appro.attente + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + (id === 'reseaux' && (S.b.reseaux || {}).attente ? ' <span class="compte" title="Publications programmées">' + S.b.reseaux.attente + '</span>' : '') + (id === 'avis' && S.b.avis_a_lire ? ' <span class="compte rouge" title="Avis à lire avant publication">' + S.b.avis_a_lire + '</span>' : '') + '</button>').join('');
   }
   function majPanneau() {
     const z = $('#panneau'), b = S.b;
@@ -476,6 +480,8 @@
     else if (S.onglet === 'marque') z.innerHTML = panneauMarque(b);
     else if (S.onglet === 'pub') { z.innerHTML = panneauPub(b); chargerAudience(b); }
     else if (S.onglet === 'videos') z.innerHTML = panneauVideos(b);
+    else if (S.onglet === 'reseaux') z.innerHTML = panneauReseaux(b);
+    else if (S.onglet === 'fournisseur') z.innerHTML = panneauFournisseur(b);
     else if (S.onglet === 'textes') z.innerHTML = pret ? panneauTextes(b) : attenteEquipe('Basile écrit les textes après la marque et le SEO.');
     else if (S.onglet === 'produit') z.innerHTML = b.offre && b.offre.prix ? panneauProduit(b) : attenteEquipe('Nils lit le produit, puis Ava fixe l\'offre.');
     else if (S.onglet === 'design') z.innerHTML = b.da && b.da.direction ? panneauDesign(b) : attenteEquipe('Salomé pose la charte après la plateforme de marque et le nom.');
@@ -483,8 +489,38 @@
     else if (S.onglet === 'studio3d') { z.innerHTML = panneau3d(b); montrerModele3d(b); }
     else if (S.onglet === 'reglages') z.innerHTML = panneauVente(b);
     else if (S.onglet === 'commandes') { z.innerHTML = '<div class="chargement">Chargement…</div>'; lire('commandes', { id: b.id }).then((r) => { if (S.onglet === 'commandes' && S.b && S.b.id === b.id) { S.retractations = r.retractations || []; z.innerHTML = blocRetractations(S.retractations, true) + tableCommandes(r.commandes, true); } }).catch((e) => { z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }); }
+    else if (S.onglet === 'avis') { z.innerHTML = '<div class="chargement">Chargement…</div>'; chargerAvis(b.id); }
     if (S.onglet === 'design') chargerPolices();
     majAlertes();
+  }
+
+  /* ── l'onglet Avis : les avis des clients (achat vérifié), leur publication, la réponse de la boutique ── */
+  const AVIS_STATUT = { publie: ['vert', 'Publié'], a_verifier: ['jaune', 'À lire'], refuse: ['gris', 'Non publié'] };
+  const etoilesTexte = (n) => '<span class="av-etoiles" role="img" aria-label="' + n + ' sur 5">' + '★'.repeat(n) + '<span>' + '★'.repeat(5 - n) + '</span></span>';
+  async function chargerAvis(id) {
+    try { const r = await lire('avis', { id }); S.avis = { id, d: r.avis, boite: r.boite }; if (S.onglet === 'avis' && S.b && S.b.id === id) rendreAvis(); }
+    catch (e) { const z = $('#panneau'); if (z && S.onglet === 'avis') z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
+  }
+  function rendreAvis() {
+    const z = $('#panneau'), a = (S.avis || {}).d;
+    if (!z || !a) return;
+    let h = '<div class="formulaire avis-pro"><h3 class="titre-bloc">Les avis des clients</h3>' +
+      '<p class="petit doux">Seul un client qui a acheté peut donner un avis : il reçoit un lien personnel par email, ' + a.delai_jours + ' jours après la livraison. Un avis par commande, aucune contrepartie. Les avis paraissent sur la boutique dès leur dépôt, bons ou moins bons ; seuls ceux qui contiennent un lien, des coordonnées ou un mot grossier t\'attendent ici.</p>' +
+      '<label class="interrupteur"><input type="checkbox" data-av-demande' + (a.demande ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Demander un avis par email après la livraison <span class="doux">(toutes tes boutiques, un seul email par commande, jamais de relance)</span></span></label>' +
+      (!S.avis.boite ? '<p class="petit rouge-texte">La boîte mail de la tour n\'est pas branchée : aucune demande d\'avis ne peut partir.</p>' : '') +
+      '<div class="av-chiffres">' + [['Demandés', a.demandes], ['Déposés', a.deposes], ['Publiés', a.publies], ['Note moyenne', a.moyenne != null ? String(a.moyenne).replace('.', ',') + ' sur 5' : 'pas encore']].map(([l, v]) => '<div><span class="doux petit">' + l + '</span><strong>' + esc(v) + '</strong></div>').join('') + '</div>';
+    if (!a.liste.length) h += '<div class="vide"><p>Pas encore d\'avis.' + (a.demande ? ' Les premiers arriveront quelques jours après les premières livraisons.' : ' Allume la demande d\'avis pour que tes clients reçoivent leur lien.') + '</p></div>';
+    else h += '<ul class="av-liste">' + a.liste.map((x) => { const st = AVIS_STATUT[x.statut] || ['gris', x.statut]; return '<li class="av-carte" data-avis="' + x.id + '"><div class="av-tete">' + etoilesTexte(x.note) + '<strong>' + esc(x.auteur || '') + '</strong><span class="pill ' + st[0] + '">' + st[1] + '</span>' + (x.commande ? '<span class="doux petit mono">' + esc(x.commande) + '</span>' : '') + '</div>' +
+      (x.texte ? '<p class="av-texte">' + esc(x.texte).replace(/\n/g, '<br>') + '</p>' : '<p class="doux petit">Sans commentaire.</p>') +
+      '<p class="doux petit">Déposé ' + esc(quand(x.depose_le)) + (x.modifie_le ? ' · modifié ' + esc(quand(x.modifie_le)) : '') + (x.statut === 'a_verifier' && x.signal ? ' · retenu : ' + esc(x.signal) : '') + (x.statut === 'refuse' && x.motif ? ' · ' + esc(x.motif) : '') + '</p>' +
+      (x.statut !== 'refuse' ? '<details class="av-details"' + (x.reponse ? ' open' : '') + '><summary>' + (x.reponse ? 'Ta réponse publique' : 'Répondre en public') + '</summary><form data-form="av-repondre" data-id="' + x.id + '" class="av-reponse" data-sans-sale><label class="champ"><span class="sr-only">Ta réponse, visible sous l\'avis</span><textarea name="texte" rows="3" maxlength="800" placeholder="Visible sous l\'avis, sur la boutique.">' + esc(x.reponse || '') + '</textarea></label><button class="btn petit" type="submit">' + (x.reponse ? 'Mettre à jour' : 'Publier la réponse') + '</button></form></details>' : '') +
+      '<div class="av-gestes">' + (x.statut !== 'publie' ? '<button type="button" class="btn petit noir" data-action="av-publier" data-id="' + x.id + '">Publier</button>' : '') +
+      (x.statut !== 'refuse' ? '<label class="champ av-motif"><span class="sr-only">Motif</span><select data-av-motif="' + x.id + '"><option value="">' + (x.statut === 'publie' ? 'Retirer pour ce motif…' : 'Refuser pour ce motif…') + '</option>' + Object.keys(a.motifs).map((k) => '<option value="' + k + '">' + esc(a.motifs[k].charAt(0).toUpperCase() + a.motifs[k].slice(1)) + '</option>').join('') + '<option value="__supprimer">Suppression demandée par son auteur</option></select></label>' : '') + '</div></li>'; }).join('') + '</ul>';
+    z.innerHTML = h + (S.b && S.b.url ? '<p class="petit"><a href="' + esc(S.b.url) + 'avis/" target="_blank" rel="noopener">Voir la page « Avis clients » de la boutique</a></p>' : '') + '<p class="petit doux">Un avis ne se refuse ni ne se retire parce qu\'il est négatif : seulement pour un des motifs de la liste, et son auteur reçoit ce motif par email. La page « Avis clients » de la boutique explique ces règles aux visiteurs (c\'est une obligation du Code de la consommation).</p></div>';
+  }
+  async function agirAvis(op, corps, okTexte) {
+    try { const r = await agir(op, corps); S.avis.d = r.avis; if (S.b) S.b.avis_a_lire = r.avis.a_verifier; majOnglets(); rendreAvis(); toast(typeof okTexte === 'function' ? okTexte(r) : okTexte, 'ok'); }
+    catch (x) { toast(x.message, 'ko'); }
   }
   function attenteEquipe(t) { return '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>' + esc(t) + '</p></div>'; }
   function barreEnregistrer(action) { return '<div class="barre-enregistrer"><span class="doux" data-etat-sauve>Modifications non enregistrées</span><button type="button" class="btn" data-action="annuler-edition">Annuler</button><button type="button" class="btn noir" data-action="' + action + '">Enregistrer</button></div>'; }
@@ -653,22 +689,58 @@
   }
 
   // Vente : pays, retours, préparation, contact, médiateur
+  // Rose, le client mystère : ce qu'elle a vu à sa dernière visite de la boutique en ligne
+  const VISITE_ETAT = { ok: ['vert', 'Tout va bien'], attention: ['jaune', 'À regarder'], panne: ['rouge', 'Une panne'] };
+  const VISITE_POINT = { ok: 'Bon', attention: 'À regarder', panne: 'Panne', info: 'Pour info' };
+  function blocVisite(b) {
+    if (b.statut !== 'en_ligne') return '';
+    const v = b.visite || {}, pts = v.points || [], soucis = pts.filter((p) => p.etat === 'panne' || p.etat === 'attention');
+    const tete = !v.le ? '<span class="pill gris">Première visite à venir</span>' : '<span class="pill ' + (VISITE_ETAT[v.etat] || VISITE_ETAT.ok)[0] + '">' + esc(v.etat === 'attention' ? (soucis.length > 1 ? soucis.length + ' points à regarder' : 'Un point à regarder') : (VISITE_ETAT[v.etat] || VISITE_ETAT.ok)[1]) + '</span>';
+    const jours = v.jours || [], nPanne = jours.filter((x) => x.etat === 'panne').length, nAtt = jours.filter((x) => x.etat === 'attention').length, nOk = jours.length - nPanne - nAtt;
+    return '<div class="rx-bloc sante"><h3 class="titre-bloc">Le client mystère</h3>' +
+      '<p class="sante-tete">' + tete + (v.le ? ' <span class="doux petit">Dernière visite : ' + esc(quand(v.le)) + (v.par === 'louis' ? ' (à ta demande)' : '') + (v.depuis && v.etat !== 'ok' ? ' · depuis ' + esc(quand(v.depuis)) : '') + '</span>' : '') + '</p>' +
+      (pts.length ? '<ul class="sante-points">' + pts.map((p) => '<li class="' + esc(p.etat) + '"><span class="sante-etat">' + esc(VISITE_POINT[p.etat] || p.etat) + '</span><span class="sante-texte"><strong>' + esc(p.nom) + '</strong>' + (p.detail ? '<span class="doux petit">' + esc(p.detail) + '</span>' : '') + '</span></li>').join('') + '</ul>' : '') +
+      (jours.length > 1 ? '<div class="sante-jours"><span class="sante-bande" aria-hidden="true">' + jours.map((x) => '<i class="' + esc(x.etat) + '" title="' + esc(new Date(x.j + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' }) + ' : ' + (VISITE_POINT[x.etat] || 'Bon')) + '"></i>').join('') + '</span><span class="doux petit">Sur ' + jours.length + ' jours : ' + nOk + ' sans souci' + (nAtt ? ', ' + nAtt + ' avec un point à regarder' : '') + (nPanne ? ', ' + nPanne + ' avec une panne' : '') + '.</span></div>' : '') +
+      '<div class="video-actions"><button type="button" class="btn" data-action="visite-lancer">Visiter maintenant</button></div>' +
+      '<p class="petit doux">Chaque jour, et après chaque mise en ligne, Rose visite la boutique comme un client : la page, le prix, la photo, les pages obligatoires, la caisse, Stripe, la fiche Google. Elle n\'achète rien et n\'écrit rien. Une page en retard sur le Comptoir se republie toute seule ; une panne t\'arrive par email.</p></div>';
+  }
   function panneauVente(b) {
     const r = b.reglages;
-    return '<form data-form="vente" class="formulaire">' +
+    return blocVisite(b) + '<form data-form="vente" class="formulaire">' +
       '<h3 class="titre-bloc">Pays livrés</h3><div class="pays">' + Object.keys(S.d.pays).map((p) => '<label class="case"><input type="checkbox" name="pays" value="' + p + '"' + (r.pays.indexOf(p) >= 0 ? ' checked' : '') + '> ' + esc(S.d.pays[p]) + '</label>').join('') + '</div>' +
       '<p class="petit doux">Outre-mer : l\'octroi de mer et des délais plus longs s\'appliquent ; ne coche qu\'en connaissance de cause.</p>' +
       '<div class="grille-2"><label class="champ"><span>Retours acceptés pendant</span><div class="avec-unite"><input name="retours_jours" type="number" min="14" max="100" value="' + esc(r.retours_jours) + '"><span>jours</span></div><small>14 jours au minimum (droit de rétractation).</small></label>' +
       '<label class="champ"><span>Préparation avant expédition</span><div class="avec-unite"><input name="preparation_jours" type="number" min="0" max="10" value="' + esc(r.preparation_jours) + '"><span>jours ouvrés</span></div></label></div>' +
       '<label class="champ"><span>Email de contact affiché</span><input name="email" type="email" value="' + esc(r.email || '') + '" placeholder="' + esc((S.d.vendeur || {}).email || 'contact@…') + '"><small>Sinon, celui du vendeur (Réglages).</small></label>' +
       '<h3 class="titre-bloc">Médiateur de la consommation</h3><p class="petit doux">Obligatoire pour vendre aux particuliers. Adhésion annuelle auprès d\'un médiateur agréé (ex. CM2C, Medicys), puis son nom et son site ici : ils s\'affichent dans les CGV.</p>' +
-      '<div class="grille-2"><label class="champ"><span>Nom du médiateur</span><input name="mediateur_nom" maxlength="120" value="' + esc((r.mediateur || {}).nom || '') + '"></label><label class="champ"><span>Son site</span><input name="mediateur_url" type="url" value="' + esc((r.mediateur || {}).url || '') + '" placeholder="https://…"></label></div></form>';
+      '<div class="grille-2"><label class="champ"><span>Nom du médiateur</span><input name="mediateur_nom" maxlength="120" value="' + esc((r.mediateur || {}).nom || '') + '"></label><label class="champ"><span>Son site</span><input name="mediateur_url" type="url" value="' + esc((r.mediateur || {}).url || '') + '" placeholder="https://…"></label></div>' + blocSecurite(b) + '</form>';
+  }
+  // La sécurité du produit (règlement (UE) 2023/988) : ce que le fournisseur donne, affiché sur la fiche du produit
+  function messageFournisseur(b) {
+    const ap = b.appro || {}, nom = (b.produit || {}).nom_generique || (b.contenu || {}).titre_produit || b.nom;
+    return 'Hello,\n\nI sell this product to consumers in the European Union: ' + nom + (ap.pid ? ' (CJ product ID: ' + ap.pid + ')' : '') + '.\n\nUnder Regulation (EU) 2023/988 on general product safety (Article 19), my online offer must show:\n1. the manufacturer\'s name (or registered trade name or trade mark), postal address and e-mail address;\n2. if the manufacturer is not established in the EU: the name, postal address and e-mail address of the responsible person established in the EU (authorised representative, importer or fulfilment service provider);\n3. the product type, model or batch reference;\n4. any warnings and safety information that come with the product.\n\nCould you send me this information? Thank you.';
+  }
+  function blocSecurite(b) {
+    const s = (b.reglages || {}).securite || { fabricant: {}, responsable: {}, hors_ue: true }, manque = b.securite_manque || [];
+    const champ = (n, label, val, attrs) => '<label class="champ"><span>' + label + '</span><input name="' + n + '" value="' + esc(val || '') + '"' + (attrs || '') + '></label>';
+    return '<h3 class="titre-bloc">Sécurité du produit <span class="pill ' + (manque.length ? 'rouge">À compléter' : 'vert">Complète') + '</span></h3>' +
+      '<p class="petit doux">Obligatoire pour vendre dans l\'Union européenne (règlement 2023/988) : la fiche du produit doit donner le fabricant et, s\'il est établi hors de l\'Union, une personne responsable dans l\'Union. Ces informations viennent du fournisseur : rien ne s\'invente ici. Elles s\'affichent sur la fiche, dans « Sécurité du produit ».</p>' +
+      (manque.length ? '<p class="petit"><strong>Il manque ' + esc(manque.join(', ')) + '.</strong></p>' : '') +
+      '<div class="grille-2">' + champ('sec_fab_nom', 'Fabricant (nom ou marque)', s.fabricant.nom, ' maxlength="120"') + champ('sec_fab_email', 'Son adresse électronique', s.fabricant.email, ' type="email"') + '</div>' +
+      champ('sec_fab_adresse', 'Son adresse postale', s.fabricant.adresse, ' maxlength="240"') +
+      '<label class="case"><input type="checkbox" name="sec_hors_ue"' + (s.hors_ue !== false ? ' checked' : '') + '> Le fabricant est établi hors de l\'Union européenne</label>' +
+      '<div data-sec-resp' + (s.hors_ue !== false ? '' : ' hidden') + '><div class="grille-2">' + champ('sec_resp_nom', 'Personne responsable dans l\'UE', s.responsable.nom, ' maxlength="120"') + champ('sec_resp_email', 'Son adresse électronique', s.responsable.email, ' type="email"') + '</div>' +
+      champ('sec_resp_adresse', 'Son adresse postale (dans l\'Union)', s.responsable.adresse, ' maxlength="240"') + '</div>' +
+      champ('sec_reference', 'Référence du produit (modèle, lot)', s.reference, ' maxlength="80"') +
+      '<label class="champ"><span>Avertissements et consignes de sécurité</span><textarea name="sec_avertissements" rows="3" maxlength="1500" placeholder="Ceux qui figurent sur le produit, son emballage ou sa notice, en français.">' + esc(s.avertissements || '') + '</textarea></label>' +
+      '<details class="groupe"><summary>Demander ces informations au fournisseur</summary><p class="petit doux">Un message prêt à envoyer (en anglais) : colle-le dans la discussion avec ton fournisseur.</p><pre class="modale-extrait" data-msg-fournisseur>' + esc(messageFournisseur(b)) + '</pre><div class="video-actions"><button type="button" class="btn" data-action="copier-fournisseur">Copier le message</button></div></details>';
   }
   async function enregistrerVente() {
     const f = $('[data-form="vente"]');
     const pays = $$('input[name="pays"]:checked', f).map((x) => x.value);
     if (!pays.length) { toast('Coche au moins un pays.', 'ko'); return; }
-    return sauver({ reglages: { pays, retours_jours: Number(f.retours_jours.value), preparation_jours: Number(f.preparation_jours.value), email: f.email.value.trim(), mediateur: { nom: f.mediateur_nom.value.trim(), url: f.mediateur_url.value.trim() } } }, 'Réglages enregistrés');
+    const securite = f.sec_fab_nom ? { fabricant: { nom: f.sec_fab_nom.value.trim(), adresse: f.sec_fab_adresse.value.trim(), email: f.sec_fab_email.value.trim() }, hors_ue: f.sec_hors_ue.checked, responsable: { nom: f.sec_resp_nom.value.trim(), adresse: f.sec_resp_adresse.value.trim(), email: f.sec_resp_email.value.trim() }, reference: f.sec_reference.value.trim(), avertissements: f.sec_avertissements.value.trim() } : undefined;
+    return sauver({ reglages: { pays, retours_jours: Number(f.retours_jours.value), preparation_jours: Number(f.preparation_jours.value), email: f.email.value.trim(), mediateur: { nom: f.mediateur_nom.value.trim(), url: f.mediateur_url.value.trim() }, securite } }, 'Réglages enregistrés');
   }
 
   async function sauver(patch, message) {
@@ -691,15 +763,22 @@
   }
 
   /* ── les commandes ── */
+  // les services permanents ne se « terminent » pas : ils disent où ils en sont
+  const ETAT_SERVICE = {
+    reseaux: { attente: 'Prêt', en_cours: 'Publie', fait: 'Actif', erreur: 'Une publication arrêtée' },
+    sav: { attente: 'Prête', en_cours: 'Des clients attendent', fait: 'À jour', erreur: 'À voir' },
+    approvisionnement: { attente: 'Prêt', en_cours: 'Des commandes attendent', fait: 'À jour', erreur: 'À voir' },
+    visite: { attente: 'Première visite à venir', en_cours: 'Des points à regarder', fait: 'Tout va bien', erreur: 'Une panne' },
+  };
   const STATUT_CMD_CLASSE = { payee: 'bleu', preparation: 'jaune', expediee: 'vert', livree: 'vert-plein', remboursee: 'gris', annulee: 'gris' };
   function tableCommandes(liste, dansBoutique) {
     if (!liste.length) return '<div class="vide"><p>Pas encore de commande.' + (dansBoutique ? ' Elles arrivent ici dès que les ventes sont ouvertes.' : '') + '</p></div>';
     return '<div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th>' + (dansBoutique ? '' : '<th>Boutique</th>') + '<th>Client</th><th class="droite">Montant</th><th>Statut</th></tr></thead><tbody>' +
-      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
+      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + pillAppro(c) + (c.promis && c.promis.retard ? ' <span class="pill rouge">En retard</span>' : '') + (c.paiement && c.paiement.litige && c.paiement.litige.a_repondre ? ' <span class="pill rouge">Litige à traiter</span>' : c.paiement && c.paiement.litige && !c.paiement.litige.clos ? ' <span class="pill jaune">Litige en cours</span>' : c.paiement && c.paiement.risque && !c.paiement.litige ? ' <span class="pill jaune">Paiement à vérifier</span>' : '') + (c.remboursement && c.remboursement.en_cours ? ' <span class="pill rouge">Remboursement à vérifier</span>' : c.remboursement && c.remboursement.attente > 0 ? ' <span class="pill jaune">Remboursement en attente</span>' : c.remboursement && c.remboursement.rendu > 0 && c.statut !== 'remboursee' ? ' <span class="pill contour">' + esc(eurC(c.remboursement.rendu)) + ' rendus</span>' : '') + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
   }
   async function chargerCommandes() {
     try {
-      const r = await lire('commandes'); S.commandes = r.commandes; S.retractations = r.retractations || []; const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(r.commandes, false);
+      const r = await lire('commandes'); S.commandes = r.commandes; S.retractations = r.retractations || []; S.fournisseurs = r.fournisseurs || {}; S.cj = !!r.cj; const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(r.commandes, false);
       const zr = $('#retractations'); if (zr) { const h = blocRetractations(S.retractations, false); zr.innerHTML = h; zr.hidden = !h; }
       if (S.tiroirCmd && $('#tiroir') && !$('#tiroir').hidden) ouvrirCommande(S.tiroirCmd);
       if (S.cmdOuvrir) { ouvrirCommande(S.cmdOuvrir); S.cmdOuvrir = null; }
@@ -715,15 +794,33 @@
     S.tiroirCmd = id;
     t.hidden = false;
     t.innerHTML = '<div class="tiroir-tete"><div><p class="surtitre">' + esc(c.boutique) + '</p><h2 class="mono">' + esc(c.numero) + '</h2></div><button class="btn fantome icone" data-action="fermer-tiroir" aria-label="Fermer">×</button></div>' +
-      '<div class="tiroir-corps">' + (ret ? '<ul class="retractations">' + carteRetractation(ret, true) + '</ul>' : '') + '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payée le</span><span>' + esc(quand(c.created_at)) + (c.test ? ' (test)' : '') + '</span></div><div class="fiche-ligne"><span class="doux">Montant</span><strong class="mono">' + eur(c.montant) + '</strong></div><div class="fiche-ligne"><span class="doux">dont livraison</span><span class="mono">' + eur(c.livraison) + '</span></div></div>' +
+      '<div class="tiroir-corps">' + (ret ? '<ul class="retractations">' + carteRetractation(ret, true) + '</ul>' : '') + '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payée le</span><span>' + esc(quand(c.created_at)) + (c.test ? ' (test)' : '') + '</span></div><div class="fiche-ligne"><span class="doux">Montant</span><strong class="mono">' + eur(c.montant) + '</strong></div><div class="fiche-ligne"><span class="doux">dont livraison</span><span class="mono">' + eur(c.livraison) + '</span></div>' +
+      ((c.pieces || []).length ? c.pieces.map((p) => '<div class="fiche-ligne"><span class="doux">' + (p.type === 'avoir' ? 'Avoir' : 'Facture') + '</span><span><a class="lien mono" href="' + esc(p.lien) + '" download>' + esc(p.numero) + '</a> <span class="doux petit">' + esc(p.type === 'avoir' ? eur(p.montant) + ' · émis le ' : 'émise le ') + esc(quand(p.emise_le)) + '</span></span></div>').join('') : c.test ? '' : '<div class="fiche-ligne"><span class="doux">Facture</span><span class="doux petit">pas encore émise</span></div>') +
+      (c.promis ? '<div class="fiche-ligne"><span class="doux">Promise au plus tard le</span><span>' + esc(new Date(c.promis.le).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })) + (c.promis.retard ? ' <span class="pill rouge">En retard</span>' : '') + '</span></div>' : '') + '</div>' +
+      (c.promis && c.promis.retard ? '<div class="retard-bloc">' + (c.retard_prevenu ? '<p class="petit doux">Le client a été prévenu du retard' + (c.retard_prevenu_le ? ' le ' + esc(quand(c.retard_prevenu_le)) : '') + '. S\'il te fixe un nouveau délai pour être livré et que le colis n\'arrive pas, il peut annuler la vente : le remboursement est alors dû sous 14 jours.</p>' : '<p class="petit">La date promise est dépassée. Préviens le client avant qu\'il n\'écrive.</p><button type="button" class="btn petit noir" data-action="retard-prevenir" data-id="' + c.id + '">Prévenir le client</button>') + '</div>' : '') +
       '<h3 class="titre-bloc">Articles</h3><ul class="articles">' + (c.lignes || []).map((l) => '<li><span>' + esc(l.produit) + (l.detail ? '<br><span class="doux petit">' + esc(l.detail) + '</span>' : '') + '</span><span class="mono">× ' + l.quantite + '</span><span class="mono">' + eur(l.total) + '</span></li>').join('') + '</ul>' +
       '<h3 class="titre-bloc">Livrer à</h3><p class="adresse">' + esc((c.client || {}).nom || '') + '<br>' + esc(a.ligne1 || '') + (a.ligne2 ? '<br>' + esc(a.ligne2) : '') + '<br>' + esc((a.cp || '') + ' ' + (a.ville || '')) + '<br>' + esc(a.pays || '') + '</p><p class="petit"><a href="mailto:' + esc((c.client || {}).email || '') + '">' + esc((c.client || {}).email || '') + '</a>' + ((c.client || {}).telephone ? ' · ' + esc(c.client.telephone) : '') + '</p>' +
+      blocPaiement(c) + blocAppro(c) + blocRemboursement(c) +
       '<form data-form="commande" data-id="' + c.id + '" class="formulaire"><label class="champ"><span>Statut</span><select name="statut">' + Object.keys(S.d.statuts_commande).map((k) => '<option value="' + k + '"' + (c.statut === k ? ' selected' : '') + '>' + esc(S.d.statuts_commande[k]) + '</option>').join('') + '</select></label>' +
       '<div class="grille-2"><label class="champ"><span>Numéro de suivi</span><input name="numero" value="' + esc(sv.numero || '') + '"></label><label class="champ"><span>Transporteur</span><input name="transporteur" value="' + esc(sv.transporteur || '') + '" placeholder="La Poste, Colissimo, Cainiao…"></label></div>' +
       '<label class="champ"><span>Lien de suivi</span><input name="url" type="url" value="' + esc(sv.url || '') + '" placeholder="https://…"></label>' +
       '<label class="case"><input type="checkbox" name="prevenir" checked> Prévenir le client par email quand je passe en « Expédiée »</label>' +
       '<button class="btn noir grand" type="submit">Enregistrer</button></form>' +
       ((c.journal || []).length ? '<h3 class="titre-bloc">Journal</h3><ul class="journal">' + c.journal.slice(0, 12).map((j) => '<li><span class="doux petit">' + esc(quand(j.le)) + '</span> ' + esc(j.quoi) + '</li>').join('') + '</ul>' : '') + '</div>';
+  }
+  // Prévenir un ou plusieurs clients que leur commande a dépassé la date promise : Louis lit l'email exact, puis confirme
+  async function prevenirRetardUi(ids, bouton, apres) {
+    const n = ids.length, libelle = bouton.textContent;
+    bouton.disabled = true;
+    try {
+      const ap = (await agir('retard_prevenir', { commandes: ids, apercu: true })).apercu;
+      const oui = await confirmer(n > 1 ? 'Prévenir ' + n + ' clients du retard ?' : 'Prévenir ce client du retard ?', (n > 1 ? 'Un email part à chacun' : 'Un email lui part') + ', au nom de la boutique : la date promise, où en est le colis, et la possibilité de te demander l\'annulation et le remboursement. Un seul email par commande.' + (n > 1 ? ' Voici celui de la première :' : ''), n > 1 ? 'Envoyer les ' + n + ' emails' : 'Envoyer l\'email', false, 'À : ' + (ap.a || '') + '\nObjet : ' + ap.sujet + '\n\n' + ap.texte);
+      if (!oui) { bouton.disabled = false; return; }
+      bouton.textContent = 'Envoi…';
+      const r = await agir('retard_prevenir', { commandes: ids });
+      toast(r.prevenus ? (r.prevenus > 1 ? r.prevenus + ' clients prévenus' : 'Client prévenu') : 'Aucun email à envoyer : déjà prévenu', 'ok');
+      await apres();
+    } catch (x) { toast(x.message, 'ko'); bouton.disabled = false; bouton.textContent = libelle; }
   }
   async function enregistrerCommande(f) {
     const id = Number(f.dataset.id);
@@ -738,6 +835,318 @@
       if (r.commande && r.commande.statut === 'remboursee' && (S.retractations || []).some((x) => x.commande_id === id && x.statut === 'recue')) await chargerCommandes();
       charger().then(majCoquille).catch(() => null);
     } catch (e) { toast(e.message, 'ko'); }
+  }
+
+  /* ── Sami, l'approvisionnement : la commande chez le fournisseur ── */
+  const usd2 = (n) => Number(n || 0).toFixed(2).replace('.', ',') + ' $';
+  const AP_CLASSE = { pret: 'contour', bloque: 'rouge', creation: 'jaune', a_payer: 'jaune', paiement: 'jaune', payee: 'vert', expediee: 'vert', livree: 'vert-plein', annulee: 'gris', annulee_fournisseur: 'rouge', commandee: 'vert', erreur: 'rouge' };
+  const paysFr = (code) => { try { return new Intl.DisplayNames(['fr'], { type: 'region', fallback: 'none' }).of(String(code || '').toUpperCase()) || code; } catch (e) { return code; } };
+  const ouverteCmd = (c) => ['payee', 'preparation'].indexOf(c.statut) >= 0;
+  // la pastille de la liste : seulement ce qui demande un geste, ou ce qui est en route
+  function pillAppro(c) {
+    const ap = c.appro;
+    if (!ap) return ouverteCmd(c) && c.statut === 'payee' ? ' <span class="pill contour" title="Pas encore passée au fournisseur">Fournisseur : à commander</span>' : '';
+    if (['livree', 'expediee'].indexOf(ap.etat) >= 0 || !ouverteCmd(c) && ap.etat !== 'annulee_fournisseur') return '';
+    const texte = ap.etat === 'a_payer' && ap.cj ? 'À payer ' + usd2(ap.cj.montant_usd) : ap.etat === 'pret' ? 'À commander' : ap.etat === 'payee' || ap.etat === 'commandee' ? 'Commandée' : ap.etat_nom;
+    return ' <span class="pill ' + (AP_CLASSE[ap.etat] || 'gris') + '" title="Chez le fournisseur">' + esc(texte) + '</span>';
+  }
+  function blocAppro(c) {
+    const ap = c.appro, f = (S.fournisseurs || {})[c.boutique_id] || {};
+    const titre = (pill) => '<h3 class="titre-bloc">Fournisseur' + (pill || '') + '</h3>';
+    const ligne = (a, b2) => '<div class="fiche-ligne"><span class="doux">' + a + '</span><span>' + b2 + '</span></div>';
+    const bouton = (op, texte, classe, extra) => '<button type="button" class="btn ' + (classe || '') + '" data-action="appro" data-op="' + op + '" data-id="' + c.id + '"' + (extra || '') + '>' + texte + '</button>';
+    const manuel = '<form data-form="appro-manuel" data-id="' + c.id + '" class="formulaire ap-manuel"><div class="grille-2"><label class="champ"><span>Coût payé au fournisseur <span class="doux">en euros, port compris</span></span><input name="cout_eur" inputmode="decimal" placeholder="9,50"></label><label class="champ"><span>Sa référence <span class="doux">facultatif</span></span><input name="reference" maxlength="80"></label></div><button class="btn" type="submit">Noter comme commandée</button></form>';
+    if (!ap) {
+      if (!ouverteCmd(c)) return '';
+      if (S.cj && f.lie) return titre() + '<p class="petit doux">Sami prépare le devis de cette commande à son prochain passage (toutes les cinq minutes).</p><div class="ap-actions">' + bouton('appro_preparer', 'Préparer maintenant') + '</div>';
+      return titre(' <span class="pill contour">À commander</span>') + '<p class="petit">' + (f.manuel && f.manuel.url ? 'À commander chez <a href="' + esc(f.manuel.url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.manuel.nom || 'le fournisseur') + '</a>, avec l\'adresse du client ci-dessus.' : 'À commander chez ton fournisseur, avec l\'adresse du client ci-dessus.') +
+        (S.cj ? ' Pour que Sami le fasse, relie le produit à sa fiche CJ dans l\'onglet Fournisseur de la boutique.' : '') + '</p>' + manuel;
+    }
+    const cj = ap.cj || {}, lignes = (ap.lignes || []).map((l) => l.quantite + ' × ' + esc(l.nom)).join(', ');
+    const pill = ' <span class="pill ' + (AP_CLASSE[ap.etat] || 'gris') + '">' + esc(ap.etat_nom) + '</span>' + (ap.bac_a_sable ? ' <span class="pill contour" title="Commande payée en mode test : rien n\'est débité, rien ne part">bac à sable</span>' : '');
+    const transport = ap.logistique ? esc(ap.logistique) + ' · départ ' + esc(paysFr(ap.depuis)) + (ap.delai ? ' (' + esc(ap.delai) + ' jours)' : '') : '';
+    const erreur = ap.erreur ? '<p class="petit rouge-texte">' + esc(ap.erreur) + '</p>' : '';
+    let h = titre(pill);
+    if (ap.fournisseur === 'manuel') return h + '<div class="fiche">' + (ap.cout ? ligne('Coût payé', '<strong class="mono">' + eur(ap.cout.eur) + '</strong>') : '') + (ap.reference ? ligne('Référence', esc(ap.reference)) : '') + '</div>';
+    if (ap.etat === 'bloque') return h + '<p class="petit rouge-texte">' + esc(ap.raison || ap.erreur || 'Cette commande ne peut pas partir chez le fournisseur.') + '</p><div class="ap-actions">' + (cj.orderId ? bouton('appro_annuler', 'Abandonner chez CJ') : bouton('appro_preparer', 'Refaire le devis')) + '</div>' + (cj.orderId ? '' : manuel);
+    if (ap.etat === 'pret' || ap.etat === 'annulee') {
+      const d = ap.devis;
+      h += d ? '<div class="fiche">' + ligne('Chez CJ', lignes) + ligne('Transport', transport) + ligne('Devis', '<strong class="mono">' + usd2(d.total_usd) + '</strong> <span class="doux">environ ' + eur(d.total_eur) + '</span>') + '</div>' : '<p class="petit doux">' + (ap.etat === 'annulee' ? 'Commande fournisseur abandonnée.' : '') + '</p>';
+      if (d && d.hors_tva_import) h += '<p class="petit doux">Hors TVA d\'import : CJ l\'ajoute au moment de créer la commande, tu verras le montant exact avant de payer.</p>';
+      if (ap.lent) h += '<p class="petit rouge-texte">Ce transport est plus lent que la livraison promise sur ta boutique.</p>';
+      if (ap.depuis_change) h += '<p class="petit doux">Cette variante n\'est pas en stock dans l\'entrepôt de la boutique : elle part de Chine.</p>';
+      const autres = (ap.transports || []).filter((t) => t.nom !== ap.logistique);
+      if (autres.length) h += '<p class="petit doux">Autres transports : ' + autres.map((t) => esc(t.nom) + ' ' + usd2(t.prix_usd) + (t.delai ? ' (' + esc(t.delai) + ' j)' : '') + ' <button type="button" class="lien" data-action="appro-transport" data-id="' + c.id + '" data-nom="' + esc(t.nom) + '">prendre</button>').join(' · ') + '</p>';
+      return h + erreur + '<div class="ap-actions">' + bouton('appro_commander', 'Commander chez CJ', 'noir') + bouton('appro_preparer', 'Refaire le devis') + '</div><p class="petit doux">Créer la commande chez CJ ne coûte rien : tu vois le montant exact, puis tu paies.</p>';
+    }
+    if (ap.etat === 'creation') return h + '<p class="petit">La commande se crée chez CJ' + (cj.numero ? ' (' + esc(cj.numero) + ')' : '') + '.</p>' + erreur + '<div class="ap-actions">' + bouton('appro_commander', 'Reprendre', 'noir') + bouton('appro_annuler', 'Abandonner') + '</div>';
+    if (ap.etat === 'a_payer') {
+      h += '<div class="fiche">' + ligne('Chez CJ', lignes + (cj.numero ? ' <span class="doux petit mono">' + esc(cj.numero) + '</span>' : '')) + ligne('Transport', transport) + (cj.produits_usd != null ? ligne('Produits', '<span class="mono">' + usd2(cj.produits_usd) + '</span>') : '') + (cj.port_usd != null ? ligne('Port', '<span class="mono">' + usd2(cj.port_usd) + '</span>') : '') +
+        (cj.ioss_usd ? ligne('TVA d\'import', '<span class="mono">' + usd2(cj.ioss_usd) + '</span>') : '') + ligne('À payer', '<strong class="mono">' + usd2(cj.montant_usd) + '</strong>') + '</div>' + erreur;
+      return h + '<div class="ap-actions">' + '<button type="button" class="btn noir" data-action="appro-payer" data-id="' + c.id + '" data-montant="' + esc(cj.montant_usd) + '"' + (ap.bac_a_sable ? ' data-bac="1"' : '') + '>' + (ap.bac_a_sable ? 'Payer (bac à sable, rien n\'est débité)' : 'Payer ' + usd2(cj.montant_usd) + ' avec mon solde CJ') + '</button>' + bouton('appro_annuler', 'Abandonner') + '</div>';
+    }
+    if (ap.etat === 'paiement') return h + '<p class="petit">Le paiement est parti chez CJ et la réponse n\'est pas revenue. Rien n\'est rejoué : la tour relit la commande (dans les deux minutes) pour savoir s\'il est passé.</p><div class="ap-actions">' + bouton('appro_suivre', 'Relire maintenant') + '</div>';
+    if (ap.etat === 'annulee_fournisseur') return h + '<p class="petit rouge-texte">CJ a annulé cette commande. Ton client, lui, a payé : recommande, ou rembourse-le.</p><div class="ap-actions">' + bouton('appro_commander', 'Recommander chez CJ', 'noir') + '</div>';
+    // commandée, expédiée, livrée
+    h += '<div class="fiche">' + ligne('Chez CJ', lignes + (cj.numero ? ' <span class="doux petit mono">' + esc(cj.numero) + '</span>' : '')) + (ap.cout ? ligne('Payé', '<strong class="mono">' + usd2(ap.cout.usd) + '</strong> <span class="doux">' + eur(ap.cout.eur) + (ap.par === 'auto' ? ', par Sami' : '') + '</span>') : '') +
+      (cj.statut ? ligne('Chez le fournisseur', esc({ UNSHIPPED: 'En préparation', PENDING: 'En préparation', PROCESSING: 'En préparation', SHIPPED: 'Expédiée', DELIVERED: 'Livrée', UNPAID: 'Impayée' }[cj.statut] || cj.statut)) : '') + (cj.vu_le ? ligne('Dernier regard', esc(quand(cj.vu_le))) : '') + '</div>';
+    return h + (ap.etat !== 'livree' ? '<div class="ap-actions">' + bouton('appro_suivre', 'Relire chez CJ') + (ap.bac_a_sable && ap.etat === 'payee' ? bouton('appro_simuler', 'Simuler l\'expédition', '', ' data-quoi="expediee"') : '') + (ap.bac_a_sable && ap.etat === 'expediee' ? bouton('appro_simuler', 'Simuler la livraison', '', ' data-quoi="livree"') : '') + '</div>' : '');
+  }
+  // une action sur la commande fournisseur : la réponse (même refusée) porte l'état à jour
+  /* ── le remboursement par Stripe, dans la fiche de la commande ── */
+  const eurC = (centimes) => eur((Number(centimes) || 0) / 100);
+  const RB_STATUT = { succeeded: ['vert', 'Parti'], pending: ['jaune', 'En attente'], requires_action: ['jaune', 'En attente'], failed: ['rouge', 'Échoué'], canceled: ['gris', 'Annulé'] };
+  // Ce que Stripe sait du paiement : ses frais réels, ce qu'il pense du risque, le litige bancaire et ses preuves
+  function blocPaiement(c) {
+    const p = c.paiement;
+    if (!p || (!p.lu_le && !p.litige)) return '';
+    const l = p.litige;
+    let h = '<h3 class="titre-bloc">Paiement' + (l && l.a_repondre ? ' <span class="pill rouge">Litige à traiter</span>' : l && !l.clos ? ' <span class="pill jaune">Litige en cours</span>' : p.risque ? ' <span class="pill jaune">Risque ' + esc(p.risque_nom) + '</span>' : '') + '</h3>';
+    h += '<div class="fiche"><div class="fiche-ligne"><span class="doux">Frais de Stripe</span><span>' + (p.frais_reels ? '<span class="mono">' + eur(p.frais) + '</span> <span class="doux petit">réels</span>' : '<span class="doux petit">pas encore donnés par Stripe (estimés dans le pilotage)</span>') + '</span></div>' +
+      (l ? '<div class="fiche-ligne"><span class="doux">Litige bancaire</span><span>' + esc(l.statut_nom) + ' · <span class="mono">' + eur(l.montant) + '</span></span></div>' + (l.echeance && l.a_repondre ? '<div class="fiche-ligne"><span class="doux">À traiter avant le</span><strong>' + esc(new Date(l.echeance).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })) + '</strong></div>' : '') + (l.perte > 0 ? '<div class="fiche-ligne"><span class="doux">Repris par la banque</span><span class="mono">' + eur(l.perte) + '</span></div>' : '') : '') + '</div>';
+    if (l) {
+      h += '<div class="retard-bloc"><p class="petit">Ce que dit la banque : ' + esc(l.motif) + '.</p>';
+      if (l.a_repondre) h += '<p class="petit">Réponds dans ton tableau de bord Stripe avant l\'échéance (ou accepte le litige) : passé cette date, la banque tranche pour le client. Le Comptoir ne répond jamais à ta place. Voici les preuves à y coller.</p>';
+      else if (l.statut === 'under_review') h += '<p class="petit doux">Ta réponse est partie : la banque décide. Le Comptoir te prévient du résultat.</p>';
+      if (l.preuves) h += '<pre class="modale-extrait" data-preuves>' + esc(l.preuves) + '</pre><div class="video-actions"><button type="button" class="btn" data-action="copier-preuves">Copier les preuves</button>' + (p.tableau ? '<a class="btn" href="' + esc(p.tableau) + '" target="_blank" rel="noopener">Ouvrir le paiement dans Stripe</a>' : '') + '</div>';
+      h += '</div>';
+    } else if (p.alerte) h += '<div class="retard-bloc"><p class="petit">' + esc(p.alerte.charAt(0).toUpperCase() + p.alerte.slice(1)) + '. Vérifie l\'adresse, l\'email et le montant avant de commander chez le fournisseur : Sami ne commande pas seul une commande comme celle-ci. En cas de doute, rembourse le client avant d\'expédier.</p></div>';
+    return h + '<p class="petit doux">Relu chez Stripe ' + esc(p.lu_le ? quand(p.lu_le) : 'à l\'instant') + '. <button type="button" class="lien" data-action="releve-lire" data-id="' + c.id + '">Relire maintenant</button></p>';
+  }
+  function blocRemboursement(c) {
+    const r = c.remboursement;
+    if (!r) return '';
+    let h = '<h3 class="titre-bloc">Remboursement' + (r.attente > 0 ? ' <span class="pill jaune">' + esc(eurC(r.attente)) + ' en attente</span>' : r.rendu > 0 ? ' <span class="pill ' + (r.reste === 0 ? 'gris' : 'contour') + '">' + (r.reste === 0 ? 'Tout est rendu' : esc(eurC(r.rendu)) + ' rendus') + '</span>' : '') + '</h3>';
+    if (!r.possible) return h + '<p class="petit doux">' + esc(r.raison) + '</p>';
+    if (!r.lu) return h + '<p class="petit doux">Stripe rend l\'argent sur le moyen de paiement du client. Tu choisis le montant, puis tu confirmes : rien ne part sans ton clic.</p><button type="button" class="btn" data-action="rb-lire" data-id="' + c.id + '">Rembourser…</button>';
+    h += '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payé chez Stripe</span><strong class="mono">' + esc(eurC(r.paye)) + '</strong></div><div class="fiche-ligne"><span class="doux">Déjà rendu</span><span class="mono">' + esc(eurC(r.rendu)) + '</span></div>' + (r.attente > 0 ? '<div class="fiche-ligne"><span class="doux">En attente chez Stripe</span><span class="mono">' + esc(eurC(r.attente)) + '</span></div>' : '') + '<div class="fiche-ligne"><span class="doux">Reste à rendre</span><strong class="mono">' + esc(eurC(r.reste)) + '</strong></div></div>';
+    if (r.liste.length) h += '<ul class="rb-liste">' + r.liste.map((x) => { const st = RB_STATUT[x.statut] || ['gris', x.statut]; return '<li><span class="mono">' + esc(eurC(x.centimes)) + '</span><span class="pill ' + st[0] + '">' + st[1] + '</span><span class="doux petit">' + esc(quand(x.le)) + (x.par === 'stripe' ? ' · fait depuis Stripe' : '') + (x.attente ? ' · ' + esc(x.attente) : '') + (x.echec ? ' · ' + esc(x.echec) : '') + (x.motif ? ' · ' + esc(x.motif) : '') + (x.email === 'envoye' ? (x.statut === 'failed' ? ' · le client avait reçu l\'email de remboursement' : ' · client prévenu') : x.email === 'a_envoyer' ? ' · le client sera prévenu quand il partira' : x.email === 'non_parti' ? ' · email au client non parti' : '') + '</span></li>'; }).join('') + '</ul>';
+    if (r.liste.some((x) => x.statut === 'failed') && r.reste > 0) h += '<p class="petit rouge-texte">Un remboursement a échoué : l\'argent est revenu sur ton solde Stripe, le client n\'a rien reçu. Relance-le ici, ou rends-le autrement (un virement) et préviens-le.</p>';
+    if (r.en_cours) h += '<div class="retard-bloc"><p class="petit">' + (r.en_cours.doute ? 'Stripe n\'a pas répondu au remboursement de ' + esc(eurC(r.en_cours.centimes)) + ' lancé ' + esc(quand(r.en_cours.le)) + '. Il est peut-être parti : vérifie avant d\'en lancer un autre.' : 'Un remboursement de ' + esc(eurC(r.en_cours.centimes)) + ' est en cours.') + '</p><button type="button" class="btn petit noir" data-action="rb-lire" data-id="' + c.id + '">Vérifier chez Stripe</button></div>';
+    else if (r.reste > 0) h += '<form data-form="rb-faire" data-id="' + c.id + '" data-reste="' + r.reste + '" class="formulaire rb-form"><div class="grille-2"><label class="champ"><span>Montant à rendre <span class="doux">en euros</span></span><input name="montant" inputmode="decimal" value="' + esc((r.reste / 100).toFixed(2).replace('.', ',')) + '" required></label><label class="champ"><span>Motif <span class="doux">pour toi</span></span><input name="motif" maxlength="120" placeholder="Rétractation, colis abîmé…"></label></div><label class="case"><input type="checkbox" name="prevenir" checked> Prévenir le client par email</label><button class="btn rouge" type="submit">Rembourser…</button></form>';
+    return h + '<p class="petit doux">' + (r.mode === 'test' ? 'Paiement en mode test : aucun argent ne bouge. ' : '') + 'Lu chez Stripe ' + esc(quand(r.vu_le)) + '. <button type="button" class="lien" data-action="rb-lire" data-id="' + c.id + '">Relire</button></p>';
+  }
+  async function agirAppro(op, corps, bouton) {
+    if (bouton) bouton.disabled = true;
+    try {
+      const r = await fetch(API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(Object.assign({ op }, corps)) });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401 && d.connexion) { S.etat = { connecte: false }; rendre(); return; }
+      if (d.commande) {
+        const i = (S.commandes || []).findIndex((x) => x.id === d.commande.id);
+        if (i >= 0) S.commandes[i] = Object.assign({}, S.commandes[i], d.commande);
+        const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(S.commandes, false);
+        if (S.tiroirCmd === d.commande.id) ouvrirCommande(d.commande.id);
+      }
+      if (!r.ok) toast(d.erreur || 'Le Comptoir ne répond pas (' + r.status + ').', 'ko');
+      else toast({ appro_commander: (d.commande.appro || {}).etat === 'a_payer' ? 'Commande créée chez CJ : vérifie le montant, puis paie' : 'Commande fournisseur à jour', appro_payer: (d.commande.appro || {}).bac_a_sable ? 'Paiement simulé (bac à sable) : rien n\'est débité' : 'Payée chez CJ', appro_annuler: 'Commande fournisseur abandonnée', appro_manuel: 'Notée comme commandée', appro_preparer: 'Devis refait', appro_simuler: 'Simulé' + (d.email ? ' · email ' + d.email : ''), appro_suivre: 'Relue chez CJ' + (d.email ? ' · email ' + d.email : ''), releve_lire: 'Relu chez Stripe', remboursement_lire: d.doute ? 'Stripe ne montre pas encore ce remboursement : revérifie dans une minute' : 'Relu chez Stripe', remboursement_faire: (d.attente ? 'Remboursement en attente chez Stripe : ' + d.attente : d.total ? 'Commande remboursée' : 'Remboursement parti') + (d.email ? ' · email au client : ' + d.email : '') }[op] || 'Fait', 'ok');
+      charger().then(majCoquille).catch(() => null);
+      return d;
+    } catch (x) { toast(x.message, 'ko'); }
+    finally { if (bouton && bouton.isConnected) bouton.disabled = false; }
+  }
+
+  /* ── l'onglet Fournisseur de la boutique ── */
+  function panneauFournisseur(b) {
+    const a = b.appro;
+    if (!a) return attenteEquipe('Sami arrive.');
+    let h = '<div class="reseaux fournisseur"><p class="surtitre">Le fournisseur</p><p class="petit doux">Sami prépare chaque commande payée chez le fournisseur et suit le colis jusqu\'au client. Le paiement reste ton clic, le montant sous les yeux, sauf si tu allumes le mode automatique.</p>';
+    if (!a.cle) {
+      return h + '<div class="rx-bloc"><h3 class="titre-bloc">À la main pour l\'instant</h3><p class="petit">' + (a.manuel && a.manuel.url ? 'Chaque commande s\'ouvre avec l\'adresse du client, à recopier chez <a href="' + esc(a.manuel.url) + '" target="_blank" rel="noopener noreferrer">' + esc(a.manuel.nom || 'ton fournisseur') + '</a>. Tu y notes le coût payé et le numéro de suivi : le client est prévenu.' : 'Chaque commande s\'ouvre avec l\'adresse du client, à recopier chez ton fournisseur. Tu y notes le coût payé et le numéro de suivi : le client est prévenu.') + '</p>' +
+        '<p class="petit">Avec une clé CJ Dropshipping (gratuite), Sami fait le devis, crée la commande, te montre le montant exact et suit le colis tout seul.</p><div class="video-actions"><a class="btn" href="#/reglages">Brancher ma clé CJ</a></div></div></div>';
+    }
+    if (!a.lie) {
+      h += '<div class="rx-bloc"><h3 class="titre-bloc">Relier le produit à sa fiche CJ</h3>' + (a.pressentie ? '<p class="petit">Le comparatif de Sami a retenu une fiche CJ pour ce produit.</p><div class="video-actions"><button type="button" class="btn noir" data-action="ap-lier" data-pid="' + esc(a.pressentie) + '">Relier cette fiche</button></div>' : '<p class="petit">Cherche le produit dans le catalogue de CJ (en anglais, comme le catalogue).</p>') +
+        '<form data-form="ap-chercher" class="ap-recherche" data-sans-sale><label class="champ"><span>Mots-clés en anglais</span><input name="mots" value="' + esc((S.apFiches && S.apFiches.mots) || a.mots_cles || '') + '" maxlength="80" required></label><button class="btn" type="submit">Chercher</button></form>';
+      if (S.apFiches && S.apFiches.id === b.id) h += S.apFiches.fiches.length ? '<ul class="ap-fiches">' + S.apFiches.fiches.map((f) => '<li><span><strong>' + esc(f.nom) + '</strong><br><span class="doux petit">' + (f.prix_usd ? usd2(f.prix_usd) : '') + (f.listes ? ' · ' + milliers(f.listes) + ' boutiques la vendent' : '') + ' · <a href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a></span></span><button type="button" class="btn petit" data-action="ap-lier" data-pid="' + esc(f.pid) + '">Relier</button></li>').join('') + '</ul>' : '<p class="petit doux">Rien dans le catalogue pour ces mots.</p>';
+      return h + '</div></div>';
+    }
+    // reliée : la fiche, la correspondance, les réglages
+    h += '<div class="rx-bloc"><h3 class="titre-bloc">La fiche chez CJ ' + (a.pret ? '<span class="pill vert">Prête</span>' : '<span class="pill jaune">À confirmer</span>') + '</h3><div class="ap-fiche"><span><strong>' + esc(a.nom || 'Fiche ' + a.pid) + '</strong><br><span class="doux petit">' + (a.url ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a>' : esc(a.pid)) + '</span></span><button type="button" class="btn petit" data-action="ap-delier">Délier</button></div>';
+    if (a.trop) h += '<p class="petit rouge-texte">Trop de variantes pour une correspondance automatique : ce produit se commande à la main.</p>';
+    else {
+      h += '<form data-form="ap-correspondance" data-sans-sale><table class="table ap-table"><thead><tr><th>Dans ta boutique</th><th>Chez le fournisseur</th></tr></thead><tbody>' + a.combinaisons.map((x) => { const vid = a.correspondance[x.cle], st = a.veille && vid ? a.veille.stocks[vid] : undefined, vide = a.veille && vid && a.veille.ruptures.indexOf(vid) >= 0; return '<tr><td>' + esc(x.texte) + '</td><td><select name="v" data-cle="' + esc(x.cle) + '"><option value="">À choisir</option>' + a.variantes.map((v) => '<option value="' + esc(v.vid) + '"' + (vid === v.vid ? ' selected' : '') + '>' + esc(v.nom) + (v.prix_usd ? ' · ' + usd2(v.prix_usd) : '') + '</option>').join('') + '</select>' + (!vid ? '' : vide ? '<span class="ap-stock"><span class="pill rouge">Rupture chez CJ</span></span>' : st != null ? '<span class="ap-stock doux petit"><span class="mono">' + milliers(st) + '</span> en stock chez CJ</span>' : a.veille ? '<span class="ap-stock doux petit">stock non communiqué par CJ</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' +
+        '<p class="petit doux">' + (a.confirme ? 'Correspondance confirmée. Si tu la changes, elle se confirme de nouveau.' : 'Vérifie chaque ligne : c\'est ce que le client recevra. Rien ne se commande tant que tu n\'as pas confirmé.') + '</p><div class="video-actions"><button class="btn ' + (a.confirme ? '' : 'noir') + '" type="submit">' + (a.confirme ? 'Enregistrer' : 'Confirmer la correspondance') + '</button></div></form>';
+    }
+    const VEILLE_QUOI = { hausse: 'prix en hausse', baisse: 'prix en baisse', rupture: 'en rupture', retiree: 'retirée de la fiche', retour: 'de nouveau en stock', disparue: 'la fiche ne répond plus' };
+    h += '</div><div class="rx-bloc"><h3 class="titre-bloc">La veille du fournisseur</h3>' + (a.veille && a.veille.disparue ? '<p class="petit rouge-texte">La fiche CJ ne répond plus : elle a peut-être été retirée du catalogue. Relie le produit à une autre fiche.</p>' : '') +
+      (a.ruptures.length ? '<p class="petit rouge-texte">En rupture chez CJ : ' + esc(a.combinaisons.filter((x) => a.ruptures.indexOf(x.cle) >= 0).map((x) => x.texte).join(', ')) + '. Cette variante ne peut pas être payée sur la boutique tant que le stock n\'est pas revenu.</p>' : '') +
+      '<p class="petit doux">Une fois par jour, Sami relit le prix et le stock de chaque variante chez CJ, et te prévient par email si un prix bouge de plus de 5 % ou si une variante tombe en rupture.' + (a.veille ? ' Dernière veille : ' + esc(quand(a.veille.le)) + '.' : ' Première veille dans la journée.') + '</p>' +
+      (a.veille && a.veille.faits.length ? '<ul class="ap-faits">' + a.veille.faits.map((f) => '<li><span class="doux petit">' + esc(quand(f.le)) + '</span> ' + esc((f.nom ? f.nom + ' : ' : '') + (VEILLE_QUOI[f.quoi] || f.quoi) + (f.avant ? ' (' + usd2(f.avant) + ' puis ' + usd2(f.apres) + ')' : '')) + '</li>').join('') + '</ul>' : '') +
+      '<label class="case"><input type="checkbox" data-ap-ruptures' + (a.bloquer_ruptures ? ' checked' : '') + '> Ne pas laisser payer une variante en rupture chez le fournisseur</label>' +
+      // « prévenez-moi du retour » : ce que la boutique propose devant une option en rupture, et qui attend quoi
+      '<label class="case"><input type="checkbox" data-ap-retour' + (a.alerte_retour ? ' checked' : '') + '> <span>Proposer au client d\'être prévenu du retour en stock <span class="doux">(un seul email, puis son adresse est effacée)</span></span></label>' +
+      (a.retour && a.alerte_retour && !a.retour.proposee && a.lie ? '<p class="petit doux">Pas encore proposé sur la boutique : la boîte mail de la tour n\'est pas branchée, l\'email promis ne pourrait pas partir.</p>' : '') +
+      (a.retour && a.retour.total ? '<p class="petit"><strong>' + a.retour.total + ' client' + (a.retour.total > 1 ? 's attendent' : ' attend') + ' un retour en stock</strong> : ' + esc(a.retour.attente.slice(0, 6).map((x) => x.detail + ' (' + x.n + ')').join(', ')) + '. <span class="doux">Ils reçoivent leur email dès que CJ en a de nouveau au moins ' + a.retour.stock_min + '.</span></p>' : '') +
+      (a.retour && a.retour.prevenus ? '<p class="petit doux">' + a.retour.prevenus + ' client' + (a.retour.prevenus > 1 ? 's ont déjà été prévenus' : ' a déjà été prévenu') + ' d\'un retour.</p>' : '') +
+      '</div><div class="rx-bloc"><h3 class="titre-bloc">L\'expédition</h3><div class="grille-2"><label class="champ"><span>Départ</span><select data-ap-reglage="depuis">' + a.entrepots.map((p) => '<option value="' + esc(p) + '"' + (a.depuis === p ? ' selected' : '') + '>' + esc(paysFr(p)) + '</option>').join('') + '</select></label>' +
+      '<label class="champ"><span>TVA d\'import <span class="doux">colis venant de hors d\'Europe</span></span><select data-ap-reglage="ioss"><option value="cj"' + (a.ioss === 'cj' ? ' selected' : '') + '>Payée par le guichet de CJ (rien à régler pour le client)</option><option value="mien"' + (a.ioss === 'mien' ? ' selected' : '') + '>Mon propre numéro IOSS</option><option value="aucun"' + (a.ioss === 'aucun' ? ' selected' : '') + '>Aucune (le client la paie à la livraison)</option></select></label></div>' +
+      (a.ioss === 'mien' ? '<form data-form="ap-ioss" class="ap-recherche" data-sans-sale><label class="champ"><span>Mon numéro IOSS</span><input name="numero" value="' + esc(a.ioss_numero || '') + '" maxlength="12" placeholder="IM2500000000"></label><button class="btn" type="submit">Enregistrer</button></form>' : '') +
+      '<p class="petit doux">Le transport pris est le moins cher que CJ propose' + (a.logistique ? ' ; tu as épinglé <strong>' + esc(a.logistique) + '</strong> <button type="button" class="lien" data-action="ap-desepingler">revenir au moins cher</button>' : '') + '. La TVA d\'import : à valider avec ton comptable.</p></div>';
+    h += '<div class="rx-bloc"><h3 class="titre-bloc">Le mode automatique</h3><label class="interrupteur"><input type="checkbox" data-ap-auto' + (a.auto ? ' checked' : '') + (a.pret ? '' : ' disabled') + '><span class="glissiere" aria-hidden="true"></span><span>Sami commande et paie seul <span class="doux">avec le solde de ton compte CJ, sous tes plafonds. Éteint au départ.</span></span></label>' +
+      '<form data-form="ap-plafonds" class="grille-2 ap-plafonds" data-sans-sale><label class="champ"><span>Plafond par commande <span class="doux">en dollars</span></span><input name="plafond_usd" inputmode="decimal" value="' + esc(a.plafond_usd) + '"></label><label class="champ"><span>Plafond par jour <span class="doux">en dollars</span></span><input name="plafond_jour_usd" inputmode="decimal" value="' + esc(a.plafond_jour_usd) + '"></label><button class="btn" type="submit">Enregistrer les plafonds</button></form>' +
+      '<p class="petit doux">Au-dessus d\'un plafond, ou si le solde ne suffit pas, la commande t\'attend et tu reçois un email.</p><div class="video-actions"><button type="button" class="btn" data-action="ap-solde">Voir mon solde CJ</button>' + (S.apSolde != null ? '<span class="mono">' + usd2(S.apSolde) + '</span>' : '') + '</div></div>';
+    return h + '</div>';
+  }
+  async function apRegler(reglage, texte) {
+    const r = await agir('appro_regler', { id: S.b.id, reglage });
+    S.sale = false; appliquer(r.boutique); majOnglets(); if (texte) toast(texte, 'ok');
+  }
+
+  /* ── le pilotage : les vrais chiffres, ce qui demande Louis ── */
+  const pct1 = (n) => (n == null ? 'n. c.' : String(n).replace('.', ',') + ' %');
+  const eur0 = (n) => Math.round(Number(n) || 0).toLocaleString('fr-FR') + ' €';
+  const jourCourt = (j) => new Date(j + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const jourLong2 = (j) => new Date(j + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const PI_NIVEAU = { urgent: ['rouge', 'Urgent'], attention: ['jaune', 'À voir'], info: ['gris', 'Info'] };
+  async function chargerPilotage() {
+    try { S.pi = await lire('pilotage', { jours: S.piJours || 30 }); if (S.vue === 'pilotage') rendrePilotage(); }
+    catch (e) { const z = $('#pilotage'); if (z) z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
+  }
+  // 90 jours se lisent par semaine (treize colonnes), 7 et 30 jours par jour
+  function serieAffichee(bilan) {
+    if (bilan.jours <= 30) return bilan.serie.map((j) => Object.assign({ nom: jourLong2(j.jour), court: jourCourt(j.jour) }, j));
+    const out = [];
+    bilan.serie.forEach((j, k) => {
+      const i = Math.floor(k / 7);
+      if (!out[i]) out[i] = { jour: j.jour, nom: 'Semaine du ' + jourCourt(j.jour), court: jourCourt(j.jour), commandes: 0, ca: 0, marge: 0, couts: 0, pub: 0 };
+      ['commandes', 'ca', 'marge', 'couts', 'pub'].forEach((x) => { out[i][x] += j[x]; });
+    });
+    return out;
+  }
+  function tuile(label, valeur, note, classe) { return '<div class="pi-tuile ' + (classe || '') + '"><span class="pi-label">' + esc(label) + '</span><strong class="pi-valeur">' + valeur + '</strong>' + (note ? '<span class="pi-note">' + note + '</span>' : '') + '</div>'; }
+  function rendrePilotage() {
+    const z = $('#pilotage'), d = S.pi;
+    if (!z || !d) return;
+    const bl = d.bilan, t = bl.total;
+    const periodes = '<div class="pi-periodes" role="group" aria-label="Période">' + [7, 30, 90].map((n) => '<button type="button" class="pi-periode" data-action="pi-jours" data-jours="' + n + '" aria-pressed="' + (bl.jours === n) + '">' + n + ' jours</button>').join('') + '</div>';
+    let h = '<div class="pi-barre">' + periodes + '<label class="interrupteur pi-point"><input type="checkbox" data-pi-point' + (d.point_matin ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Le point du matin par email</span></label><label class="interrupteur pi-point"><input type="checkbox" data-pi-retard' + (d.retard_auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Prévenir seul les clients en retard</span></label></div>';
+    // ce qui demande Louis
+    h += '<section class="carte-blanche pi-bloc"><h2>À faire</h2>' + (d.alertes.length ? '<ul class="pi-alertes">' + d.alertes.map((a) => '<li><span class="pill ' + PI_NIVEAU[a.niveau][0] + '">' + PI_NIVEAU[a.niveau][1] + '</span><span><strong>' + esc(a.titre) + '</strong>' + (a.detail ? '<br><span class="doux petit">' + esc(a.detail) + '</span>' : '') + '</span><span class="pi-gestes">' + (a.action ? '<button type="button" class="btn petit noir" data-action="pi-action" data-cle="' + esc(a.cle) + '">' + esc(a.action.texte) + '</button>' : '') + '<a class="btn petit" href="' + esc(a.lien) + '">Ouvrir</a></span></li>').join('') + '</ul>' : '<p class="doux">Rien ne t\'attend : les commandes sont passées, les clients ont leur réponse.</p>') + '</section>';
+    // les chiffres de la période
+    const reels = t.commandes ? (t.couts_reels === t.commandes ? 'coût fournisseur réel' : t.couts_reels ? 'coût réel sur ' + t.couts_reels + ' sur ' + t.commandes + ', prévu sinon' : 'coût fournisseur prévu') : '';
+    h += '<section class="pi-tuiles">' + tuile('Ventes', eur(t.ca), t.commandes + ' commande' + (t.commandes > 1 ? 's' : '') + (t.panier_moyen ? ' · panier moyen ' + eur(t.panier_moyen) : '')) +
+      tuile('Marge avant pub', eur(t.marge), (t.taux_marge != null ? pct1(t.taux_marge) + ' des ventes' : '') + (reels ? ' · ' + reels : '')) +
+      tuile('Pub', eur(t.pub), t.pub > 0 ? (t.roas ? 'ROAS ' + String(t.roas).replace('.', ',') : '') + (t.cout_par_commande ? ' · ' + eur(t.cout_par_commande) + ' par commande' : '') : 'à noter plus bas, boutique par boutique') +
+      tuile('Résultat après pub', eur(t.resultat), t.remboursees ? t.remboursees + ' remboursée' + (t.remboursees > 1 ? 's' : '') + ' (' + pct1(t.taux_remboursement) + ')' : 'avant tes charges et tes cotisations', t.resultat < 0 ? 'perte' : '') + '</section>';
+    // les ventes et la marge, jour par jour
+    const serie = serieAffichee(bl);
+    h += '<section class="carte-blanche pi-bloc"><div class="pi-titre"><h2>Ventes et marge ' + (bl.jours > 30 ? 'par semaine' : 'par jour') + '</h2><ul class="pi-legende" aria-label="Légende"><li><span class="pi-cle pi-cle-marge" aria-hidden="true"></span>Marge</li><li><span class="pi-cle pi-cle-couts" aria-hidden="true"></span>Coûts <span class="doux">fournisseur, paiement' + (bl.assujetti ? ', TVA' : '') + '</span></li></ul></div>' +
+      (t.commandes ? '<div class="pi-graphe" id="pi-graphe" tabindex="-1"></div><details class="pi-table-vue"><summary>Voir les chiffres</summary><div class="table-defile"><table class="table"><thead><tr><th>' + (bl.jours > 30 ? 'Semaine' : 'Jour') + '</th><th class="droite">Commandes</th><th class="droite">Ventes</th><th class="droite">Coûts</th><th class="droite">Marge</th><th class="droite">Pub</th></tr></thead><tbody>' +
+        serie.filter((j) => j.commandes || j.pub).map((j) => '<tr><td>' + esc(j.nom) + '</td><td class="droite mono">' + j.commandes + '</td><td class="droite mono">' + eur(j.ca) + '</td><td class="droite mono">' + eur(j.couts) + '</td><td class="droite mono">' + eur(j.marge) + '</td><td class="droite mono">' + (j.pub ? eur(j.pub) : '') + '</td></tr>').join('') + '</tbody></table></div></details>' : '<p class="doux">Pas encore de commande sur cette période.</p>') + '</section>';
+    // l'entonnoir
+    if (t.vues) h += '<section class="carte-blanche pi-bloc"><h2>Du visiteur à la commande</h2><ol class="pi-entonnoir">' + [['Visites', t.vues], ['Paniers', t.paniers], ['Paiements ouverts', t.paiements], ['Commandes', t.commandes]].map(([nom, n], k, xs) => '<li><span class="pi-label">' + nom + '</span><strong class="pi-valeur">' + milliers(n) + '</strong><span class="pi-note">' + (k ? (xs[0][1] ? pct1(Math.round((n / xs[0][1]) * 1000) / 10) + ' des visites' : '') : 'sur la période') + '</span></li>').join('') + '</ol></section>';
+    // boutique par boutique
+    h += '<section class="carte-blanche pi-bloc"><h2>Par boutique</h2>' + (bl.boutiques.length ? '<div class="table-defile"><table class="table pi-boutiques"><thead><tr><th>Boutique</th><th class="droite">Commandes</th><th class="droite">Ventes</th><th class="droite">Marge</th><th class="droite">Pub</th><th class="droite">Résultat</th><th>Livraison</th></tr></thead><tbody>' +
+      bl.boutiques.map((x) => '<tr><td><a href="#/b/' + x.id + '"><strong>' + esc(x.nom) + '</strong></a>' + (x.vues ? '<br><span class="doux petit">' + milliers(x.vues) + ' visites' + (x.conversion != null ? ' · ' + pct1(x.conversion) + ' achètent' : '') + '</span>' : '') + '</td><td class="droite mono">' + x.commandes + '</td><td class="droite mono">' + eur(x.ca) + '</td>' +
+        '<td class="droite"><span class="mono">' + eur(x.marge) + '</span><br><span class="doux petit">' + (x.taux_marge != null ? pct1(x.taux_marge) : '') + (x.prevu.taux_marge ? ' · prévu ' + pct1(x.prevu.taux_marge) : '') + '</span></td>' +
+        '<td class="droite"><span class="mono">' + eur(x.pub) + '</span>' + (x.roas ? '<br><span class="doux petit">ROAS ' + String(x.roas).replace('.', ',') + (x.prevu.roas_seuil ? ' · seuil ' + String(x.prevu.roas_seuil).replace('.', ',') : '') + '</span>' : '') + '</td>' +
+        '<td class="droite mono' + (x.resultat < 0 ? ' rouge-texte' : '') + '">' + eur(x.resultat) + '</td><td>' + (x.delai_livraison != null ? String(x.delai_livraison).replace('.', ',') + ' j réels' : x.delai_expedition != null ? 'expédiée en ' + String(x.delai_expedition).replace('.', ',') + ' j' : '<span class="doux">pas encore mesurée</span>') + '<br><span class="doux petit">promis ' + x.promis.jours_min + ' à ' + x.promis.jours_max + ' j ouvrés</span></td></tr>').join('') + '</tbody></table></div>' +
+      '<form data-form="pi-pub" class="pi-pub"><label class="champ"><span>Noter la pub dépensée</span><select name="id">' + bl.boutiques.map((x) => '<option value="' + x.id + '">' + esc(x.nom) + '</option>').join('') + '</select></label><label class="champ"><span>Jour</span><input type="date" name="jour" value="' + esc(d.aujourdhui) + '" max="' + esc(d.aujourdhui) + '" required></label><label class="champ"><span>Montant <span class="doux">en euros, toutes régies</span></span><input name="montant" inputmode="decimal" placeholder="25,00" required></label><button class="btn" type="submit">Noter</button></form>' +
+      '<p class="petit doux">La pub n\'est pas relevée toute seule : note ce que Meta, TikTok ou Google t\'ont facturé ce jour-là (zéro efface la saisie). Frais de paiement : ' + (t.commandes && t.frais_reels === t.commandes ? 'les frais réels de Stripe, lus sur chaque commande' : (t.frais_reels ? 'réels sur ' + t.frais_reels + ' commande' + (t.frais_reels > 1 ? 's' : '') + ' sur ' + t.commandes + ' (lus chez Stripe), sinon ' : '') + esc(bl.hypotheses.paiement)) + '.' + (t.litiges > 0 ? ' Litiges bancaires : ' + eur(t.litiges) + ' repris sur la période, déduits de la marge.' : '') + '</p>' : '<p class="doux">Aucune boutique en ligne pour l\'instant.</p>') + '</section>';
+    // commande par commande
+    if (bl.commandes.length) h += '<section class="carte-blanche pi-bloc"><h2>Commande par commande</h2><div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th><th>Boutique</th><th class="droite">Ventes</th><th class="droite">Fournisseur</th><th class="droite">Paiement</th><th class="droite">Marge</th></tr></thead><tbody>' +
+      bl.commandes.slice(0, S.piTout ? 80 : 15).map((x) => '<tr><td class="mono"><button type="button" class="lien" data-action="voir-commande" data-id="' + x.id + '">' + esc(x.numero) + '</button></td><td>' + esc(quand(x.le)) + '</td><td>' + esc(x.boutique) + '</td><td class="droite mono">' + (x.statut === 'remboursee' ? '<span class="pill gris">remboursée</span>' : eur(x.ca)) + '</td><td class="droite"><span class="mono">' + eur(x.fournisseur) + '</span>' + (x.reel ? '' : ' <span class="pill contour" title="Pas encore payée au fournisseur : coût prévu par le comparatif">prévu</span>') + '</td><td class="droite mono">' + eur(x.paiement) + '</td><td class="droite"><span class="mono' + (x.marge < 0 ? ' rouge-texte' : '') + '">' + eur(x.marge) + '</span>' + (x.taux != null ? '<br><span class="doux petit">' + pct1(x.taux) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>' + (bl.commandes.length > 15 && !S.piTout ? '<button type="button" class="btn petit" data-action="pi-tout">Voir les ' + bl.commandes.length + ' dernières commandes</button>' : '') + '</section>';
+    h += '<section class="carte-blanche pi-bloc" id="pi-registres">' + blocRegistres() + '</section>';
+    h += '<section class="carte-blanche pi-bloc" id="pi-chaine">' + blocChaine() + '</section>';
+    z.innerHTML = h;
+    if (t.commandes) dessinerSerie($('#pi-graphe'), serie);
+    if (!S.registres) chargerRegistres();
+  }
+  // La chaîne : l'heure de son dernier passage, et l'état de chacun de ses services
+  function blocChaine() {
+    const bt = (S.pi || {}).battement;
+    if (!bt || !bt.connu) return '<div class="pi-titre"><h2>La chaîne</h2></div><p class="doux petit">Pas encore de passage noté. La chaîne passe toutes les cinq minutes : elle fait avancer les boutiques, les commandes, les emails et le suivi des colis.</p>';
+    const duree = (min) => (min < 1 ? 'moins d\'une minute' : min < 90 ? min + ' min' : min < 2880 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' jours');
+    const depuis = (d) => duree(Math.max(0, Math.round((Date.now() - Date.parse(d)) / 60000)));
+    const rates = bt.services.filter((x) => !x.ok), pannes = rates.filter((x) => x.suite >= 3);
+    const tete = bt.arretee ? ['rouge', 'Arrêtée'] : pannes.length ? ['rouge', pannes.length > 1 ? pannes.length + ' services en panne' : 'Un service en panne'] : rates.length ? ['jaune', 'Un raté à surveiller'] : ['vert', 'Tout tourne'];
+    const ligne = (x) => '<li class="' + (x.ok ? 'ok' : x.suite >= 3 ? 'panne' : 'attention') + '"><span class="sante-etat">' + (x.ok ? 'Bon' : x.suite >= 3 ? 'En panne' : 'Raté') + '</span><span class="sante-texte"><strong>' + esc(x.nom.charAt(0).toUpperCase() + x.nom.slice(1)) + '</strong>' +
+      '<span class="doux petit">' + esc(x.ok ? (x.le ? 'dernier passage réussi ' + quand(x.le) : '') + (x.ms >= 1000 ? ' · ' + Math.round(x.ms / 1000) + ' s' : '') : 'en échec depuis ' + depuis(x.depuis || x.le) + ' (' + x.suite + ' passage' + (x.suite > 1 ? 's' : '') + ' de suite) : ' + (x.erreur || 'erreur inconnue')) + '</span></span></li>';
+    return '<div class="pi-titre"><h2>La chaîne</h2><span class="pill ' + tete[0] + '">' + esc(tete[1]) + '</span></div>' +
+      '<p class="petit">' + (bt.arretee ? '<strong>Aucun passage depuis ' + esc(duree(bt.age_min)) + '.</strong> Elle passe toutes les cinq minutes : tant qu\'elle est arrêtée, les commandes ne partent pas chez le fournisseur, les colis ne sont pas suivis et les emails automatiques ne partent pas. Les boutiques restent en ligne, les paiements passent et la confirmation de commande part quand même. À regarder chez Vercel : les journaux de la fonction « api/comptoir ».'
+        : 'Dernier passage il y a ' + esc(duree(bt.age_min)) + ', en ' + Math.max(1, Math.round(bt.duree_ms / 1000)) + ' s' + (bt.lente ? ' (<strong>long</strong> : la limite du serveur est à 300 s)' : '') + '. ' + (rates.length ? '' : esc(bt.services.length + ' services, tous réussis.'))) + '</p>' +
+      (rates.length ? '<ul class="sante-points">' + rates.map(ligne).join('') + '</ul>' : '') +
+      '<details class="pi-table-vue"><summary>Voir les ' + bt.services.length + ' services</summary><ul class="sante-points">' + bt.services.map(ligne).join('') + '</ul></details>' +
+      '<p class="petit doux">La chaîne passe toutes les cinq minutes. Un service qui échoue trois passages de suite t\'arrive par email (un rappel par jour, et un mot quand il repart). Si la chaîne elle-même s\'arrête, c\'est l\'horloge du studio qui te prévient.</p>';
+  }
+  // Les registres du micro-entrepreneur : le livre des recettes et le registre des achats, tirés des commandes
+  async function chargerRegistres(annee) {
+    try { const r = await lire('registres', annee ? { annee } : {}); S.registres = r.registres; S.registresAnnees = r.annees; }
+    catch (e) { S.registres = { erreur: e.message }; }
+    const z = $('#pi-registres'); if (z) z.innerHTML = blocRegistres();
+  }
+  function blocRegistres() {
+    const r = S.registres, titre = '<div class="pi-titre"><h2>Tes registres</h2>' + (r && !r.erreur && (S.registresAnnees || []).length ? '<div class="pi-periodes" role="group" aria-label="Année">' + S.registresAnnees.map((a) => '<button type="button" class="pi-periode" data-action="registres-annee" data-annee="' + a + '" aria-pressed="' + (a === r.annee) + '">' + a + '</button>').join('') + '</div>' : '') + '</div>';
+    if (!r) return titre + '<p class="doux petit">Lecture des commandes…</p>';
+    if (r.erreur) return titre + '<p class="doux petit">' + esc(r.erreur) + '</p>';
+    const lien = (quoi, mois, texte) => '<a class="' + (mois ? 'lien' : 'btn') + '" href="' + esc(API + '?op=registre&quoi=' + quoi + '&annee=' + r.annee + (mois ? '&mois=' + mois : '')) + '" download>' + texte + '</a>';
+    const pc = r.pieces || { factures: 0, avoirs: 0, parties: 1, par_mois: {}, manque: [] }, nb = (n, un, plusieurs) => n + ' ' + (n > 1 ? plusieurs : un);
+    const liasse = (mois, texte, partie) => '<a class="' + (mois ? 'lien' : 'btn') + '" href="' + esc(API + '?op=factures_pdf&annee=' + r.annee + (mois ? '&mois=' + mois : '') + (partie ? '&partie=' + partie : '')) + '" download>' + texte + '</a>';
+    const utiles = r.mois.filter((m) => m.ventes || m.rendu || m.achats_n || pc.par_mois[m.mois]);
+    return titre + '<p class="petit doux">Le livre des recettes (chaque encaissement, chaque remboursement) et le registre des achats (chaque commande payée au fournisseur), tirés de tes commandes. Les montants sont ceux payés par tes clients, frais de Stripe non déduits.</p>' +
+      (utiles.length ? '<div class="table-defile"><table class="table"><thead><tr><th>' + r.annee + '</th><th class="droite">Ventes</th><th class="droite">Encaissé</th><th class="droite">Remboursé</th><th class="droite">Net</th><th class="droite">Achats fournisseur</th><th>Fichiers du mois</th></tr></thead><tbody>' +
+        utiles.map((m) => '<tr><td>' + esc(m.nom.charAt(0).toUpperCase() + m.nom.slice(1)) + '</td><td class="droite mono">' + m.ventes + '</td><td class="droite mono">' + eur(m.encaisse) + '</td><td class="droite mono">' + (m.rendu ? eur(m.rendu) : '') + '</td><td class="droite mono"><strong>' + eur(m.net) + '</strong></td><td class="droite mono">' + (m.achats_n ? eur(m.achats) : '') + '</td><td>' + lien('recettes', m.mois, 'Recettes') + (m.achats_n ? ' · ' + lien('achats', m.mois, 'Achats') : '') + (pc.par_mois[m.mois] ? ' · ' + (pc.par_mois[m.mois] > pc.par_fichier ? Array.from({ length: Math.ceil(pc.par_mois[m.mois] / pc.par_fichier) }, (x, k) => liasse(m.mois, 'Factures ' + (k + 1), k + 1)).join(' · ') : liasse(m.mois, 'Factures')) : '') + '</td></tr>').join('') +
+        '</tbody><tfoot><tr><td><strong>Année</strong></td><td></td><td class="droite mono">' + eur(r.encaisse) + '</td><td class="droite mono">' + (r.rendu ? eur(r.rendu) : '') + '</td><td class="droite mono"><strong>' + eur(r.net) + '</strong></td><td class="droite mono">' + (r.achats ? eur(r.achats) : '') + '</td><td></td></tr></tfoot></table></div>' : '<p class="doux">Aucun encaissement en ' + r.annee + '.</p>') +
+      '<div class="video-actions">' + lien('recettes', null, 'Livre des recettes ' + r.annee) + lien('achats', null, 'Registre des achats ' + r.annee) +
+        (pc.factures + pc.avoirs ? (pc.parties > 1 ? Array.from({ length: pc.parties }, (x, k) => liasse(null, 'Factures ' + r.annee + ' (PDF, ' + (k + 1) + ' sur ' + pc.parties + ')', k + 1)).join('') : liasse(null, 'Factures ' + r.annee + ' (PDF)')) : '') + '</div>' +
+      '<p class="petit">' + (pc.factures + pc.avoirs ? esc(nb(pc.factures, 'facture émise', 'factures émises') + (pc.avoirs ? ' et ' + nb(pc.avoirs, 'avoir', 'avoirs') : '') + ' en ' + r.annee) + ' : une par commande payée, numérotées à la suite, à télécharger en un seul PDF pour ton comptable. Chaque client retrouve la sienne sur la page de suivi de sa commande.' : 'Chaque commande payée reçoit sa facture, numérotée à la suite ; chaque remboursement, son avoir.') +
+        ((pc.manque || []).length ? ' <strong>Aucune facture ne s\'émet tant qu\'il manque ' + esc(pc.manque.join(', ')) + '</strong> : <a class="lien" href="#/reglages">complète ton identité de vendeur</a>.' : '') + '</p>' +
+      (r.a_verifier ? '<p class="petit">' + r.a_verifier + ' ligne' + (r.a_verifier > 1 ? 's sont' : ' est') + ' à vérifier : la colonne « À vérifier » du fichier dit pourquoi.</p>' : '') +
+      '<p class="petit doux">Des fichiers à ouvrir dans un tableur, à garder 10 ans avec tes pièces. Ce que le Comptoir ne connaît pas (la pub, un abonnement, une vente ou un achat faits ailleurs) est à ajouter. Ce n\'est pas un conseil comptable : fais-les relire par ton comptable.</p>';
+  }
+  // Le graphique : une colonne par jour, les coûts en gris à la base, la marge en vert au sommet (leur somme, les ventes)
+  function dessinerSerie(z, serie) {
+    if (!z) return;
+    const L = Math.max(280, z.clientWidth || 640), H = 220, g = { haut: 18, bas: 26, gauche: 46, droite: 8 };
+    const max = Math.max(1, ...serie.map((j) => j.ca));
+    // des graduations rondes : 3 ou 4 lignes
+    const brut = max / 3, p10 = Math.pow(10, Math.floor(Math.log10(brut))), pas = [1, 2, 2.5, 5, 10].map((k) => k * p10).find((k) => k >= brut) || brut;
+    const haut = Math.ceil(max / pas) * pas, hp = H - g.haut - g.bas, lp = L - g.gauche - g.droite;
+    const y = (v) => g.haut + hp - (v / haut) * hp, pasX = lp / serie.length, larg = Math.max(3, Math.min(24, pasX - (pasX > 12 ? 6 : 2)));
+    const iMax = serie.reduce((m, j, k) => (j.ca > serie[m].ca ? k : m), 0);
+    // un sommet arrondi (4 px), une base carrée
+    const colonne = (x, y0, y1, arrondi) => { const r = arrondi ? Math.min(4, larg / 2, Math.max(0, y0 - y1)) : 0; return 'M' + x + ' ' + y0 + 'V' + (y1 + r) + (r ? 'Q' + x + ' ' + y1 + ' ' + (x + r) + ' ' + y1 : '') + 'H' + (x + larg - r) + (r ? 'Q' + (x + larg) + ' ' + y1 + ' ' + (x + larg) + ' ' + (y1 + r) : '') + 'V' + y0 + 'Z'; };
+    let s = '<svg viewBox="0 0 ' + L + ' ' + H + '" width="' + L + '" height="' + H + '" role="img" aria-label="Ventes et marge sur la période. Les chiffres sont dans le tableau sous le graphique.">';
+    for (let v = 0; v <= haut + 0.001; v += pas) s += '<line class="pi-grille" x1="' + g.gauche + '" x2="' + (L - g.droite) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text class="pi-axe" x="' + (g.gauche - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + esc(eur0(v)) + '</text>';
+    const etiquettes = serie.length <= 8 ? serie.map((_, k) => k) : [0, Math.floor((serie.length - 1) / 2), serie.length - 1];
+    serie.forEach((j, k) => {
+      const x = g.gauche + k * pasX + (pasX - larg) / 2, base = y(0);
+      const margePos = Math.max(0, Math.min(j.marge, j.ca)), couts = j.ca - margePos;
+      const yC = y(couts), yM = y(j.ca), ecart = margePos > 0 && couts > 0 && base - yC > 3 ? 2 : 0;
+      s += '<g class="pi-colonne" data-k="' + k + '" tabindex="0" role="img" aria-label="' + esc(j.nom + ' : ' + eur(j.ca) + ' de ventes, ' + eur(j.marge) + ' de marge, ' + j.commandes + ' commande' + (j.commandes > 1 ? 's' : '')) + '">' +
+        '<rect class="pi-cible" x="' + (g.gauche + k * pasX) + '" y="' + g.haut + '" width="' + pasX + '" height="' + hp + '"/>' +
+        (couts > 0 ? '<path class="pi-couts" d="' + colonne(x, base, yC, margePos <= 0) + '"/>' : '') +
+        (margePos > 0 ? '<path class="pi-marge" d="' + colonne(x, yC - ecart, Math.min(yM, yC - ecart), true) + '"/>' : '') + '</g>';
+      if (etiquettes.indexOf(k) >= 0) s += '<text class="pi-axe" x="' + (g.gauche + k * pasX + pasX / 2) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 && serie.length > 8 ? 'start' : k === serie.length - 1 && serie.length > 8 ? 'end' : 'middle') + '">' + esc(j.court) + '</text>';
+    });
+    // une seule valeur écrite : le meilleur jour (les autres sont dans l'info-bulle et le tableau)
+    if (serie[iMax].ca > 0) { const xm = g.gauche + iMax * pasX + pasX / 2; s += '<text class="pi-sommet" x="' + Math.max(g.gauche + 24, Math.min(L - g.droite - 24, xm)) + '" y="' + (y(serie[iMax].ca) - 6) + '" text-anchor="middle">' + esc(eur0(serie[iMax].ca)) + '</text>'; }
+    z.innerHTML = s + '</svg><div class="pi-bulle" hidden></div>';
+    z._serie = serie;
+  }
+  function bullePilotage(cible) {
+    const z = $('#pi-graphe');
+    if (!z) return;
+    const bulle = $('.pi-bulle', z);
+    $$('.pi-colonne.survol', z).forEach((x) => x.classList.remove('survol'));
+    if (!cible) { bulle.hidden = true; return; }
+    const j = (z._serie || [])[Number(cible.dataset.k)];
+    if (!j) return;
+    cible.classList.add('survol');
+    bulle.textContent = '';
+    const ligne = (valeur, nom, cle) => { const p = document.createElement('p'); if (cle) { const c = document.createElement('span'); c.className = 'pi-trait pi-trait-' + cle; p.appendChild(c); } const v = document.createElement('strong'); v.textContent = valeur; p.appendChild(v); p.appendChild(document.createTextNode(' ' + nom)); bulle.appendChild(p); };
+    const tete = document.createElement('p'); tete.className = 'pi-bulle-tete'; tete.textContent = j.nom; bulle.appendChild(tete);
+    ligne(eur(j.ca), 'de ventes · ' + j.commandes + ' commande' + (j.commandes > 1 ? 's' : ''));
+    ligne(eur(j.marge), 'de marge', 'marge');
+    ligne(eur(j.couts), 'de coûts', 'couts');
+    if (j.pub) ligne(eur(j.pub), 'de pub');
+    bulle.hidden = false;
+    // à côté de la colonne (jamais dessus) : à droite s'il y a la place, sinon à gauche
+    const r = cible.getBoundingClientRect(), rz = z.getBoundingClientRect(), lb = bulle.offsetWidth;
+    const droite = r.right - rz.left + 8, gauche = r.left - rz.left - lb - 8;
+    bulle.style.left = Math.max(0, Math.min(rz.width - lb, droite + lb <= rz.width ? droite : gauche)) + 'px';
+    bulle.style.top = '8px';
   }
 
   /* ── les rétractations (« Renoncer au contrat ici ») ── */
@@ -779,42 +1188,123 @@
   }
 
   /* ── les messages des clients ── */
-  async function chargerMessages() {
+  /* ── Alma, le service client : les conversations, les faits de la commande, la réponse préparée, l'envoi ── */
+  const SAV_STATUT = { nouveau: ['À traiter', 'bleu'], lu: ['Lu', 'gris'], repondu: ['Répondu', 'vert'], clos: ['Classé', 'gris'] };
+  function ligneFil(f) {
+    const st = SAV_STATUT[f.statut] || [f.statut, 'gris'], ouvert = S.filOuvert === f.id;
+    return '<li class="fil ' + esc(f.statut) + (f.attend ? ' attend' : '') + (ouvert ? ' ouvert' : '') + '" data-fil="' + f.id + '">' +
+      '<button type="button" class="fil-tete" data-action="fil-ouvrir" data-id="' + f.id + '" aria-expanded="' + ouvert + '">' +
+      '<span class="fil-qui"><strong>' + esc(f.nom || f.email) + '</strong><span class="doux petit">' + esc(f.boutique) + (f.commande ? ' · ' + esc(f.commande) : '') + ' · ' + esc(quand(f.dernier_le)) + (f.nb > 1 ? ' · ' + f.nb + ' messages' : '') + '</span></span>' +
+      '<span class="fil-pills">' + (f.urgence === 'haute' && f.attend ? '<span class="pill rouge">Urgent</span>' : '') + (f.categorie_nom ? '<span class="pill contour">' + esc(f.categorie_nom) + '</span>' : (f.attend ? '<span class="pill contour">Alma lit…</span>' : '')) +
+      (f.par_alma ? '<span class="pill contour" title="Alma a répondu seule dans cette conversation">Alma a répondu</span>' : '') + '<span class="pill ' + st[1] + '">' + esc(f.attend && f.statut !== 'nouveau' ? 'À traiter' : st[0]) + '</span></span>' +
+      '<span class="fil-resume">' + esc(f.resume || f.extrait) + '</span></button>' +
+      (ouvert ? '<div class="fil-corps" id="fil-corps">' + (S.fil && S.fil.fil.id === f.id ? corpsFil(S.fil) : '<div class="chargement">Alma ouvre le dossier…</div>') + '</div>' : '') + '</li>';
+  }
+  function corpsFil(d) {
+    const f = d.fil, s = d.sav, b = s.brouillon;
+    let h = '<div class="fil-messages">' + d.messages.map((m) => '<div class="bulle ' + (m.sens === 'envoye' ? 'nous' : 'client') + '"><span class="doux petit">' + (m.sens === 'envoye' ? (m.par === 'alma' ? 'Alma (seule)' : 'Toi') : esc(f.nom || 'Client')) + ' · ' + esc(quand(m.created_at)) + (m.canal === 'email' && m.sens !== 'envoye' ? ' · par email' : '') + '</span><p>' + esc(m.texte) + '</p></div>').join('') + '</div>';
+    // les faits qu'Alma a sous les yeux
+    const cmds = d.faits.commandes || [];
+    h += '<div class="fil-faits"><p class="surtitre">Les faits</p>' + (cmds.length ? cmds.map((c) => '<div class="fait"><strong>' + esc(c.numero) + '</strong> <span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || 'gris') + '">' + esc(c.etat) + '</span>' + (c.test ? ' <span class="pill contour">test</span>' : '') + (c.en_retard ? ' <span class="pill rouge">en retard</span>' : '') +
+      '<br><span class="petit">' + esc(c.articles.join(', ')) + ' · ' + esc(c.montant) + ' · passée ' + esc(c.passee_le) + '</span>' +
+      (c.livraison_annoncee ? '<br><span class="petit doux">Livraison annoncée ' + esc(c.livraison_annoncee) + '</span>' : '') +
+      (c.suivi ? '<br><span class="petit">Suivi ' + esc(c.suivi.transporteur || '') + ' ' + (c.suivi.lien ? '<a href="' + esc(c.suivi.lien) + '" target="_blank" rel="noopener">' + esc(c.suivi.numero) + '</a>' : esc(c.suivi.numero)) + '</span>' : '') +
+      (c.retractation ? '<br><span class="petit rouge-texte">Rétractation reçue ' + esc(c.retractation.recue_le) + '</span>' : '') + '</div>').join('')
+      : '<p class="petit doux">Aucune commande avec cet email dans cette boutique.</p>') +
+      ((d.faits.autre_email || []).length ? '<p class="petit rouge-texte">La commande ' + esc(d.faits.autre_email.join(', ')) + ' existe, mais avec un autre email : Alma ne lui en dit rien.</p>' : '') +
+      ((d.faits.introuvables || []).length ? '<p class="petit doux">Numéro cité introuvable : ' + esc(d.faits.introuvables.join(', ')) + '.</p>' : '') + '</div>';
+    if (s.note_boite) h += '<p class="petit doux">' + esc(s.note_boite) + '</p>';
+    if (f.statut === 'clos') return h + '<div class="message-actions"><button type="button" class="btn petit" data-action="fil-statut" data-id="' + f.id + '" data-statut="nouveau">Rouvrir</button></div>';
+    // ce qu'Alma dit à Louis, puis la réponse à relire
+    if (s.resume || s.raison_louis || (s.a_faire || []).length) h += '<div class="fil-note"><p class="surtitre">Alma</p>' + (s.resume ? '<p>' + esc(s.resume) + '</p>' : '') + (s.raison_louis ? '<p class="petit ' + ((s.controle || []).length ? 'rouge-texte' : 'doux') + '">' + esc(s.raison_louis) + '</p>' : '') +
+      ((s.a_faire || []).length ? '<ul class="petit">' + s.a_faire.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>';
+    if (s.erreur) h += '<p class="petit rouge-texte">' + esc(s.erreur) + '</p>';
+    if (b) {
+      h += '<form class="fil-reponse" data-form="sav-envoyer" data-fil="' + f.id + '"><label class="champ"><span>Objet</span><input name="sujet" maxlength="120" value="' + esc(b.sujet || '') + '"></label>' +
+        '<label class="champ"><span>Réponse <em>relis, corrige, envoie</em></span><textarea name="texte" rows="9" maxlength="6000">' + esc(b.texte || '') + '</textarea></label>' +
+        '<p class="petit doux">Signée « ' + esc(String(d.signature || '').trim()) + ' », envoyée par la boîte de la tour au nom de la boutique. La réponse du client reviendra ici.</p>' +
+        '<div class="message-actions">' + (d.boite ? '<button type="submit" class="btn noir">Envoyer</button>' : '<button type="button" class="btn noir" data-action="fil-copier">Copier la réponse</button><a class="btn" data-action="fil-mailto" href="mailto:' + esc(f.email) + '">Ouvrir ma boîte mail</a>') +
+        '<button type="button" class="btn fantome" data-action="fil-statut" data-id="' + f.id + '" data-statut="clos">Classer sans répondre</button></div>' +
+        (d.boite ? '' : '<p class="petit rouge-texte">La boîte mail de la tour n\'est pas branchée : copie la réponse et envoie-la depuis ta boîte.</p>') + '</form>';
+    } else if (f.attend) h += '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>Alma prépare la réponse…</p></div>';
+    h += '<form class="fil-consigne" data-form="sav-consigne" data-fil="' + f.id + '"><label class="champ"><span>Une consigne pour Alma <em>facultatif</em></span><input name="consigne" maxlength="400" placeholder="Ex. propose-lui un renvoi à nos frais, ou réponds plus court"></label><button type="submit" class="btn petit">' + (b ? 'Refaire la réponse' : 'Préparer une réponse') + '</button>' +
+      (!b && !f.attend ? '<button type="button" class="btn fantome petit" data-action="fil-statut" data-id="' + f.id + '" data-statut="clos">Classer</button>' : '') + '</form>';
+    return h;
+  }
+  function rendreFils() {
+    const z = $('#messages');
+    if (!z || !S.sav) return;
+    const d = S.sav;
+    const tete = '<label class="interrupteur sav-auto"><input type="checkbox" data-sav-auto' + (d.auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Alma répond seule aux questions simples <span class="doux">(où est ma commande, question avant achat), quand tout est vérifié. Le reste t\'attend toujours.</span></span></label>' +
+      '<label class="interrupteur sav-auto"><input type="checkbox" data-sav-prevenir' + (d.prevenir !== false ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Me prévenir par email quand un client attend <span class="doux">avec son message et la réponse préparée. Douze emails par jour au plus.</span></span></label>' +
+      (d.boite ? '' : '<p class="petit rouge-texte">La boîte mail de la tour n\'est pas branchée (HQ_MAIL_USER et HQ_MAIL_PASS dans Vercel) : Alma prépare les réponses, tu les envoies depuis ta boîte.</p>');
+    if (!d.fils.length) { z.innerHTML = tete + '<div class="vide"><p>Aucun message pour l\'instant. Ce que tes clients écrivent depuis la page Contact de tes boutiques, ou en répondant à tes emails, arrive ici.</p></div>'; return; }
+    z.innerHTML = tete + '<ul class="fils">' + d.fils.map(ligneFil).join('') + '</ul>';
+  }
+  async function chargerMessages(silence) {
     const z = $('#messages');
     try {
-      const r = await lire('messages');
-      S.messages = r.messages;
-      if (!r.messages.length) { z.innerHTML = '<div class="vide"><p>Aucun message pour l\'instant.</p></div>'; return; }
-      z.innerHTML = '<ul class="messages">' + r.messages.map((m) => '<li class="message-client ' + esc(m.statut) + '"><div class="message-tete"><strong>' + esc(m.nom || m.email) + '</strong><span class="doux petit">' + esc(m.boutique) + ' · ' + esc(quand(m.created_at)) + (m.commande ? ' · commande ' + esc(m.commande) : '') + '</span><span class="pill ' + (m.statut === 'nouveau' ? 'bleu' : 'gris') + '">' + esc({ nouveau: 'Nouveau', lu: 'Lu', repondu: 'Répondu', clos: 'Clos' }[m.statut] || m.statut) + '</span></div>' +
-        (m.sujet ? '<p class="message-sujet">' + esc(m.sujet) + '</p>' : '') + '<p class="message-texte">' + esc(m.texte) + '</p>' +
-        '<div class="message-actions"><a class="btn" href="mailto:' + esc(m.email) + '?subject=' + encodeURIComponent('Re: ' + (m.sujet || 'votre message') + (m.commande ? ' (' + m.commande + ')' : '')) + '" data-action="repondre" data-id="' + m.id + '">Répondre</a>' + (m.statut !== 'clos' ? '<button class="btn fantome" data-action="message-clos" data-id="' + m.id + '">Classer</button>' : '') + '</div></li>').join('') + '</ul>';
-    } catch (e) { z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
+      S.sav = await lire('messages');
+      if (S.vue === 'messages' && !(S.saleFil && silence)) rendreFils();
+      // Alma trie au passage régulier (5 minutes) : tant qu'une conversation attend son tri, on regarde de nouveau
+      clearTimeout(S.veilleSav);
+      if (S.vue === 'messages' && S.sav.fils.some((f) => f.attend && !f.categorie)) S.veilleSav = setTimeout(() => chargerMessages(true), 20000);
+    } catch (e) { if (z && !silence) z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
   }
+  async function ouvrirFil(id) {
+    if (S.filOuvert === id) { S.filOuvert = null; S.fil = null; S.saleFil = false; rendreFils(); return; }
+    S.filOuvert = id; S.fil = null; S.saleFil = false; rendreFils();
+    try {
+      let d = await lire('fil', { id });
+      // pas encore triée : Alma s'y met tout de suite (sans attendre le passage régulier)
+      if (d.fil.attend && !d.sav.brouillon && !d.sav.categorie && S.d.moi.claude) { S.fil = d; rendreFils(); d = await agir('sav_preparer', { fil: id }); }
+      if (S.filOuvert !== id) return;
+      S.fil = d; majFil(d.fil); rendreFils();
+    } catch (e) { if (S.filOuvert === id) { const z = $('#fil-corps'); if (z) z.innerHTML = '<p class="petit rouge-texte">' + esc(e.message) + '</p>'; } }
+  }
+  function majFil(f) { if (S.sav) { const i = S.sav.fils.findIndex((x) => x.id === f.id); if (i >= 0) S.sav.fils[i] = f; } }
 
   /* ── les réglages du compte : le vendeur, Stripe, l'équipe ── */
+  // « Prêt à vendre ? » : ce qui est branché et ce qui manque, lu à l'instant, avec le chemin pour le régler
+  function blocPret() {
+    const pr = S.d.pret;
+    if (!pr) return '';
+    const ligne = (x) => '<li class="' + (x.fait ? 'ok' : x.groupe === 'vendre' ? 'panne' : 'info') + '"><span class="sante-etat">' + (x.fait ? 'Fait' : x.groupe === 'vendre' ? 'À faire' : 'Conseillé') + '</span><span class="sante-texte"><strong>' + esc(x.titre) + '</strong><span class="doux petit">' + esc(x.detail) + '</span>' +
+      (!x.fait && x.ou ? '<span><button type="button" class="lien" data-action="pret-aller" data-vue="' + esc(x.ou.vue) + '"' + (x.ou.ancre ? ' data-ancre="' + esc(x.ou.ancre) + '"' : '') + (x.ou.id ? ' data-id="' + esc(x.ou.id) + '"' : '') + (x.ou.onglet ? ' data-onglet="' + esc(x.ou.onglet) + '"' : '') + '>' + (x.ou.vue === 'reglages' ? 'Régler ici' : x.ou.vue === 'boutique' ? 'Ouvrir la boutique' : 'Voir') + '</button></span>' : '') + '</span></li>';
+    const vendre = pr.points.filter((x) => x.groupe === 'vendre'), equipe = pr.points.filter((x) => x.groupe === 'equipe');
+    const tete = pr.pret ? (pr.en_vente ? ['vert', 'Tout est branché, tu vends'] : ['vert', 'Tout est branché']) : ['rouge', pr.reste > 1 ? pr.reste + ' points à régler' : 'Un point à régler'];
+    return '<section class="carte-blanche" id="rg-pret"><div class="pi-titre"><h2>Prêt à vendre ?</h2><span class="pill ' + tete[0] + '">' + esc(tete[1]) + '</span></div>' +
+      '<p class="petit">' + (pr.pret ? (pr.en_vente ? 'Tout ce qu\'il faut pour vendre est en place, et ' + (pr.en_vente > 1 ? pr.en_vente + ' boutiques vendent' : 'une boutique vend') + '.' : pr.en_ligne ? 'Tout ce qu\'il faut pour vendre est en place. Il reste à ouvrir les ventes, dans l\'onglet Vente de la boutique.' : 'Tout ce qu\'il faut pour vendre est en place. Il reste à mettre une boutique en ligne, puis à ouvrir ses ventes.')
+        : 'Avant d\'ouvrir les ventes, il reste ' + (pr.reste > 1 ? pr.reste + ' points' : 'un point') + ' à régler. Chaque état est lu à l\'instant : recharge la page après un changement.') + (pr.essai ? ' <strong>La clé Stripe est une clé d\'essai</strong> : pour l\'instant, aucun paiement n\'est réel.' : '') + '</p>' +
+      '<h3 class="titre-bloc">Pour vendre</h3><ul class="sante-points">' + vendre.map(ligne).join('') + '</ul>' +
+      '<h3 class="titre-bloc">Pour que l\'équipe travaille</h3><ul class="sante-points">' + equipe.map(ligne).join('') + '</ul></section>';
+  }
   function vueReglages() {
     const v = S.d.vendeur || {}, st = S.d.stripe, m = S.d.moi;
     const champ = (n, label, val, attrs) => '<label class="champ"><span>' + label + '</span><input name="' + n + '" value="' + esc(val || '') + '"' + (attrs || '') + '></label>';
-    return '<div class="page reglages"><div class="page-tete"><h1>Réglages</h1><p class="doux">Ce qui vaut pour toutes tes boutiques.</p></div>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Le vendeur</h2><p class="doux">Il apparaît dans les mentions légales, les CGV et le formulaire de rétractation de chaque boutique.' + (v.source === 'tour' ? ' Repris de l\'identité de la tour : vérifie l\'adresse et le SIRET, puis enregistre.' : '') + '</p></div>' +
+    return '<div class="page reglages"><div class="page-tete"><h1>Réglages</h1><p class="doux">Ce qui vaut pour toutes tes boutiques.</p></div>' + blocPret() +
+      '<section class="carte-blanche" id="rg-vendeur"><div class="section-tete"><h2>Le vendeur</h2><p class="doux">Il apparaît dans les mentions légales, les CGV et le formulaire de rétractation de chaque boutique.' + (v.source === 'tour' ? ' Repris de l\'identité de la tour : vérifie l\'adresse et le SIRET, puis enregistre.' : '') + '</p></div>' +
       (S.d.vendeur_manque.length ? '<div class="alerte jaune">Il manque ' + esc(S.d.vendeur_manque.join(', ')) + '.</div>' : '') +
       '<form data-form="vendeur" class="formulaire"><div class="grille-2">' + champ('prenom', 'Prénom', v.prenom, ' autocomplete="given-name"') + champ('nom', 'Nom', v.nom, ' autocomplete="family-name"') + '</div>' +
       '<div class="grille-2"><label class="champ"><span>Forme</span><select name="forme"><option value="Entreprise individuelle (micro-entreprise)"' + (!/soci|sas|sarl|eurl/i.test(v.forme || '') ? ' selected' : '') + '>Entreprise individuelle (micro)</option><option value="Société"' + (/soci|sas|sarl|eurl/i.test(v.forme || '') ? ' selected' : '') + '>Société</option></select></label>' + champ('entreprise', 'Nom commercial ou société', v.entreprise) + '</div>' +
       champ('adresse', 'Adresse', v.adresse, ' autocomplete="street-address"') + '<div class="grille-3">' + champ('cp', 'Code postal', v.cp, ' autocomplete="postal-code"') + champ('ville', 'Ville', v.ville, ' autocomplete="address-level2"') + champ('pays', 'Pays', v.pays || 'France') + '</div>' +
       '<div class="grille-3">' + champ('siret', 'SIRET', v.siret, ' inputmode="numeric" maxlength="17"') + champ('email', 'Email de contact', v.email, ' type="email"') + champ('telephone', 'Téléphone', v.telephone, ' type="tel"') + '</div>' +
-      '<label class="champ"><span>TVA</span><select name="tva"><option value="franchise"' + (v.tva !== 'assujetti' ? ' selected' : '') + '>Franchise en base (TVA non applicable, art. 293 B du CGI)</option><option value="assujetti"' + (v.tva === 'assujetti' ? ' selected' : '') + '>Assujetti à la TVA (prix TTC)</option></select></label>' +
+      '<label class="champ"><span>TVA</span><select name="tva"><option value="franchise"' + (v.tva !== 'assujetti' ? ' selected' : '') + '>Franchise en base (TVA non applicable)</option><option value="assujetti"' + (v.tva === 'assujetti' ? ' selected' : '') + '>Assujetti à la TVA (prix TTC)</option></select></label>' +
       '<button class="btn noir" type="submit">Enregistrer le vendeur</button></form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Le paiement (Stripe)</h2><p class="doux">' + (st.branche ? 'Branché : ' + (st.source === 'tour' ? 'la clé Stripe de la tour' : 'ta clé') + ', mode ' + (st.mode === 'test' ? 'test' : 'réel') + ', se termine par ' + esc(st.fin) + '.' : 'Pas encore branché.') + '</p></div>' +
+      '<section class="carte-blanche" id="rg-stripe"><div class="section-tete"><h2>Le paiement (Stripe)</h2><p class="doux">' + (st.branche ? 'Branché : ' + (st.source === 'tour' ? 'la clé Stripe de la tour' : 'ta clé') + ', mode ' + (st.mode === 'test' ? 'test' : 'réel') + ', se termine par ' + esc(st.fin) + '.' : 'Pas encore branché.') + '</p></div>' +
       '<p class="petit doux">Conseil : un compte Stripe à part pour tes boutiques (dans Stripe, « Nouveau compte », même entreprise) garde tes ventes e-commerce séparées de Studio Novalem. Colle sa clé secrète (sk_…) ou une clé limitée (rk_…, droit « Checkout Sessions : écriture »). Une clé de test (sk_test_…) permet d\'essayer un achat sans être débité.</p>' +
       '<form data-form="stripe" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé Stripe</span><input name="cle" type="password" autocomplete="off" placeholder="sk_live_… ou rk_live_…"></label><button class="btn noir" type="submit">Brancher</button>' + (st.branche && st.source === 'compte' ? '<button class="btn fantome" type="button" data-action="stripe-retirer">Retirer ma clé</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude ? ' (branchée)' : ' (pas branchée : studio, Réglages, Connexions)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
+      '<section class="carte-blanche" id="rg-ia"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude ? ' (branchée)' : ' (pas branchée : studio, Réglages, Connexions)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
       '<form data-form="budget" class="formulaire ligne-form"><label class="champ"><span>Budget IA du jour</span><div class="avec-unite"><input name="budget_jour" type="number" min="0.05" max="' + esc(m.budget_max || 200) + '" step="0.5" value="' + esc(m.budget_jour) + '"><span>$</span></div><small>Dépensé aujourd\'hui : ' + usd(m.depense_jour || 0) + '. Partagé avec le studio vidéo.</small></label><button class="btn noir" type="submit">Enregistrer</button></form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Les pubs vidéo</h2><p class="doux">Kenza écrit trois pubs par boutique et fait le devis (environ 2 à 4 $). ' + (m.usine ? '' : 'L\'usine de montage n\'est pas branchée : les vidéos ne pourront pas être montées. ') + '</p></div>' +
+      '<section class="carte-blanche" id="rg-videos"><div class="section-tete"><h2>Les pubs vidéo</h2><p class="doux">Kenza écrit trois pubs par boutique et fait le devis (environ 2 à 4 $). ' + (m.usine ? '' : 'L\'usine de montage n\'est pas branchée : les vidéos ne pourront pas être montées. ') + '</p></div>' +
       '<label class="interrupteur"><input type="checkbox" data-videos-auto' + (m.videos_auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Préparer les pubs vidéo sans attendre mon accord (voix et musique, dans le budget du jour)</span></label></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
+      '<section class="carte-blanche" id="rg-cj"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
       '<p class="petit doux">Sur cjdropshipping.com : Mon CJ, Authorization, API, puis copie la valeur de la colonne « API Key ». La tour ne commande rien chez CJ : elle cherche et demande des devis de port.</p>' +
       '<form data-form="cj" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…"></label><button class="btn noir" type="submit">Brancher</button>' + (m.cj ? '<button class="btn fantome" type="button" data-action="cj-retirer">Retirer</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Les boutiques en ligne</h2><p class="doux">Elles vivent sur ' + esc(S.d.hote || 'un projet Vercel public à part (créé à la première mise en ligne)') + ', une adresse par boutique (/b/nom/). Un domaine à toi se branche dans Vercel sur ce projet.</p></div></section></div>';
+      '<section class="carte-blanche" id="rg-reseaux"><div class="section-tete"><h2>Les réseaux sociaux (upload-post)</h2><p class="doux">' + (m.uploadpost ? 'Branché, clé se terminant par ' + esc(m.uploadpost_fin || '') + ' : Yann peut publier les pubs sur tes comptes, boutique par boutique (onglet Réseaux de chaque boutique).' : 'Yann publie les pubs de tes boutiques sur TikTok, Instagram, YouTube et Facebook par upload-post : tu y relies tes comptes une fois, la tour ne voit jamais leurs mots de passe.') + '</p></div>' +
+      '<p class="petit doux">Sur upload-post.com : crée un compte, ouvre « API Keys », copie ta clé et colle-la ici (c\'est la même clé que celle du studio vidéo). Leur offre gratuite suffit pour commencer : le nombre d\'envois par mois y est limité, et un envoi du Comptoir = une pub sur tous tes réseaux à la fois.</p>' +
+      '<form data-form="uploadpost" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé upload-post</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API upload-post"></label><button class="btn noir" type="submit">Brancher</button>' + (m.uploadpost ? '<button class="btn fantome" type="button" data-action="uploadpost-retirer">Retirer</button>' : '') + '</form></section>' +
+      '<section class="carte-blanche" id="rg-boutiques"><div class="section-tete"><h2>Les boutiques en ligne</h2><p class="doux">Elles vivent sur ' + esc(S.d.hote || 'un projet Vercel public à part (créé à la première mise en ligne)') + ', une adresse par boutique (/b/nom/). Un domaine à toi se branche dans Vercel sur ce projet.</p></div></section></div>';
   }
   async function enregistrerVendeur(f) {
     const v = {}; ['prenom', 'nom', 'forme', 'entreprise', 'adresse', 'cp', 'ville', 'pays', 'siret', 'email', 'telephone', 'tva'].forEach((k) => { v[k] = f[k].value.trim(); });
@@ -843,10 +1333,73 @@
       return;
     }
     if (t === 'commande') return enregistrerCommande(f);
+    if (t === 'pi-pub') {
+      const bt = $('button[type="submit"]', f);
+      bt.disabled = true;
+      try { await agir('pilotage_pub', { id: Number(f.id.value), jour: f.jour.value, montant: f.montant.value.trim() }); toast('Pub notée', 'ok'); await chargerPilotage(); }
+      catch (x) { toast(x.message, 'ko'); if (bt.isConnected) bt.disabled = false; }
+      return;
+    }
+    if (t === 'av-repondre') return agirAvis('avis_repondre', { avis: Number(f.dataset.id), texte: f.texte.value.trim() }, f.texte.value.trim() ? 'Réponse enregistrée : elle paraît sous l\'avis' : 'Réponse retirée');
+    if (t === 'rb-faire') {
+      const idC = Number(f.dataset.id), reste = Number(f.dataset.reste), c0 = (S.commandes || []).find((x) => x.id === idC) || {};
+      const centimes = Math.round(Number(String(f.montant.value).replace(/[\s\u00a0\u202f€]/g, '').replace(',', '.')) * 100);
+      if (!Number.isFinite(centimes) || centimes < 1) return toast('Écris le montant à rendre, par exemple 12,50.', 'ko');
+      if (centimes > reste) return toast('Il ne reste que ' + eurC(reste) + ' à rendre sur cette commande.', 'ko');
+      const test = (c0.remboursement || {}).mode === 'test';
+      if (!(await confirmer('Rembourser ' + eurC(centimes) + ' à ' + ((c0.client || {}).nom || 'ce client') + ' ?', (test ? 'Paiement en mode test : aucun argent ne bouge. ' : '') + 'Stripe rend cet argent sur le moyen de paiement du client : il apparaît sur son compte sous 5 à 10 jours ouvrés. Les frais Stripe du paiement d\'origine ne te sont pas rendus. Un remboursement lancé ne s\'annule pas.' + (f.prevenir.checked ? ' Le client reçoit un email.' : ' Le client ne reçoit pas d\'email.'), 'Rembourser ' + eurC(centimes), true))) return;
+      return agirAppro('remboursement_faire', { commande: idC, centimes, reste_vu: reste, prevenir: f.prevenir.checked, motif: f.motif.value.trim() }, $('button[type="submit"]', f));
+    }
+    if (t === 'appro-manuel') return agirAppro('appro_manuel', { commande: Number(f.dataset.id), cout_eur: f.cout_eur.value.trim(), reference: f.reference.value.trim() }, $('button[type="submit"]', f));
+    if (t === 'ap-chercher' || t === 'ap-correspondance' || t === 'ap-ioss' || t === 'ap-plafonds') {
+      const bt = $('button[type="submit"]', f);
+      bt.disabled = true;
+      try {
+        if (t === 'ap-chercher') { const r = await agir('appro_chercher', { id: S.b.id, mots: f.mots.value.trim() }); S.apFiches = { id: S.b.id, mots: r.mots, fiches: r.fiches }; majPanneau(); }
+        else if (t === 'ap-correspondance') { const corr = {}; $$('select[data-cle]', f).forEach((x) => { corr[x.dataset.cle] = x.value; }); await apRegler({ correspondance: corr, confirmer: true }, 'Correspondance confirmée : Sami peut préparer les commandes'); }
+        else if (t === 'ap-ioss') await apRegler({ ioss_numero: f.numero.value.trim() }, 'Numéro IOSS enregistré');
+        else await apRegler({ plafond_usd: Number(String(f.plafond_usd.value).replace(',', '.')), plafond_jour_usd: Number(String(f.plafond_jour_usd.value).replace(',', '.')) }, 'Plafonds enregistrés');
+      } catch (x) { toast(x.message, 'ko'); if (bt.isConnected) bt.disabled = false; }
+      return;
+    }
     if (t === 'rattacher') return agirRetractation(Number(f.dataset.id), { rattacher: f.numero.value.trim().toUpperCase() }, $('button', f));
     if (t === 'radar') return lancerRadar(f);
     if (t === 'cj') {
       try { const r = await agir('cle_cj', { cle: f.cle.value }); S.d.moi.cj = true; S.d.moi.cj_fin = r.cj_fin; toast('CJ branché : Sami et Inès voient les vrais prix', 'ok'); rendreVue(); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
+    if (t === 'sav-envoyer' || t === 'sav-consigne') {
+      const fid = Number(f.dataset.fil), bt = $('button[type="submit"]', f);
+      bt.disabled = true;
+      try {
+        let d;
+        if (t === 'sav-envoyer') { d = await agir('sav_envoyer', { fil: fid, sujet: f.sujet.value, texte: f.texte.value }); toast('Réponse envoyée', 'ok'); }
+        else { bt.textContent = 'Alma écrit…'; d = await agir('sav_preparer', { fil: fid, consigne: f.consigne.value.trim() || null }); }
+        S.saleFil = false;
+        if (S.filOuvert === fid) { S.fil = d; majFil(d.fil); rendreFils(); }
+        charger().then(majCoquille).catch(() => null);
+      } catch (x) { toast(x.message, 'ko'); bt.disabled = false; if (t === 'sav-consigne') bt.textContent = 'Refaire la réponse'; }
+      return;
+    }
+    if (t === 'uploadpost') {
+      const bt = $('button[type="submit"]', f); bt.disabled = true;
+      try { const r = await agir('cle_uploadpost', { cle: f.cle.value }); S.d.moi.uploadpost = true; S.d.moi.uploadpost_fin = r.uploadpost_fin; toast('upload-post branché : ' + r.profils.length + ' profil(s). Choisis celui de chaque boutique dans son onglet Réseaux.', 'ok'); rendreVue(); }
+      catch (x) { toast(x.message, 'ko'); bt.disabled = false; }
+      return;
+    }
+    if (t === 'rx-profil') {
+      const nom = f.nom.value.trim();
+      if (!nom || !S.b) return;
+      try { await agir('reseaux_creer_profil', { nom }); S.sale = false; await rxRegler({ profil: nom }, 'Profil créé : relie maintenant tes comptes'); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
+    if (t === 'rx-texte') {
+      if (!S.b) return;
+      const liste = (v) => String(v || '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+      const texte = f.dataset.reseau === 'youtube' ? { titre: f.titre.value, description: f.description.value, tags: liste(f.tags.value) } : { texte: f.texte.value, hashtags: liste(f.hashtags.value) };
+      try { const r = await agir('reseaux_corriger', { id: S.b.id, cle: f.dataset.cle, reseau: f.dataset.reseau, texte }); S.rxEdition = null; S.sale = false; appliquer(r.boutique); toast('Texte enregistré', 'ok'); }
       catch (x) { toast(x.message, 'ko'); }
       return;
     }
@@ -856,9 +1409,15 @@
       return;
     }
   });
+  document.addEventListener('pointermove', (e) => { if (S.vue !== 'pilotage') return; const col = e.target.closest && e.target.closest('.pi-colonne'); if (col) bullePilotage(col); else if (!e.target.closest || !e.target.closest('.pi-bulle')) bullePilotage(null); });
+  document.addEventListener('focusin', (e) => { const col = e.target.closest && e.target.closest('.pi-colonne'); if (col) bullePilotage(col); });
+  document.addEventListener('focusout', (e) => { if (e.target.closest && e.target.closest('.pi-colonne')) bullePilotage(null); });
+  let piRedim = null;
+  window.addEventListener('resize', () => { if (S.vue !== 'pilotage' || !S.pi) return; clearTimeout(piRedim); piRedim = setTimeout(() => { const z = $('#pi-graphe'); if (z && S.pi.bilan.total.commandes) dessinerSerie(z, serieAffichee(S.pi.bilan)); }, 150); });
   document.addEventListener('input', (e) => {
+    if (e.target.closest('.fil-reponse, .fil-consigne')) S.saleFil = true;
     const p = e.target.closest('#panneau');
-    if (p && e.target.closest('form, .photos, .formulaire')) {
+    if (p && e.target.closest('form, .photos, .formulaire') && !e.target.closest('[data-sans-sale]')) {
       marquerSale();
       const c = e.target.closest('.champ'), cpt = c && $('.compteur', c);
       if (cpt && e.target.maxLength > 0) cpt.textContent = e.target.value.length + '/' + e.target.maxLength;
@@ -872,12 +1431,91 @@
     }
   });
   document.addEventListener('change', async (e) => {
+    // la personne responsable dans l'Union ne se demande que pour un fabricant établi ailleurs
+    if (e.target.matches('input[name="sec_hors_ue"]')) { const z = $('[data-sec-resp]'); if (z) z.hidden = !e.target.checked; }
     if (e.target.matches('[data-videos-auto]')) {
       try { const r = await agir('videos_auto', { actif: e.target.checked }); S.d.moi.videos_auto = r.videos_auto; toast(r.videos_auto ? 'Kenza préparera les pubs sans attendre' : 'Kenza attendra ton accord', 'ok'); }
       catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
       return;
     }
+    if (e.target.matches('[data-av-demande]')) {
+      const t0 = e.target;
+      if (t0.checked && !(await confirmer('Demander un avis après chaque livraison ?', 'Cinq jours après la livraison, chaque client reçoit un email, entre 9 h et 19 h, avec son lien personnel pour noter son achat. Un seul email par commande, jamais de relance, aucune contrepartie. Les avis paraissent sur la boutique dès leur dépôt, bons ou moins bons.', 'Allumer'))) { t0.checked = false; return; }
+      try { const r = await agir('avis_demande', { actif: t0.checked }); if (S.avis && S.avis.d) S.avis.d.demande = r.demande; toast(r.demande ? 'Les clients recevront leur lien d\'avis après la livraison' : 'Plus de demande d\'avis par email', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-av-motif]')) {
+      const t0 = e.target, motif = t0.value, idA = Number(t0.dataset.avMotif), x0 = (((S.avis || {}).d || {}).liste || []).find((y) => y.id === idA);
+      if (!motif || !x0) return;
+      const suppr = motif === '__supprimer', libelle = suppr ? 'suppression demandée par son auteur' : S.avis.d.motifs[motif];
+      const oui = await confirmer(suppr ? 'Supprimer cet avis ?' : x0.statut === 'publie' ? 'Retirer cet avis de la boutique ?' : 'Refuser cet avis ?', suppr ? 'L\'avis de ' + (x0.auteur || 'ce client') + ' est retiré de la boutique et son texte effacé. À faire seulement si son auteur te l\'a demandé.' : 'Motif : ' + libelle + '. ' + (x0.auteur || 'Le client') + ' reçoit un email qui lui dit ce motif, et peut corriger son avis. Un avis ne se retire jamais parce qu\'il est négatif.', suppr ? 'Supprimer' : x0.statut === 'publie' ? 'Retirer l\'avis' : 'Refuser l\'avis', true);
+      if (!oui) { t0.value = ''; return; }
+      return agirAvis('avis_moderer', suppr ? { avis: idA, action: 'supprimer' } : { avis: idA, action: 'refuser', motif }, (r) => suppr ? 'Avis supprimé' : 'Avis non publié' + (r.email ? ' · email à son auteur : ' + r.email : ''));
+    }
+    if (e.target.matches('[data-pi-retard]')) {
+      const t0 = e.target;
+      if (t0.checked && !(await confirmer('Prévenir seul les clients en retard ?', 'Dès qu\'une commande dépasse d\'un jour la date promise par la boutique, son client reçoit un email, entre 9 h et 19 h : la date promise, où en est le colis, et la possibilité de te demander l\'annulation et le remboursement. Un seul email par commande. Tu gardes la main sur la suite : c\'est toi qui réponds et qui rembourses.', 'Allumer'))) { t0.checked = false; return; }
+      try { const r = await agir('retard_auto', { actif: t0.checked }); if (S.pi) S.pi.retard_auto = r.retard_auto; toast(r.retard_auto ? 'Les clients en retard seront prévenus sans attendre ton clic' : 'Tu préviens toi-même les clients en retard', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-pi-point]')) {
+      const t0 = e.target;
+      try { const r = await agir('pilotage_point', { actif: t0.checked }); if (S.pi) S.pi.point_matin = r.point_matin; toast(r.point_matin ? 'Tu recevras le point du matin (les jours où il y a quelque chose à dire)' : 'Plus de point du matin', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-ap-reglage]')) {
+      const t0 = e.target;
+      try { await apRegler({ [t0.dataset.apReglage]: t0.value }, t0.dataset.apReglage === 'depuis' ? 'Départ : ' + paysFr(t0.value) : 'TVA d\'import réglée'); }
+      catch (x) { toast(x.message, 'ko'); majPanneau(); }
+      return;
+    }
+    if (e.target.matches('[data-ap-ruptures]')) {
+      const t0 = e.target;
+      try { await apRegler({ bloquer_ruptures: t0.checked }, t0.checked ? 'Une variante en rupture ne se paie plus' : 'Les variantes en rupture se vendent quand même'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-ap-retour]')) {
+      const t0 = e.target;
+      try { await apRegler({ alerte_retour: t0.checked }, t0.checked ? 'La boutique propose d\'être prévenu du retour en stock' : 'La boutique ne le propose plus'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-ap-auto]')) {
+      const t0 = e.target, a0 = S.b.appro;
+      if (t0.checked && !(await confirmer('Laisser Sami commander et payer seul ?', 'Chaque commande payée par un client sera créée chez CJ et payée avec le solde de ton compte CJ, sans ton clic, jusqu\'à ' + usd2(a0.plafond_usd) + ' par commande et ' + usd2(a0.plafond_jour_usd) + ' par jour. Au-dessus, ou si le solde ne suffit pas, la commande t\'attend et tu reçois un email.', 'Allumer'))) { t0.checked = false; return; }
+      try { await apRegler({ auto: t0.checked }, t0.checked ? 'Sami commande et paie seul, sous tes plafonds' : 'Sami prépare, tu paies'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-sav-prevenir]')) {
+      const t0 = e.target;
+      try { const r = await agir('sav_prevenir', { actif: t0.checked }); if (S.sav) S.sav.prevenir = r.prevenir; toast(r.prevenir ? 'Tu seras prévenu par email' : 'Plus d\'email : les messages t\'attendent ici', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-sav-auto]')) {
+      const t0 = e.target;
+      if (t0.checked && !(await confirmer('Laisser Alma répondre seule ?', 'Seulement aux questions simples (où est ma commande, question avant achat), quand sa réponse ne contient que des faits vérifiés : aucun remboursement, aucun geste, aucun lien étranger. Ses emails disent qu\'ils viennent d\'une IA. Trois réponses au plus par client et par jour ; tout le reste t\'attend.', 'Allumer'))) { t0.checked = false; return; }
+      try { const r = await agir('sav_auto', { actif: t0.checked }); if (S.sav) S.sav.auto = r.auto; toast(r.auto ? 'Alma répondra seule aux questions simples' : 'Alma prépare, tu envoies', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
     const t = e.target;
+    if (t.matches('[data-rx-profil]')) return rxRegler({ profil: t.value || null }, t.value ? 'Profil choisi' : null);
+    if (t.matches('[data-rx-reseau]')) { const zone = t.closest('.rx-reseaux'); return rxRegler({ plateformes: $$('[data-rx-reseau]', zone).filter((x) => x.checked).map((x) => x.dataset.rxReseau) }); }
+    if (t.matches('[data-rx-page]')) { const o = t.selectedOptions[0]; return rxRegler({ page_facebook: t.value ? { id: t.value, nom: o ? o.dataset.nom : '' } : null }, t.value ? 'Page choisie' : null); }
+    if (t.matches('[data-rx-heure]')) return rxRegler({ heure: Number(t.value) }, 'Heure de publication : ' + t.value + ' h');
+    if (t.matches('[data-rx-ia]')) return rxRegler({ etiquette_ia: t.checked });
+    if (t.matches('[data-rx-auto]')) {
+      if (t.checked && !(await confirmer('Laisser Yann programmer tout seul ?', 'À chaque nouvelle série de pubs montée, Yann écrira ses textes et programmera une pub par jour sur tes réseaux, sans attendre ton clic. Tu pourras toujours annuler une publication avant son heure, et éteindre ce mode ici.', 'Allumer le mode automatique'))) { t.checked = false; return; }
+      return rxRegler({ auto: t.checked }, t.checked ? 'Mode automatique allumé' : 'Mode automatique éteint');
+    }
+    if (t.matches('[data-droits-videos]')) { S.droitsVideos = t.checked; majPanneau(); return; }
+    if (t.matches('[data-videos]')) { const f = Array.from(t.files || []); t.value = ''; deposerVideos(f); return; }
     if (t.matches('[data-fichiers]')) { ajouterFichiers(t.files); t.value = ''; return; }
     if (t.matches('[data-ajout-photos]')) {
       const fichiers = Array.from(t.files || []); t.value = '';
@@ -929,9 +1567,91 @@
       marquerSale(); return;
     }
     if (act === 'fermer-tiroir') { const t = $('#tiroir'); if (t) t.hidden = true; return; }
+    if (act === 'pi-tout') { S.piTout = true; return rendrePilotage(); }
+    if (act === 'pi-action') {
+      const al = ((S.pi || {}).alertes || []).find((x) => x.cle === a.dataset.cle), ac = al && al.action;
+      if (ac && ac.op === 'retard_prevenir') return prevenirRetardUi(ac.commandes, a, chargerPilotage);
+      return;
+    }
+    if (act === 'retard-prevenir') return prevenirRetardUi([Number(a.dataset.id)], a, chargerCommandes);
+    if (act === 'av-publier') return agirAvis('avis_moderer', { avis: Number(a.dataset.id), action: 'publier' }, 'Avis publié : il apparaît sur la boutique dans quelques minutes');
+    if (act === 'rb-lire') return agirAppro('remboursement_lire', { commande: Number(a.dataset.id) }, a);
+    if (act === 'releve-lire') return agirAppro('releve_lire', { commande: Number(a.dataset.id) }, a);
+    if (act === 'copier-preuves') {
+      const pre = a.closest('.retard-bloc') && $('[data-preuves]', a.closest('.retard-bloc'));
+      if (!pre) return;
+      try { await navigator.clipboard.writeText(pre.textContent); toast('Preuves copiées : colle-les dans la réponse au litige, chez Stripe', 'ok'); }
+      catch (x) { const sel = window.getSelection(), r = document.createRange(); r.selectNodeContents(pre); sel.removeAllRanges(); sel.addRange(r); toast('Sélectionnées : copie-les avec Ctrl + C', 'ok'); }
+      return;
+    }
+    if (act === 'registres-annee') { a.disabled = true; return chargerRegistres(Number(a.dataset.annee)); }
+    if (act === 'copier-fournisseur') { const z = $('[data-msg-fournisseur]'); try { await navigator.clipboard.writeText(z.textContent); toast('Message copié', 'ok'); } catch (x) { const sel = getSelection(), rg = document.createRange(); rg.selectNodeContents(z); sel.removeAllRanges(); sel.addRange(rg); toast('Sélectionné : copie-le avec Ctrl+C', 'ok'); } return; }
+    // « Prêt à vendre ? » : aller au réglage (une section de la page, une boutique et son onglet, le Pilotage)
+    if (act === 'pret-aller') {
+      const d = a.dataset, viser = (id) => { const z = id && document.getElementById(id); if (z) { z.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); const champ = z.querySelector('input, select, button'); if (champ) champ.focus({ preventScroll: true }); } };
+      if (d.vue === 'reglages') return viser(d.ancre);
+      if (d.vue === 'boutique') { if (d.onglet) S.onglet = d.onglet; location.hash = '#/b/' + d.id; return; }
+      location.hash = '#/' + d.vue;
+      if (d.ancre) { let n = 0; const attendre = setInterval(() => { if (document.getElementById(d.ancre) || ++n > 40) { clearInterval(attendre); viser(d.ancre); } }, 150); }
+      return;
+    }
+    if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
+    if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
+    if (act === 'appro-payer') {
+      const montant = Number(a.dataset.montant);
+      if (!a.dataset.bac && !(await confirmer('Payer ' + usd2(montant) + ' à CJ ?', 'Le montant est débité du solde de ton compte CJ, et la commande part en préparation chez le fournisseur. Une commande payée ne s\'annule plus d\'ici.', 'Payer ' + usd2(montant)))) return;
+      return agirAppro('appro_payer', { commande: Number(a.dataset.id), montant_usd: montant }, a);
+    }
+    if (act === 'appro-transport') {
+      const cmd = (S.commandes || []).find((x) => x.id === Number(a.dataset.id));
+      if (!cmd) return;
+      try { await agir('appro_regler', { id: cmd.boutique_id, reglage: { logistique: a.dataset.nom } }); } catch (x) { return toast(x.message, 'ko'); }
+      return agirAppro('appro_preparer', { commande: cmd.id }, a);
+    }
+    if (act === 'ap-lier' || act === 'ap-delier' || act === 'ap-desepingler' || act === 'ap-solde') {
+      try {
+        if (act === 'ap-solde') { a.disabled = true; const r = await agir('appro_solde'); S.apSolde = r.solde.usd; majPanneau(); return; }
+        if (act === 'ap-desepingler') return await apRegler({ logistique: null }, 'Transport : le moins cher');
+        if (act === 'ap-delier' && !(await confirmer('Délier cette fiche ?', 'Sami ne préparera plus les commandes de cette boutique chez CJ tant qu\'elle n\'est pas reliée de nouveau. Les commandes déjà passées ne changent pas.', 'Délier'))) return;
+        a.disabled = true;
+        if (act === 'ap-lier') a.textContent = 'Sami relie la fiche…';
+        const r = await agir(act === 'ap-lier' ? 'appro_lier' : 'appro_delier', { id: S.b.id, pid: a.dataset.pid });
+        S.apFiches = null; S.sale = false; appliquer(r.boutique); majOnglets(); toast(act === 'ap-lier' ? 'Fiche reliée : vérifie la correspondance des variantes' : 'Fiche déliée', 'ok');
+      } catch (x) { toast(x.message, 'ko'); if (a.isConnected) a.disabled = false; }
+      return;
+    }
+    if (act === 'visite-lancer') {
+      const avant = a.textContent;
+      a.disabled = true; a.textContent = 'Rose visite la boutique…';
+      try {
+        const r = await agir('visite_lancer', { id: S.b.id });
+        const vs = (r.boutique || {}).visite || {};
+        if (!S.sale) { appliquer(r.boutique); majPanneau(); } else S.b.visite = vs;
+        toast(vs.etat === 'ok' ? 'Visite faite : tout va bien' : vs.etat === 'panne' ? 'Visite faite : une panne' : 'Visite faite : des points à regarder' + (r.repare ? ' (la boutique se republie)' : ''), vs.etat === 'panne' ? 'ko' : 'ok');
+      } catch (x) { toast(x.message, 'ko'); }
+      if (a.isConnected) { a.disabled = false; a.textContent = avant; }
+      return;
+    }
+    if (act === 'fil-ouvrir') return ouvrirFil(Number(a.dataset.id));
+    if (act === 'fil-statut') {
+      try { await agir('message', { message: Number(a.dataset.id), statut: a.dataset.statut }); S.filOuvert = null; S.fil = null; S.saleFil = false; await chargerMessages(); charger().then(majCoquille).catch(() => null); toast(a.dataset.statut === 'clos' ? 'Conversation classée' : 'Conversation rouverte', 'ok'); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
+    if (act === 'fil-copier' || act === 'fil-mailto') {
+      const f = a.closest('form'), texte = f.texte.value + (S.fil ? S.fil.signature || '' : '');
+      if (act === 'fil-mailto') { a.href = 'mailto:' + S.fil.fil.email + '?subject=' + encodeURIComponent(f.sujet.value) + '&body=' + encodeURIComponent(texte); return; }
+      try { await navigator.clipboard.writeText(texte); toast('Réponse copiée', 'ok'); } catch (x) { toast('Copie impossible : sélectionne le texte.', 'ko'); }
+      return;
+    }
     if (act === 'message-clos' || act === 'repondre') { agir('message', { message: Number(a.dataset.id), statut: act === 'repondre' ? 'repondu' : 'clos' }).then(() => { if (act === 'message-clos') chargerMessages(); charger().then(majCoquille); }).catch((x) => toast(x.message, 'ko')); return; }
     if (act === 'stripe-retirer') { try { const r = await agir('cle_stripe_supprimer'); S.d.stripe = r.stripe; majCoquille(); rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
     if (act === 'cj-retirer') { try { await agir('cle_cj_supprimer'); S.d.moi.cj = false; rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
+    if (act === 'uploadpost-retirer') {
+      if (!(await confirmer('Débrancher upload-post ?', 'Yann ne pourra plus publier sur tes réseaux, ni relever les chiffres des publications déjà sorties. Le studio vidéo utilise la même clé : il sera débranché aussi.', 'Débrancher', true))) return;
+      try { await agir('cle_uploadpost_supprimer'); S.d.moi.uploadpost = false; toast('upload-post débranché', 'ok'); rendreVue(); } catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
     if (act === 'fermer-dossier') { fermerDossier(); return; }
     if (act === 'imprimer-dossier') { const f = $('.dossier-voile iframe'); if (f && f.contentWindow) f.contentWindow.print(); return; }
     if (act === 'copier') { try { await navigator.clipboard.writeText(a.dataset.texte); toast('Copié', 'ok'); } catch (x) { toast('Copie impossible : sélectionne le texte.', 'ko'); } return; }
@@ -946,6 +1666,53 @@
         a.disabled = true;
         const r = await agir('videos_tourner', { id: b.id });
         appliquer(r.boutique); toast('Kenza prépare les pubs', 'ok'); return;
+      }
+      if (act === 'rx-editer') { S.rxEdition = a.dataset.cle; majPanneau(); const f = $('form[data-form="rx-texte"] textarea, form[data-form="rx-texte"] input'); if (f) f.focus(); return; }
+      if (act === 'rx-fermer') { S.rxEdition = null; S.sale = false; majPanneau(); return; }
+      if (act === 'rx-heure') return rxRegler({ heure: Number(a.dataset.heure) }, 'Heure de publication : ' + a.dataset.heure + ' h');
+      if (act === 'rx-profils') { a.disabled = true; await agir('reseaux_profils', { profil: b.reseaux.reglage.profil || '' }); const r = await lire('boutique', { id: b.id }); S.sale = false; S.b = r.boutique; majPanneau(); toast('Profils et comptes relus', 'ok'); return; }
+      if (act === 'rx-connecter') {
+        a.disabled = true;
+        const r = await agir('reseaux_connecter', { profil: b.reseaux.reglage.profil });
+        a.disabled = false;
+        if (await confirmer('Relier tes comptes', 'La page d\'upload-post s\'ouvre dans un nouvel onglet : tu t\'y connectes toi-même à TikTok, Instagram, YouTube et Facebook (la tour ne voit aucun mot de passe). Reviens ensuite ici et clique « Actualiser ».', 'Ouvrir upload-post')) window.open(r.url, '_blank', 'noopener');
+        return;
+      }
+      if (act === 'rx-ecrire' || act === 'rx-reecrire') {
+        if (act === 'rx-reecrire' && !(await confirmer('Faire réécrire les textes de cette pub ?', 'Yann réécrit ses quatre textes (quelques centimes d\'IA). Tes retouches à la main sur cette pub seront remplacées.', 'Réécrire'))) return;
+        a.disabled = true; a.textContent = 'Yann écrit…';
+        const r = await agir('reseaux_ecrire', act === 'rx-reecrire' ? { id: b.id, refaire: true, cle: a.dataset.cle } : { id: b.id });
+        S.sale = false; appliquer(r.boutique); toast(r.ecrites ? 'Textes écrits' : 'Les textes étaient déjà là', 'ok'); return;
+      }
+      if (act === 'rx-programmer') {
+        const rx = b.reseaux, tz = rx.reglage.fuseau;
+        const liste = rx.proposition.map((x) => quandFuseau(x.prevu_le, tz) + ' : ' + ((rx.pubs.find((p) => p.cle === x.cle) || {}).nom || 'Pub ' + x.n)).join(' · ');
+        if (!(await confirmer('Programmer ' + rx.proposition.length + ' publication(s) ?', 'Elles partiront sur tes comptes (' + rx.reglage.plateformes.map((k) => RX_COURT[k]).join(', ') + '), heure de ' + villeFuseau(tz) + ' : ' + liste + '. Tu peux annuler chacune jusqu\'à son heure.', 'Programmer'))) return;
+        a.disabled = true;
+        const r = await agir('reseaux_programmer', { id: b.id, tout: true });
+        S.sale = false; appliquer(r.boutique); majOnglets(); toast(r.programmees + ' publication(s) programmée(s)', 'ok'); return;
+      }
+      if (act === 'rx-maintenant') {
+        const rx = b.reseaux, p = rx.pubs.find((x) => x.cle === a.dataset.cle);
+        if (!p || !(await confirmer('Publier « ' + p.nom + ' » maintenant ?', 'Elle part tout de suite sur ' + p.libres.map((k) => RX_COURT[k]).join(', ') + ', avec les textes affichés. Une publication sortie ne se rattrape que sur le réseau lui-même.', 'Publier maintenant'))) return;
+        a.disabled = true;
+        const r = await agir('reseaux_programmer', { id: b.id, posts: [{ cle: p.cle, maintenant: true }] });
+        S.sale = false; appliquer(r.boutique); toast('C\'est parti : la publication sort dans une à deux minutes', 'ok'); suivreReseaux(); return;
+      }
+      if (act === 'rx-annuler') {
+        if (!(await confirmer('Annuler cette publication ?', 'Elle ne partira pas. La pub redevient libre : tu pourras la reprogrammer.', 'Annuler la publication', true))) return;
+        const r = await agir('reseaux_annuler', { id: b.id, post: a.dataset.post });
+        S.sale = false; appliquer(r.boutique); majOnglets(); toast('Publication annulée', 'ok'); return;
+      }
+      if (act === 'rushes-supprimer') {
+        if (!(await confirmer('Supprimer cette vidéo ?', 'Ses fichiers sont effacés. Les pubs déjà montées restent ; celles à venir ne pourront plus s\'en servir.', 'Supprimer'))) return;
+        const r = await agir('rushes_supprimer', { id: b.id, clip: a.dataset.clip });
+        appliquer(r.boutique); toast('Vidéo supprimée', 'ok'); return;
+      }
+      if (act === 'rushes-relancer') {
+        a.disabled = true;
+        const r = await agir('rushes_relancer', { id: b.id });
+        appliquer(r.boutique); toast('C\'est reparti', 'ok'); suivreRushes(); return;
       }
       if (act === 'modele3d-refaire') {
         if (!(await confirmer('Refaire le modèle 3D ?', 'Une nouvelle reconstruction à partir des photos gardées : environ ' + dollars(((b.modele3d || {}).prix) || 1.2) + ' chez fal sur ton budget IA du jour, puis les rendus à l\'usine (gratuit). L\'ancien modèle et ses rendus sont effacés.', 'Refaire'))) return;
@@ -978,8 +1745,12 @@
   document.addEventListener('dragover', (e) => { const z = e.target.closest && e.target.closest('[data-depot]'); if (z) { e.preventDefault(); z.classList.add('survol'); } });
   document.addEventListener('dragleave', (e) => { const z = e.target.closest && e.target.closest('[data-depot]'); if (z) z.classList.remove('survol'); });
   document.addEventListener('drop', (e) => { const z = e.target.closest && e.target.closest('[data-depot]'); if (z) { e.preventDefault(); z.classList.remove('survol'); ajouterFichiers(e.dataTransfer.files); } });
+  // (et des vidéos sur la leur)
+  document.addEventListener('dragover', (e) => { const z = e.target.closest && e.target.closest('[data-depot-videos]'); if (z) { e.preventDefault(); z.classList.add('survol'); } });
+  document.addEventListener('dragleave', (e) => { const z = e.target.closest && e.target.closest('[data-depot-videos]'); if (z) z.classList.remove('survol'); });
+  document.addEventListener('drop', (e) => { const z = e.target.closest && e.target.closest('[data-depot-videos]'); if (z) { e.preventDefault(); z.classList.remove('survol'); deposerVideos(e.dataTransfer.files); } });
   document.addEventListener('keydown', (e) => {
-    const z = e.target.closest && e.target.closest('[data-depot]');
+    const z = e.target.closest && e.target.closest('[data-depot], [data-depot-videos]');
     if (z && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('input', z).click(); }
     const tr = e.target.closest && e.target.closest('tr[data-commande]');
     if (tr && e.key === 'Enter') tr.click();
@@ -1103,9 +1874,9 @@
     const v = b.videos || {}, pl = v.plan, t = v.tournage, m = S.d.moi;
     const avecN = (o) => Object.entries(o || {}).map(([n, p]) => Object.assign({ n: Number(n) }, p)).filter((p) => p.ok && p.video);
     const anciennes = avecN(v.anciennes);
-    if (!pl) return attenteEquipe('Kenza écrit trois pubs vidéo verticales (TikTok, Reels, Shorts) une fois la boutique en ligne : les angles de Zoé, montés sur les plans 3D du vrai produit et ses vraies photos.') +
+    if (!pl) return blocRushes(b) + attenteEquipe('Kenza écrit trois pubs vidéo verticales (TikTok, Reels, Shorts) une fois la boutique en ligne : les angles de Zoé, montés sur tes vraies vidéos du produit, ses plans 3D et ses vraies photos.') +
       (anciennes.length ? '<div class="formulaire"><h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div></div>' : '');
-    let h = '<div class="formulaire">';
+    let h = blocRushes(b) + '<div class="formulaire">';
     // les vidéos montées
     const pretes = t && t.etat === 'pret' ? avecN(t.pubs) : [];
     if (pretes.length) h += '<h3 class="titre-bloc">Les pubs prêtes</h3><div class="videos-grille">' + pretes.map((p) => carteVideo(b, p, pl.pubs.find((x) => x.n === p.n))).join('') + '</div>' +
@@ -1120,9 +1891,10 @@
     if (t && (t.avertissements || []).length) h += '<p class="petit doux">' + t.avertissements.map(esc).join(' · ') + '</p>';
     // le devis et le feu vert
     const prets = v.plans3d || [], manque3d = pl.banque.some((p) => p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0);
+    const manqueFilm = pl.banque.some((p) => p.source === 'video' && (v.manque || []).indexOf(p.id) >= 0);
     if (!t || t.etat === 'pret') {
       const dv = v.devis || {}, d = dv.detail || {};
-      const manque = !m.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !m.usine ? 'L\'usine de montage n\'est pas branchée (jeton GitHub de la tour).' : manque3d ? 'Ces pubs utilisent les plans 3D du produit : le studio 3D ne les a pas encore (onglet Studio 3D).' : '';
+      const manque = !m.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !m.usine ? 'L\'usine de montage n\'est pas branchée (jeton GitHub de la tour).' : manque3d ? 'Ces pubs utilisent les plans 3D du produit : le studio 3D ne les a pas encore (onglet Studio 3D).' : manqueFilm ? 'Ces pubs utilisent une vidéo que tu as supprimée : demande à Kenza de réécrire les pubs (bouton plus haut).' : '';
       h += '<div class="devis-videos"><div><p class="surtitre">' + (t ? 'Refaire les pubs' : 'Préparer les pubs') + '</p><p><strong class="mono">' + dollars(dv.total) + '</strong> pour les ' + pl.pubs.length + ' pubs</p>' +
         '<p class="petit doux">Les voix (' + (dv.caracteres || 0) + ' caractères, ' + dollars(d.voix) + ') et une musique (' + dollars(d.musique) + '), chez fal. Les images ne coûtent rien de plus : ce sont les plans 3D déjà rendus et les vraies photos. Pris sur ton budget IA du jour ; ce qui ne sert pas est rendu.</p></div>' +
         (manque ? '<p class="petit rouge-texte">' + esc(manque) + '</p>' : '<div class="video-actions"><button type="button" class="btn noir" data-action="videos-tourner">' + (t ? 'Refaire' : 'Préparer') + ' les ' + pl.pubs.length + ' pubs</button></div>') + '</div>';
@@ -1130,13 +1902,234 @@
     if (anciennes.length && !pretes.length) h += '<h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div>';
     // le plan de Kenza : chaque plan est le vrai produit (un plan 3D ou une vraie photo)
     const L = b.liens || {}, f3 = ((b.modele3d || {}).fichiers || {}).plans || {};
-    const imageDe = (p) => { if (!p) return null; if (p.source === 'plan3d') { const x = f3[p.plan3d]; return x && x.vignette ? L[x.vignette] : null; } const s = (pl.sources || [])[p.image]; return s ? L[s.chemin] : null; };
+    const filmee = (p) => { const c = ((b.rushes || {}).clips || []).find((x) => x.id === p.clip); return c ? (c.scenes || []).find((x) => x.n === p.scene) : null; };
+    const imageDe = (p) => { if (!p) return null; if (p.source === 'video') { const x = filmee(p); return x && x.vignette ? L[x.vignette] : null; } if (p.source === 'plan3d') { const x = f3[p.plan3d]; return x && x.vignette ? L[x.vignette] : null; } const s = (pl.sources || [])[p.image]; return s ? L[s.chemin] : null; };
     const srcDe = (id) => imageDe(pl.banque.find((x) => x.id === id));
-    h += '<h3 class="titre-bloc">Les plans du vrai produit (réutilisés dans chaque pub)</h3><div class="banque">' + pl.banque.map((p) => '<figure><span class="banque-img">' + (imageDe(p) ? '<img src="' + esc(imageDe(p)) + '" alt="" loading="lazy">' : '') + '<b>' + esc(p.id) + '</b>' + (p.source === 'plan3d' ? '<i class="pill bleu">3D</i>' : '') + '</span><figcaption class="petit"><strong>' + esc(p.idee || '') + '</strong><br><span class="doux">' + esc(p.source === 'plan3d' ? PLAN3D[p.plan3d] || 'plan 3D' : ZOOM[p.mouvement] || 'vraie photo') + (p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0 ? ' · pas encore rendu' : '') + '</span></figcaption></figure>').join('') + '</div>';
+    h += '<h3 class="titre-bloc">Les plans du vrai produit (réutilisés dans chaque pub)</h3><div class="banque">' + pl.banque.map((p) => '<figure><span class="banque-img">' + (imageDe(p) ? '<img src="' + esc(imageDe(p)) + '" alt="" loading="lazy">' : '') + '<b>' + esc(p.id) + '</b>' + (p.source === 'plan3d' ? '<i class="pill bleu">3D</i>' : p.source === 'video' ? '<i class="pill vert">Filmé</i>' : '') + '</span><figcaption class="petit"><strong>' + esc(p.idee || '') + '</strong><br><span class="doux">' + esc(p.source === 'video' ? 'ta vidéo, ' + String(p.duree || '').replace('.', ',') + ' s' : p.source === 'plan3d' ? PLAN3D[p.plan3d] || 'plan 3D' : ZOOM[p.mouvement] || 'vraie photo') + (p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0 ? ' · pas encore rendu' : '') + (p.source === 'video' && (v.manque || []).indexOf(p.id) >= 0 ? ' · vidéo supprimée' : '') + '</span></figcaption></figure>').join('') + '</div>';
     h += pl.pubs.map((p) => '<article class="script"><div class="script-tete"><strong>' + esc(p.nom) + '</strong><span class="doux petit">' + esc(p.angle || '') + ' · environ ' + String(p.duree).replace('.', ',') + ' s · voix ' + esc(p.voix) + '</span></div>' +
       '<p class="accroche-ecran">' + esc(p.accroche || '') + '</p><ol class="repliques">' + p.repliques.map((r) => '<li><span class="banque-mini">' + (srcDe(r.plan) ? '<img src="' + esc(srcDe(r.plan)) + '" alt="" loading="lazy">' : '') + '</span><span>' + esc(r.texte) + (r.ecran ? ' <span class="pill contour">' + esc(r.ecran) + '</span>' : '') + '</span></li>').join('') + '</ol>' +
       '<p class="petit"><strong>Fin :</strong> ' + esc(p.cta) + '</p>' + (p.legende ? '<p class="petit doux">' + esc(p.legende) + ' ' + esc((p.hashtags || []).join(' ')) + '</p>' : '') + '</article>').join('');
     return h + '</div>';
+  }
+
+
+  /* ── Yann, les réseaux : où publier, les textes de chaque réseau, le calendrier, les publications et leurs chiffres ── */
+  const RX_ETAT = { programmee: 'Programmée', envoi: 'En route', publiee: 'Publiée', partielle: 'Publiée en partie', erreur: 'Arrêtée', annulee: 'Annulée' };
+  const RX_COULEUR = { programmee: 'bleu', envoi: 'bleu', publiee: 'vert', partielle: 'jaune', erreur: 'rouge', annulee: 'contour' };
+  const RX_COURT = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube', facebook: 'Facebook' };
+  const milliers = (n) => (n == null ? '' : String(Math.round(Number(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
+  function quandFuseau(d, tz) {
+    try { return new Date(d).toLocaleString('fr-FR', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(':', ' h '); }
+    catch (x) { return quand(d); }
+  }
+  const villeFuseau = (tz) => String(tz || '').split('/').pop().replace(/_/g, ' ');
+  function rxReglage(b) {
+    const rx = b.reseaux, r = rx.reglage, m = S.d.moi;
+    if (!rx.connecte) return '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3><p class="petit">Yann publie par <strong>upload-post</strong>, un service qui relie tes comptes TikTok, Instagram, YouTube et Facebook. Tu le branches une fois, dans les Réglages du Comptoir : la tour ne voit jamais les mots de passe de tes comptes.</p>' +
+      '<div class="video-actions"><a class="btn noir" href="#/reglages">Brancher upload-post</a></div><p class="petit doux">Sans lui, tout reste utilisable à la main : les textes de chaque réseau ci-dessous, et les MP4 de l\'onglet Vidéos.</p></div>';
+    const profil = rx.profils.find((p) => p.username === r.profil) || null;
+    const optionsProfil = '<option value="">Choisir…</option>' + rx.profils.map((p) => '<option value="' + esc(p.username) + '"' + (p.username === r.profil ? ' selected' : '') + '>' + esc(p.nom || p.username) + ' (' + Object.values(p.comptes).filter(Boolean).length + ' compte(s) relié(s))</option>').join('');
+    let h = '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3>' +
+      '<div class="rx-ligne"><label class="champ"><span>Profil upload-post de cette boutique</span><select data-rx-profil data-sans-sale>' + optionsProfil + '</select></label>' +
+      '<span class="video-actions"><button type="button" class="btn petit" data-action="rx-profils">Actualiser</button>' + (r.profil ? '<button type="button" class="btn petit" data-action="rx-connecter">Relier mes comptes</button>' : '') + '</span></div>' +
+      '<form data-form="rx-profil" data-sans-sale class="rx-ligne petit"><label class="champ"><span>Ou un nouveau profil (un par boutique, c\'est plus propre)</span><input name="nom" placeholder="' + esc(b.slug || 'ma-boutique') + '" pattern="[A-Za-z0-9_.\\-]{3,40}" maxlength="40"></label><button type="submit" class="btn petit">Créer le profil</button></form>';
+    if (profil) {
+      h += '<div class="rx-reseaux">' + Object.keys(rx.noms).map((k) => {
+        const cpt = profil.comptes[k], coche = r.plateformes.indexOf(k) >= 0;
+        return '<label class="rx-reseau' + (cpt ? '' : ' absent') + '"><input type="checkbox" data-sans-sale data-rx-reseau="' + k + '"' + (coche ? ' checked' : '') + (cpt ? '' : ' disabled') + '><span><strong>' + esc(rx.noms[k]) + '</strong><br><span class="doux petit">' + (cpt ? esc(cpt.pseudo || cpt.nom) + (cpt.reconnecter ? ' · <span class="rouge-texte">à reconnecter</span>' : '') : 'pas relié') + '</span></span></label>';
+      }).join('') + '</div>';
+      if (r.plateformes.indexOf('facebook') >= 0) h += '<label class="champ"><span>Page Facebook</span><select data-rx-page data-sans-sale><option value="">Choisir la Page…</option>' + rx.pages.map((p) => '<option value="' + esc(p.id) + '" data-nom="' + esc(p.nom) + '"' + (r.page_facebook && r.page_facebook.id === p.id ? ' selected' : '') + '>' + esc(p.nom) + (p.abonnes != null ? ' (' + milliers(p.abonnes) + ' abonnés)' : '') + '</option>').join('') + '</select><small>Meta ne publie que sur une Page, jamais sur un profil personnel.' + (rx.pages.length ? '' : ' Aucune Page trouvée : relie le compte Facebook qui gère la Page, puis « Actualiser ».') + '</small></label>';
+    } else if (rx.profils.length === 0) h += '<p class="petit doux">Aucun profil pour l\'instant : crée-en un, puis « Relier mes comptes ».</p>';
+    h += '<div class="rx-ligne"><label class="champ"><span>Heure de publication</span><select data-rx-heure data-sans-sale>' + Array.from({ length: 18 }, (_, k) => k + 6).map((x) => '<option value="' + x + '"' + (x === r.heure ? ' selected' : '') + '>' + x + ' h</option>').join('') + '</select><small>Heure de ' + esc(villeFuseau(r.fuseau)) + ', le pays de tes clients. Une pub par jour.</small></label></div>' +
+      (rx.meilleure_heure ? '<p class="petit">Chez toi, les publications de <strong>' + rx.meilleure_heure.heure + ' h</strong> font mieux (' + milliers(rx.meilleure_heure.vues) + ' vues en moyenne sur ' + rx.meilleure_heure.sorties + ' sorties). <button type="button" class="mini" data-action="rx-heure" data-heure="' + rx.meilleure_heure.heure + '">Passer à ' + rx.meilleure_heure.heure + ' h</button></p>' : '') +
+      '<label class="interrupteur"><input type="checkbox" data-sans-sale data-rx-ia' + (r.etiquette_ia ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Poser l\'étiquette « fait avec l\'IA » (la voix est une voix de synthèse : les réseaux le demandent)</span></label>' +
+      '<label class="interrupteur"><input type="checkbox" data-sans-sale data-rx-auto' + (r.auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Programmer chaque nouvelle série sans attendre mon clic</span></label>' +
+      (rx.forfait ? '<p class="petit doux">upload-post : forfait ' + esc(rx.forfait.plan || '?') + (rx.forfait.limite != null ? ', limite ' + esc(rx.forfait.limite) : '') + '. Un envoi par pub, tous réseaux ensemble.</p>' : '') + '</div>';
+    return h + (m.uploadpost ? '' : '');
+  }
+  function rxTexte(b, p, k) {
+    const rx = b.reseaux, t = p.textes[k], pret = p.pret[k], lim = rx.limites[k], cle = p.cle + ':' + k;
+    const entier = k === 'youtube' ? pret.titre + '\n\n' + pret.description : pret.texte;
+    if (S.rxEdition === cle) {
+      const champs = k === 'youtube'
+        ? '<label class="champ"><span>Titre</span><input name="titre" maxlength="' + lim.titre + '" value="' + esc(t.titre) + '"></label><label class="champ"><span>Description</span><textarea name="description" rows="3" maxlength="' + lim.description + '">' + esc(t.description) + '</textarea></label><label class="champ"><span>Mots-clés (séparés par des virgules)</span><input name="tags" value="' + esc((t.tags || []).join(', ')) + '"></label>'
+        : '<label class="champ"><span>Texte</span><textarea name="texte" rows="' + (k === 'instagram' ? 5 : 3) + '" maxlength="' + lim.texte + '">' + esc(t.texte) + '</textarea></label><label class="champ"><span>Mots-dièse (séparés par des virgules, ' + lim.tags[1] + ' au plus)</span><input name="hashtags" value="' + esc((t.hashtags || []).join(', ')) + '"></label>';
+      return '<form class="rx-texte edition" data-form="rx-texte" data-cle="' + esc(p.cle) + '" data-reseau="' + k + '"><strong>' + esc(RX_COURT[k]) + '</strong>' + champs + '<span class="video-actions"><button type="submit" class="btn noir petit">Enregistrer</button><button type="button" class="btn petit" data-action="rx-fermer">Annuler</button></span></form>';
+    }
+    return '<div class="rx-texte"><div class="rx-texte-tete"><strong>' + esc(RX_COURT[k]) + '</strong>' + (p.libres.indexOf(k) < 0 && rx.reglage.plateformes.indexOf(k) >= 0 ? '<span class="pill vert">sortie ou programmée</span>' : '') +
+      '<span class="video-actions"><button type="button" class="mini" data-action="copier" data-texte="' + esc(entier) + '">Copier</button><button type="button" class="mini" data-action="rx-editer" data-cle="' + esc(cle) + '">Modifier</button></span></div>' +
+      (k === 'youtube' ? '<p class="rx-titre">' + esc(pret.titre) + '</p><p class="rx-corps">' + esc(pret.description) + '</p>' : '<p class="rx-corps">' + esc(pret.texte) + '</p>') + '</div>';
+  }
+  function rxPub(b, p) {
+    const rx = b.reseaux, L = b.liens || {}, img = L[p.vignette], src = L[p.video];
+    const peut = rx.manque.length === 0 && p.libres.length > 0;
+    let h = '<article class="rx-pub"><div class="rx-pub-tete">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy">' : '<span class="rx-sans-image"></span>') +
+      '<div><strong>' + esc(p.nom) + '</strong><br><span class="doux petit">' + esc(p.angle || '') + (p.duree ? ' · ' + String(p.duree).replace('.', ',') + ' s' : '') + '</span>' +
+      '<span class="video-actions">' + (src ? '<a class="mini" href="' + esc(src) + '" download="' + esc((b.slug || 'pub') + '-' + p.n + '.mp4') + '" target="_blank" rel="noopener">MP4</a>' : '') +
+      (p.textes ? '<button type="button" class="mini" data-action="rx-reecrire" data-cle="' + esc(p.cle) + '">Faire réécrire par Yann</button>' : '') +
+      (peut ? '<button type="button" class="mini fort" data-action="rx-maintenant" data-cle="' + esc(p.cle) + '">Publier maintenant</button>' : '') + '</span></div></div>';
+    if (!p.textes) return h + '<p class="petit doux">Pas encore de textes pour cette pub.</p></article>';
+    return h + '<div class="rx-textes">' + Object.keys(rx.noms).map((k) => rxTexte(b, p, k)).join('') + '</div></article>';
+  }
+  function rxPost(b, p) {
+    const rx = b.reseaux, tz = rx.reglage.fuseau, pub = rx.pubs.find((x) => x.cle === p.cle);
+    const lignes = p.reseaux.map((k) => {
+      const res = (p.resultats || {})[k], st = (p.stats || {})[k];
+      const chiffres = st ? [st.vues != null ? milliers(st.vues) + ' vues' : null, st.likes != null ? milliers(st.likes) + ' j\'aime' : null, st.commentaires != null ? milliers(st.commentaires) + ' com.' : null, st.partages != null ? milliers(st.partages) + ' partages' : null, st.enregistrements ? milliers(st.enregistrements) + ' enreg.' : null].filter(Boolean).join(' · ') : '';
+      return '<li><span class="rx-nom">' + esc(RX_COURT[k]) + '</span>' + (res ? (res.ok ? (res.lien ? '<a href="' + esc(res.lien) + '" target="_blank" rel="noopener">Voir la publication</a>' : '<span class="doux">publiée</span>') + (chiffres ? '<span class="rx-chiffres">' + esc(chiffres) + '</span>' : (p.publie_le ? '<span class="doux petit">chiffres une heure après la sortie</span>' : '')) : '<span class="rouge-texte">' + esc(res.message || 'refusée') + '</span>') : '<span class="doux">' + (p.etat === 'envoi' ? 'en route…' : p.etat === 'programmee' ? 'en attente' : '') + '</span>') + '</li>';
+    }).join('');
+    return '<article class="rx-post"><div class="rx-post-tete"><span class="pill ' + RX_COULEUR[p.etat] + '">' + esc(RX_ETAT[p.etat] || p.etat) + '</span><strong>' + esc(pub ? pub.nom : p.nom || 'Pub ' + p.pub) + '</strong><span class="doux petit">' + esc(quandFuseau(p.prevu_le, tz)) + ' (heure de ' + esc(villeFuseau(tz)) + ')' + (p.par === 'yann' ? ' · programmée par Yann' : '') + '</span>' +
+      (p.etat === 'programmee' ? '<button type="button" class="mini" data-action="rx-annuler" data-post="' + esc(p.id) + '">Annuler</button>' : '') + '</div>' +
+      (p.note ? '<p class="petit doux">' + esc(p.note) + '</p>' : '') + (p.etat === 'annulee' || (p.etat === 'erreur' && !Object.keys(p.resultats || {}).length) ? '<p class="petit ' + (p.etat === 'erreur' ? 'rouge-texte' : 'doux') + '">' + esc(p.erreur || '') + '</p>' : '<ul class="rx-resultats">' + lignes + '</ul>') + '</article>';
+  }
+  function panneauReseaux(b) {
+    const rx = b.reseaux;
+    if (!rx) return attenteEquipe('Yann arrive.');
+    const tz = rx.reglage.fuseau;
+    let h = '<div class="reseaux"><p class="surtitre">Les réseaux</p><p class="petit doux">Yann écrit le texte de chaque réseau, publie les pubs de Kenza à la bonne heure et relève leurs chiffres. Rien ne part sans ton clic, sauf si tu allumes le mode automatique.</p>';
+    if (!rx.pubs.length) return h + '<div class="vide"><p>Aucune pub montée pour l\'instant : prépare-les dans l\'onglet Vidéos, Yann prend le relais ensuite.</p></div>' + rxReglage(b) + '</div>';
+    if (rx.en_cours) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Yann</strong> publie : l\'envoi part chez upload-post, puis chaque réseau confirme (une à trois minutes).</p></div>';
+    h += rxReglage(b);
+    // le calendrier que Yann propose, et le clic de Louis
+    const sansTextes = rx.pubs.some((p) => !p.textes);
+    if (sansTextes) h += '<div class="rx-bloc"><h3 class="titre-bloc">Les textes</h3><p class="petit">Yann écrit un texte par réseau pour chaque pub (environ 0,05 $ d\'IA pour la série).</p><div class="video-actions"><button type="button" class="btn noir" data-action="rx-ecrire">Écrire les textes</button></div></div>';
+    if (rx.proposition.length) {
+      h += '<div class="rx-bloc"><h3 class="titre-bloc">Le calendrier proposé</h3><ol class="rx-calendrier">' + rx.proposition.map((x) => { const p = rx.pubs.find((y) => y.cle === x.cle); return '<li><strong>' + esc(quandFuseau(x.prevu_le, tz)) + '</strong><span>' + esc(p ? p.nom : 'Pub ' + x.n) + '</span><span class="doux petit">' + x.reseaux.map((k) => RX_COURT[k]).join(', ') + '</span></li>'; }).join('') + '</ol>' +
+        '<p class="petit doux">Heure de ' + esc(villeFuseau(tz)) + '. Une pub par jour, tous tes réseaux en même temps. Tu peux annuler chaque publication jusqu\'à son heure.</p>' +
+        (rx.manque.length ? '<p class="petit rouge-texte">' + esc(rx.manque[0]) + '</p>' : '<div class="video-actions"><button type="button" class="btn noir" data-action="rx-programmer">Programmer ' + (rx.proposition.length > 1 ? 'ces ' + rx.proposition.length + ' publications' : 'cette publication') + '</button></div>') + '</div>';
+    } else if (!rx.manque.length && !rx.attente) h += '<div class="rx-bloc"><p class="petit">Toutes les pubs montées sont sorties sur tes réseaux. Pour continuer à publier, demande une nouvelle série à Kenza : elle écrira avec les chiffres de celle-ci.</p><div class="video-actions"><button type="button" class="btn" data-action="refaire" data-etape="videos">Demander une nouvelle série</button></div></div>';
+    else if (rx.manque.length) h += '<p class="petit rouge-texte">' + esc(rx.manque[0]) + '</p>';
+    // les publications, des plus récentes aux plus anciennes
+    if (rx.posts.length) h += '<h3 class="titre-bloc">Les publications</h3><div class="rx-posts">' + rx.posts.map((p) => rxPost(b, p)).join('') + '</div>';
+    // le bilan : ce que les réseaux ont rendu, et ce qu'ils ont amené à la boutique
+    const bl = rx.bilan, vis = rx.visites || {};
+    if (bl.pubs.length) {
+      h += '<h3 class="titre-bloc">Le bilan</h3><div class="rx-bilan"><div><span class="rx-grand">' + milliers(bl.total.vues) + '</span><span class="doux petit">vues</span></div><div><span class="rx-grand">' + milliers(bl.total.likes) + '</span><span class="doux petit">j\'aime</span></div><div><span class="rx-grand">' + milliers(bl.total.commentaires) + '</span><span class="doux petit">commentaires</span></div><div><span class="rx-grand">' + milliers(bl.total.partages) + '</span><span class="doux petit">partages</span></div><div><span class="rx-grand">' + milliers(Object.values(vis).reduce((s, x) => s + x, 0)) + '</span><span class="doux petit">visites de la boutique (30 j)</span></div></div>' +
+        '<div class="rx-table-cadre"><table class="rx-table"><thead><tr><th>Réseau</th><th>Sorties</th><th>Vues</th><th>J\'aime</th><th>Visites amenées</th></tr></thead><tbody>' + Object.keys(rx.noms).filter((k) => bl.reseaux[k] || vis[k]).map((k) => { const x = bl.reseaux[k] || {}; return '<tr><td>' + esc(RX_COURT[k]) + '</td><td>' + (x.sorties || 0) + '</td><td>' + milliers(x.vues || 0) + '</td><td>' + milliers(x.likes || 0) + '</td><td>' + milliers(vis[k] || 0) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        (bl.pubs.length > 1 ? '<p class="petit">La pub qui marche le mieux : <strong>' + esc(bl.pubs[0].nom || 'Pub ' + bl.pubs[0].pub) + '</strong> (' + milliers(bl.pubs[0].vues) + ' vues). Kenza en tiendra compte pour la série suivante.</p>' : '');
+    }
+    // les liens de bio, marqués pour compter les visites de chaque réseau
+    if (rx.bio) h += '<h3 class="titre-bloc">Le lien à mettre dans chaque bio (une fois)</h3><p class="petit doux">Sur TikTok, Instagram et YouTube, le lien d\'une légende ne se clique pas : c\'est celui de la bio qui amène les clients. Ces liens sont marqués, la boutique compte ainsi les visites de chaque réseau.</p><ul class="rx-bio">' + Object.keys(rx.noms).map((k) => '<li><span class="rx-nom">' + esc(RX_COURT[k]) + '</span><code>' + esc(rx.bio[k]) + '</code><button type="button" class="mini" data-action="copier" data-texte="' + esc(rx.bio[k]) + '">Copier</button></li>').join('') + '</ul>';
+    // les pubs et le texte de chaque réseau (aussi pour publier à la main)
+    h += '<h3 class="titre-bloc">Les pubs et leurs textes</h3>' + rx.pubs.map((p) => rxPub(b, p)).join('');
+    return h + '</div>';
+  }
+  async function rxRegler(patch, message) {
+    if (!S.b) return;
+    try { const r = await agir('reseaux_regler', { id: S.b.id, reglage: patch }); S.sale = false; appliquer(r.boutique); if (message) toast(message, 'ok'); }
+    catch (x) { toast(x.message, 'ko'); majPanneau(); }
+  }
+  async function suivreReseaux() {
+    const b = S.b;
+    if (!b || !(b.reseaux || {}).en_cours || S.pompeReseaux) return;
+    const id = b.id;
+    S.pompeReseaux = true;
+    try {
+      while (S.b && S.b.id === id && S.vue === 'boutiques' && (S.b.reseaux || {}).en_cours) {
+        await attendre(10000);
+        if (!S.b || S.b.id !== id) break;
+        const r = await agir('reseaux_avancer', { id }).catch(() => null);
+        if (r && r.boutique && S.b && S.b.id === id) appliquer(r.boutique);
+      }
+    } finally { S.pompeReseaux = false; }
+  }
+
+  /* ── les vraies vidéos du produit : déposées par Louis, dérushées par l'usine, regardées par Kenza ── */
+  const ETAT_CLIP = { depose: 'En attente de l\'usine', usine: 'À l\'usine (mise au propre, scènes)', regard: 'Kenza regarde les scènes' };
+  function blocRushes(b) {
+    const r = b.rushes || { clips: [], places: 8, max_mo: 49, utiles: 0 }, L = b.liens || {}, me = S.d.moi, env = S.envoiVideos && S.envoiVideos.id === b.id ? S.envoiVideos : null;
+    const pl = (b.videos || {}).plan, t = (b.videos || {}).tournage;
+    let h = '<div class="formulaire rushes"><h3 class="titre-bloc">Tes vraies vidéos du produit</h3>' +
+      '<p class="petit doux">Filme le produit avec ton téléphone (en main, en usage, le déballage) ou dépose les vidéos que ton fournisseur t\'a données. L\'usine les met au propre, Kenza regarde chaque scène et monte ses pubs avec les meilleures : rien ne vend mieux que le vrai produit filmé pour de vrai.</p>';
+    if (!me.usine) h += '<div class="bandeau jaune"><p>L\'usine n\'est pas branchée (jeton GitHub de la tour) : les vidéos ne peuvent pas encore être dérushées.</p></div>';
+    // les vidéos déjà là
+    if (r.clips.length) h += '<div class="clips">' + r.clips.map((c) => {
+      const utiles = (c.scenes || []).filter((x) => x.utilisable).length;
+      const tete = '<div class="clip-tete"><strong>' + esc(c.nom) + '</strong>' +
+        (c.etat === 'pret' ? '<span class="pill ' + (utiles ? 'vert' : 'jaune') + '">' + (utiles ? utiles + ' scène' + (utiles > 1 ? 's' : '') + ' utile' + (utiles > 1 ? 's' : '') + ' sur ' + c.scenes.length : 'aucune scène utile') + '</span>' : c.etat === 'erreur' ? '<span class="pill rouge">Arrêtée</span>' : '<span class="pill bleu"><span class="pulse" aria-hidden="true"></span>' + esc(ETAT_CLIP[c.etat] || c.etat) + '</span>') +
+        (c.meta ? '<span class="doux petit">' + String(c.meta.duree).replace('.', ',') + ' s · ' + c.meta.largeur + ' x ' + c.meta.hauteur + (c.meta.hdr ? ' · HDR converti' : '') + (c.meta.portrait ? '' : ' · horizontale, recadrée au centre dans les pubs') + (c.meta.coupee ? ' · coupée à 2 minutes' : '') + '</span>' : '') +
+        '<button type="button" class="mini" data-action="rushes-supprimer" data-clip="' + esc(c.id) + '">Supprimer</button></div>';
+      const err = c.erreur ? '<p class="petit rouge-texte">' + esc(c.erreur) + '</p>' : '';
+      const scenes = (c.scenes || []).length ? '<div class="scenes">' + c.scenes.map((x) => '<figure class="scene' + (x.utilisable ? '' : ' ecartee') + '">' +
+        (c.video && L[c.video] ? '<a href="' + esc(L[c.video]) + '#t=' + x.t0 + ',' + x.t1 + '" target="_blank" rel="noopener" title="Voir la scène">' : '<span>') + (x.vignette && L[x.vignette] ? '<img src="' + esc(L[x.vignette]) + '" alt="" loading="lazy">' : '') + '<b>' + x.n + '</b>' + (c.video && L[c.video] ? '</a>' : '</span>') +
+        '<figcaption class="petit">' + (x.montre ? esc(x.montre) : '<span class="doux">pas encore regardée</span>') + '<br><span class="doux">' + String(Math.round((x.t1 - x.t0) * 10) / 10).replace('.', ',') + ' s' + (x.genre ? ' · ' + esc(x.genre) : '') + (x.note != null ? ' · ' + x.note + '/10' : '') + '</span>' +
+        (x.pourquoi && x.montre ? '<br><span class="rouge-texte">Écartée : ' + esc(x.pourquoi) + '</span>' : '') + (x.utilisable && x.visage ? '<br><span class="doux">Un visage est reconnaissable : il te faut l\'accord de la personne.</span>' : '') + '</figcaption></figure>').join('') + '</div>' : '';
+      return '<article class="clip">' + tete + err + scenes + '</article>';
+    }).join('') + '</div>';
+    if (r.clips.some((c) => c.etat === 'erreur')) h += '<div class="video-actions"><button type="button" class="btn petit" data-action="rushes-relancer">Relancer les vidéos arrêtées</button></div>';
+    // l'envoi en cours
+    if (env) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Envoi</strong> ' + env.fichiers.map((f) => esc(f.nom) + ' ' + (f.erreur ? '(' + esc(f.erreur) + ')' : f.pct + ' %')).join(' · ') + '</p></div>';
+    // le dépôt
+    else if (r.places > 0) h += '<label class="case-droits petit"><input type="checkbox" data-droits-videos' + (S.droitsVideos ? ' checked' : '') + '><span>Ces vidéos sont à moi, ou mon fournisseur m\'autorise à les utiliser dans mes pubs.</span></label>' +
+      '<label class="depot' + (S.droitsVideos ? '' : ' inactif') + '" tabindex="0" data-depot-videos><input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" multiple hidden data-videos' + (S.droitsVideos ? '' : ' disabled') + '><strong>Dépose tes vidéos ici</strong><span class="doux petit">MP4 ou MOV, ' + r.max_mo + ' Mo au plus chacune (environ 40 s en 1080p), encore ' + r.places + ' place' + (r.places > 1 ? 's' : '') + '. Le mieux : vertical, 5 à 30 secondes, sans texte incrusté ni musique.</span></label>';
+    else h += '<p class="petit doux">Huit vidéos au plus : supprime celles qui ne servent pas pour en déposer d\'autres.</p>';
+    // la suite : Kenza réécrit avec ces scènes
+    const utilise = pl && (pl.banque || []).some((p) => p.source === 'video');
+    if (r.utiles && pl && !utilise && !(t && (t.etat === 'tournage' || t.etat === 'montage'))) h += '<div class="devis-videos"><div><p class="surtitre">' + r.utiles + ' scène' + (r.utiles > 1 ? 's' : '') + ' prête' + (r.utiles > 1 ? 's' : '') + ' à monter</p><p class="petit doux">Les pubs actuelles ont été écrites sans tes vidéos. Kenza peut les réécrire en ouvrant sur tes vraies images (environ 0,10 $ d\'IA, puis le devis voix et musique habituel).</p></div><div class="video-actions"><button type="button" class="btn noir" data-action="refaire" data-etape="videos">Réécrire les pubs avec mes vidéos</button></div></div>';
+    else if (r.utiles && !pl) h += '<p class="petit doux">' + r.utiles + ' scène' + (r.utiles > 1 ? 's' : '') + ' prête' + (r.utiles > 1 ? 's' : '') + ' : Kenza s\'en servira pour écrire les pubs, une fois la boutique en ligne.</p>';
+    return h + '</div>';
+  }
+  // L'envoi : chaque vidéo part droit dans le stockage (lien signé), avec sa progression ; puis la tour les prend
+  function envoyerFichier(url, fichier, type, suivi) {
+    return new Promise((ok, ko) => {
+      const x = new XMLHttpRequest();
+      x.open('PUT', url);
+      x.setRequestHeader('Content-Type', type);
+      x.setRequestHeader('x-upsert', 'true');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) suivi(Math.round((e.loaded / e.total) * 100)); };
+      x.onload = () => (x.status >= 200 && x.status < 300 ? ok() : ko(new Error('envoi refusé (' + x.status + ')')));
+      x.onerror = () => ko(new Error('connexion coupée pendant l\'envoi'));
+      x.send(fichier);
+    });
+  }
+  async function deposerVideos(liste) {
+    const b = S.b;
+    if (!b || S.envoiVideos) return;
+    const fichiers = Array.from(liste || []).filter((f) => f && f.size);
+    if (!fichiers.length) return;
+    if (!S.droitsVideos) { toast('Coche d\'abord la case sur tes droits.', 'ko'); return; }
+    const typeDe = (f) => (/quicktime/.test(f.type) || /\.mov$/i.test(f.name) ? 'video/quicktime' : /mp4/.test(f.type) || /\.mp4$/i.test(f.name) ? 'video/mp4' : f.type || 'inconnu');
+    let r;
+    try { r = await agir('rushes_envoi', { id: b.id, droits: true, fichiers: fichiers.map((f) => ({ nom: f.name, taille: f.size, type: typeDe(f) })) }); }
+    catch (x) { toast(x.message, 'ko'); return; }
+    const env = S.envoiVideos = { id: b.id, fichiers: r.envois.map((e) => ({ nom: e.nom, pct: 0 })) };
+    const peindre = () => { if (S.b && S.b.id === b.id && S.onglet === 'videos') majPanneau(); };
+    peindre();
+    const faits = [];
+    let dernier = 0;
+    for (let i = 0; i < r.envois.length; i++) {
+      const e = r.envois[i];
+      try {
+        await envoyerFichier(e.url, fichiers[i], e.type, (pct) => { env.fichiers[i].pct = pct; if (Date.now() - dernier > 400) { dernier = Date.now(); peindre(); } });
+        env.fichiers[i].pct = 100; faits.push({ id: e.id, chemin: e.chemin, nom: e.nom });
+      } catch (x) { env.fichiers[i].erreur = x.message; }
+      peindre();
+    }
+    try {
+      if (faits.length) {
+        const x = await agir('rushes_ajouter', { id: b.id, clips: faits });
+        S.envoiVideos = null;
+        if (S.b && S.b.id === b.id) appliquer(x.boutique);
+        (x.refus || []).forEach((m) => toast(m, 'ko'));
+        if (x.ajoutees) toast(x.ajoutees + ' vidéo' + (x.ajoutees > 1 ? 's' : '') + ' à l\'usine : quelques minutes', 'ok');
+      } else { S.envoiVideos = null; peindre(); toast('Aucune vidéo n\'est partie.', 'ko'); }
+    } catch (x) { S.envoiVideos = null; peindre(); toast(x.message, 'ko'); }
+    suivreRushes();
+  }
+  // le dérushage avance tant que la page le regarde (sinon le passage régulier)
+  async function suivreRushes() {
+    const b = S.b;
+    if (!b || !(b.rushes || {}).en_cours || S.pompeRushes) return;
+    const id = b.id;
+    S.pompeRushes = true;
+    try {
+      while (S.b && S.b.id === id && S.vue === 'boutiques' && (S.b.rushes || {}).en_cours) {
+        await attendre(12000);
+        if (!S.b || S.b.id !== id) break;
+        const r = await agir('rushes_avancer', { id }).catch(() => null);
+        if (r && r.boutique && S.b && S.b.id === id) { appliquer(r.boutique); if (r.note) { toast(r.note, 'ko'); break; } }
+      }
+    } finally { S.pompeRushes = false; }
   }
 
   /* ── le studio 3D d'Élise : le vrai produit reconstruit en 3D, vérifié, puis les rendus studio de l'usine ── */
