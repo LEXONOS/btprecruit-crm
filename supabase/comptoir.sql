@@ -264,3 +264,7 @@ alter table public.hq_comptoir_retour_stock enable row level security;
 -- Le client mystère (18 décembre 2026) : ce que Rose a vu à sa dernière visite de la boutique en ligne (les points
 -- contrôlés, l'état, la réparation demandée, un état par jour sur 30 jours). Une colonne en plus.
 alter table public.hq_boutiques add column if not exists visite jsonb;
+
+-- Le relevé Stripe (18 décembre 2026) : ce que Stripe sait du paiement de chaque commande (ses frais réels, son niveau
+-- de risque, le litige bancaire s'il y en a un, avec son échéance). Une colonne en plus.
+alter table public.hq_commandes add column if not exists paiement jsonb;

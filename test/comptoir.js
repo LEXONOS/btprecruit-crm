@@ -392,7 +392,7 @@ function fichierDeploye(chemin, n) {
 }
 
 // Stripe : les sessions de paiement
-const ST = { sessions: new Map(), params: [], refusBranding: false, remb: [], rembCles: new Map(), rembAppels: 0, rembPanne: null, rembRefus: null, rembStatut: null };
+const ST = { sessions: new Map(), params: [], refusBranding: false, remb: [], rembCles: new Map(), rembAppels: 0, rembPanne: null, rembRefus: null, rembStatut: null, litiges: [], risques: {}, fraisDe: {}, piAppels: [] };
 function deform(corps) {
   const out = {};
   String(corps || '').split('&').filter(Boolean).forEach((kv) => { const [k, v] = kv.split('=').map(decodeURIComponent); out[k] = v; });
@@ -403,6 +403,22 @@ P.forcer(async (url, o) => {
   if (!/^Bearer sk_(test|live)_/.test(o.headers.Authorization)) return repJson(401, { error: { message: 'Invalid API Key provided', type: 'invalid_request_error' } });
   if (/sk_test_refusee/.test(o.headers.Authorization) || ST.cleRefusee) return repJson(401, { error: { message: 'Invalid API Key provided', type: 'invalid_request_error' } });
   if (m === 'GET' && p === '/v1/account') return ST.compteInterdit ? repJson(403, { error: { message: 'The provided key does not have the required permissions for this endpoint.', type: 'invalid_request_error' } }) : repJson(200, ST.compte || { id: 'acct_test', object: 'account', charges_enabled: true, payouts_enabled: true, requirements: { currently_due: [], disabled_reason: null } });
+  // le relevé : le paiement d'une commande (sa charge, ce que Stripe a gardé, le risque), les litiges, la session d'un paiement
+  if (m === 'GET' && /^\/v1\/payment_intents\//.test(p)) {
+    ST.piAppels.push(u.search);
+    if (ST.piInterdit) return repJson(403, { error: { message: 'The provided key does not have the required permissions for this endpoint.', type: 'invalid_request_error' } });
+    const pi = decodeURIComponent(p.split('/').pop()), ss = Array.from(ST.sessions.values()).find((x) => x.payment_intent === pi);
+    if (!ss) return repJson(404, { error: { message: 'No such payment_intent', type: 'invalid_request_error' } });
+    const frais = ST.fraisDe[pi] != null ? ST.fraisDe[pi] : Math.round(ss.amount_total * 0.015) + 25;
+    return repJson(200, { id: pi, object: 'payment_intent', status: 'succeeded', amount: ss.amount_total, currency: 'eur', latest_charge: { id: 'ch_' + pi.slice(3), object: 'charge', disputed: ST.litiges.some((d) => d.payment_intent === pi), outcome: { type: 'authorized', risk_level: ST.risques[pi] || 'normal' },
+      balance_transaction: ST.fraisEnAttente ? null : { id: 'txn_' + pi.slice(3), object: 'balance_transaction', amount: ss.amount_total, fee: frais, net: ss.amount_total - frais, currency: ST.deviseCompte || 'eur', status: 'available' } } });
+  }
+  if (m === 'GET' && p === '/v1/disputes') {
+    if (ST.litigesInterdits) return repJson(403, { error: { message: 'The provided key does not have the required permissions for this endpoint.', type: 'invalid_request_error' } });
+    const piq = u.searchParams.get('payment_intent');
+    return repJson(200, { object: 'list', has_more: false, data: ST.litiges.filter((d) => !piq || d.payment_intent === piq) });
+  }
+  if (m === 'GET' && p === '/v1/checkout/sessions' && u.searchParams.get('payment_intent')) return repJson(200, { data: Array.from(ST.sessions.values()).filter((x) => x.payment_intent === u.searchParams.get('payment_intent')), has_more: false });
   if (m === 'GET' && p === '/v1/checkout/sessions' && u.searchParams.get('status') === 'complete') return repJson(200, { data: Array.from(ST.sessions.values()).filter((s) => s.payment_status === 'paid'), has_more: false });
   if (m === 'GET' && p === '/v1/checkout/sessions') return repJson(200, { data: [], has_more: false });
   if (m === 'POST' && p === '/v1/checkout/sessions') {
@@ -2330,6 +2346,151 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // on range : la clé d'essai revient, la boutique est republiée
     await api('POST', { op: 'cle_stripe', cle: 'sk_test_bonne0123456789abcd' });
     await publierPourDeBon();
+  }
+
+  /* 6 nonies. Le relevé Stripe : les frais réels de chaque paiement, le niveau de risque (une commande à risque ne part
+     pas seule chez le fournisseur), les litiges bancaires, leurs échéances et leurs preuves */
+  {
+    const RL = require('../lib/comptoir/releve');
+    const PI = require('../lib/comptoir/pilotage');
+    const AP = require('../lib/comptoir/equipe/appro');
+    const cL = () => db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const acheter = async (qui) => {
+      const avant = ST.sessions.size;
+      const rc = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }] }, '95.7.7.7');
+      egal([rc.code, ST.sessions.size - avant], [200, 1], 'un achat de plus pour l\'essai du relevé (' + qui.nom + ')');
+      const sid = Array.from(ST.sessions.keys()).pop();
+      payer(sid, qui);
+      await client({ op: 'confirmer', boutique: 'lumo', session: sid }, '95.7.7.7');
+      await db.update('hq_commandes', { test: false }, { eq: { session: sid } });
+      return db.one('hq_commandes', { eq: { session: sid } });
+    };
+    const cmdDe = (cid) => db.one('hq_commandes', { eq: { id: cid } });
+    const piDe = (x) => 'pi_test_' + x.session.slice(-16);
+    const ligne = async (x) => (await api('GET', { op: 'pilotage', jours: 7 })).d.bilan.commandes.find((y) => y.id === x.id);
+    const vueCmd = async (x) => (await api('GET', { op: 'commandes' })).d.commandes.find((y) => y.id === x.id);
+    const relire = async (x, min) => { const y = await cmdDe(x.id); await db.update('hq_commandes', { paiement: Object.assign({}, y.paiement, { lu_le: new Date(Date.now() - (min || 31) * 60000).toISOString() }) }, { eq: { id: x.id } }); };
+    const oublierLitiges = async () => db.remove('hq_config', { eq: { key: 'comptoir:litiges:' + (await cL()).id } });
+    const mailsLitige = (n) => MAILS.slice(n).filter((m) => /litige/i.test(m.o.subject)).map((m) => m.o.subject);
+    // (les commandes des chapitres précédents ont déjà été lues au fil des passages : on part d'un compte net)
+    for (const x of await db.select('hq_commandes', { eq: { boutique_id: id } })) await db.update('hq_commandes', { paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: x.id } });
+    await oublierLitiges();
+
+    // 1. les frais réels : Stripe les calcule après coup ; dès qu'il les donne, ils remplacent l'estimation dans la marge
+    const a1 = await acheter({ email: 'paul@exemple.fr', nom: 'Paul Martin' });
+    const estime = (await ligne(a1)).paiement;
+    egal([RL.aLire(a1), RL.fraisEur(a1), (await ligne(a1)).paiement_reel, (await vueCmd(a1)).paiement.frais_reels], [true, null, false, false], 'avant toute lecture : les frais sont estimés');
+    ST.fraisEnAttente = true; ST.piAppels.length = 0;
+    let t = await RL.tick(db, Date.now() + 240000);
+    let c1 = await cmdDe(a1.id);
+    egal([t.lus, c1.paiement.pi, c1.paiement.frais, c1.paiement.risque, c1.paiement.essais, RL.aLire(c1), /latest_charge\.balance_transaction/.test(decodeURIComponent(ST.piAppels[0] || ''))], [1, piDe(a1), null, 'normal', 1, false, true],
+      'première lecture : le paiement est retrouvé, Stripe n\'a pas encore calculé ses frais ; on relira dans une demi-heure');
+    egal((await RL.tick(db, Date.now() + 240000)).lus, 0, 'pas de relecture avant une demi-heure');
+    ST.fraisEnAttente = false; ST.fraisDe[piDe(a1)] = 123;
+    await relire(a1);
+    t = await RL.tick(db, Date.now() + 240000);
+    c1 = await cmdDe(a1.id);
+    const l1 = await ligne(a1), bil = (await api('GET', { op: 'pilotage', jours: 7 })).d.bilan;
+    egal([t.lus, c1.paiement.frais.centimes, RL.fraisEur(c1), l1.paiement, l1.paiement_reel, bil.total.frais_reels >= 1, RL.aLire(c1), (await vueCmd(a1)).paiement.frais, estime !== 1.23],
+      [1, 123, 1.23, 1.23, true, true, false, 1.23, true], 'Stripe donne ses frais : 1,23 € réels remplacent l\'estimation dans la marge, et on ne relit plus');
+    egal(PI.margeCommande(c1, await db.one('hq_boutiques', { eq: { id } }), {}).marge, Math.round((Number(c1.montant) - 1.23 - PI.margeCommande(c1, await db.one('hq_boutiques', { eq: { id } }), {}).fournisseur) * 100) / 100, 'la marge de la commande : le payé, moins les frais réels, moins le fournisseur');
+    // un compte Stripe tenu en dollars : ses frais ne sont pas en euros, l'estimation reste
+    const a2 = await acheter({ email: 'rita@exemple.fr', nom: 'Rita Blanc' });
+    ST.deviseCompte = 'usd';
+    await RL.tick(db, Date.now() + 240000);
+    ST.deviseCompte = null;
+    egal([(await cmdDe(a2.id)).paiement.frais.devise, RL.fraisEur(await cmdDe(a2.id)), (await ligne(a2)).paiement_reel], ['usd', null, false], 'des frais dans une autre monnaie que l\'euro ne sont pas mélangés à la marge : l\'estimation reste');
+    // une clé limitée qui ne lit pas les paiements : on n'insiste pas ; une commande d'essai n'est jamais lue
+    const a3 = await acheter({ email: 'sam@exemple.fr', nom: 'Sam Petit' });
+    ST.piInterdit = true;
+    const nAppels = ST.piAppels.length;
+    await RL.tick(db, Date.now() + 240000);
+    await RL.tick(db, Date.now() + 240000);
+    egal([ST.piAppels.length - nAppels, RL.aLire(await cmdDe(a3.id)), RL.aLire(Object.assign({}, a3, { test: true })), RL.aLire(Object.assign({}, a3, { created_at: new Date(Date.now() - 50 * 86400000).toISOString() }))], [1, false, false, false], 'une clé qui n\'a pas le droit de lire les paiements : un essai, pas d\'insistance ; ni commande d\'essai, ni commande de plus de 45 jours');
+    ST.piInterdit = false;
+    await db.update('hq_commandes', { paiement: null }, { eq: { id: a3.id } });
+    egal([(await RL.tick(db, Date.now() + 240000)).lus, ST.piAppels.length - nAppels], [0, 1], 'et le compte n\'est pas redemandé avant demain');
+    await db.remove('hq_config', { eq: { key: 'comptoir:releve:refus:' + (await cL()).id } });
+
+    // 2. le risque : Stripe juge un paiement « élevé ». Louis le voit, et Sami ne commande pas seul
+    for (const x of [a1, a2]) await db.update('hq_commandes', { statut: 'livree' }, { eq: { id: x.id } });
+    ST.risques[piDe(a3)] = 'elevated';
+    await RL.tick(db, Date.now() + 240000);
+    let c3 = await cmdDe(a3.id);
+    const alR = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'risque:' + a3.id);
+    egal([c3.paiement.risque, RL.aRisque(c3), (await vueCmd(a3)).paiement.risque_nom, alR && alR.niveau, alR && /paiement à risque élevé selon Stripe/.test(alR.titre), RL.aRisque(c1)], ['elevated', 'Stripe juge ce paiement à risque élevé', 'élevé', 'attention', true, null], 'un paiement à risque élevé : dit sur la commande et dans la liste « À faire »');
+    await api('POST', { op: 'appro_regler', id, reglage: { auto: true, plafond_usd: 100, plafond_jour_usd: 400 } });
+    let nM = MAILS.length;
+    const nCj = CJX.creations.length;
+    await AP.tick(db, Date.now() + 240000);
+    c3 = await cmdDe(a3.id);
+    const mR = MAILS.slice(nM).find((m) => /un paiement à vérifier avant de commander \(Lumo\)/.test(m.o.subject));
+    egal([CJX.creations.length - nCj, ['pret', 'a_payer'].indexOf((c3.appro || {}).etat) >= 0 || !(c3.appro || {}).etat, c3.statut, !!mR, mR && new RegExp(a3.numero + ' : Stripe juge ce paiement à risque élevé').test(mR.o.text)], [0, true, 'payee', true, true], 'mode automatique allumé : Sami ne commande pas seul un paiement à risque, et le dit à Louis');
+    await api('POST', { op: 'appro_regler', id, reglage: { auto: false, plafond_usd: 10, plafond_jour_usd: 40 } });
+    await db.update('hq_commandes', { statut: 'livree' }, { eq: { id: a3.id } });
+    egal((await api('GET', { op: 'pilotage' })).d.alertes.some((a) => a.cle === 'risque:' + a3.id), false, 'une fois la commande partie, le risque sort de la liste');
+
+    // 3. un litige bancaire : Louis est prévenu tout de suite, avec l'échéance ; les preuves sont rassemblées
+    await db.update('hq_commandes', { statut: 'livree', suivi: { numero: 'LP123456789FR', transporteur: 'La Poste', url: 'https://www.laposte.fr/outils/suivre-vos-envois?code=LP123456789FR' }, journal: [{ le: new Date(Date.now() - 86400000).toISOString(), quoi: 'Livrée (suivi du fournisseur)' }, { le: new Date(Date.now() - 4 * 86400000).toISOString(), quoi: 'Expédiée : suivi LP123456789FR' }] }, { eq: { id: a1.id } });
+    const dans = (j) => Math.floor((Date.now() + j * 86400000) / 1000);
+    const litige1 = { id: 'du_test_1', object: 'dispute', amount: Math.round(Number(a1.montant) * 100), currency: 'eur', charge: 'ch_x', payment_intent: piDe(a1), created: Math.floor(Date.now() / 1000), reason: 'product_not_received', status: 'needs_response', is_charge_refundable: false, balance_transactions: [{ amount: -Math.round(Number(a1.montant) * 100), fee: 2000, net: -Math.round(Number(a1.montant) * 100) - 2000 }], evidence_details: { due_by: dans(9), has_evidence: false, past_due: false, submission_count: 0 } };
+    ST.litiges.push(litige1, { id: 'du_autre', object: 'dispute', amount: 500, currency: 'eur', payment_intent: 'pi_dun_autre_site', created: Math.floor(Date.now() / 1000), reason: 'general', status: 'needs_response', evidence_details: { due_by: dans(5) }, balance_transactions: [] });
+    nM = MAILS.length;
+    await oublierLitiges();
+    t = await RL.tick(db, Date.now() + 240000);
+    c1 = await cmdDe(a1.id);
+    const mL = MAILS.slice(nM).find((m) => /litige/.test(m.o.subject));
+    egal([t.litiges, c1.paiement.litige.statut, !!c1.paiement.litige.echeance, /^Litige bancaire : litige ouvert, à traiter/.test(c1.journal[0].quoi), mailsLitige(nM).length, /^Urgent : un litige bancaire à traiter avant le \d+ \S+ \d{4} \(commande LUM-\d+, Lumo\)$/.test(mL.o.subject), /le client dit ne pas avoir reçu le produit/.test(mL.o.text), /Je ne réponds jamais à un litige à ta place/.test(mL.o.text), RL.aRisque(c1)],
+      [1, 'needs_response', true, true, 1, true, true, true, 'un litige bancaire est en cours sur ce paiement'], 'un litige s\'ouvre : noté sur la commande, Louis reçoit un email urgent avec l\'échéance (le litige d\'un autre site est ignoré)');
+    await oublierLitiges();
+    await RL.tick(db, Date.now() + 240000);
+    egal(mailsLitige(nM).length, 1, 'le litige est relu : pas de second email');
+    const v1 = (await vueCmd(a1)).paiement, alL = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'litige:' + a1.id);
+    egal([v1.litige.a_repondre, v1.litige.statut_nom, v1.tableau, /Nom du client : Paul Martin/.test(v1.litige.preuves), /Adresse de livraison : 3 rue des Lilas, 69003 Lyon, FR/.test(v1.litige.preuves), /Transporteur : La Poste\nNuméro de suivi : LP123456789FR/.test(v1.litige.preuves), /Livraison : livrée le /.test(v1.litige.preuves), /Conditions de vente : https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/cgv\//.test(v1.litige.preuves), alL && alL.niveau, alL && /un litige bancaire à traiter avant le \d+ /.test(alL.titre)],
+      [true, 'litige ouvert, à traiter', 'https://dashboard.stripe.com/test/payments/' + piDe(a1), true, true, true, true, true, 'urgent', true], 'la fiche de la commande rassemble les preuves à coller chez Stripe ; la liste « À faire » met le litige en urgent');
+    const perdu = Math.round((Number(a1.montant) + 20) * 100) / 100;
+    egal([RL.perteLitige(c1), (await ligne(a1)).litige, (await api('GET', { op: 'pilotage', jours: 7 })).d.bilan.total.litiges], [perdu, perdu, perdu], 'ce que la banque a repris (le montant et 20 € de frais de litige) sort de la marge');
+    // trois jours avant l'échéance : un rappel, un seul
+    litige1.evidence_details.due_by = dans(2);
+    nM = MAILS.length;
+    await oublierLitiges();
+    await RL.tick(db, Date.now() + 240000);
+    await oublierLitiges();
+    await RL.tick(db, Date.now() + 240000);
+    egal([mailsLitige(nM).length, /^Rappel, plus que 2 jours : un litige bancaire à traiter/.test(mailsLitige(nM)[0] || '')], [1, true], 'deux jours avant l\'échéance : un rappel, un seul');
+    // Louis a répondu : la banque décide ; puis elle lui donne raison
+    litige1.status = 'under_review'; litige1.evidence_details.has_evidence = true;
+    nM = MAILS.length;
+    r = await api('POST', { op: 'releve_lire', commande: a1.id });
+    egal([r.code, r.d.commande.paiement.litige.statut, r.d.commande.paiement.litige.a_repondre, !!r.d.commande.paiement.litige.preuves, mailsLitige(nM).length, (await api('GET', { op: 'pilotage' })).d.alertes.some((a) => a.cle === 'litige:' + a1.id)], [200, 'under_review', false, true, 0, false], 'Louis a répondu chez Stripe : relu à sa demande, le litige sort de la liste « À faire »');
+    litige1.status = 'won'; litige1.balance_transactions.push({ amount: Math.round(Number(a1.montant) * 100), fee: -2000, net: Math.round(Number(a1.montant) * 100) + 2000 });
+    await oublierLitiges();
+    await RL.tick(db, Date.now() + 240000);
+    c1 = await cmdDe(a1.id);
+    egal([mailsLitige(nM), RL.perteLitige(c1), RL.aRisque(c1), (await ligne(a1)).litige], [['Litige gagné : commande ' + a1.numero + ' (Lumo)'], 0, null, 0], 'litige gagné : Louis le sait, l\'argent est revenu, la marge aussi');
+    // un litige perdu sur une commande dont le paiement n'avait jamais été lu : retrouvée par sa session
+    const a4 = await acheter({ email: 'tom@exemple.fr', nom: 'Tom Roux' });
+    await db.update('hq_commandes', { statut: 'livree' }, { eq: { id: a4.id } });
+    ST.litiges.push({ id: 'du_test_4', object: 'dispute', amount: Math.round(Number(a4.montant) * 100), currency: 'eur', payment_intent: piDe(a4), created: Math.floor(Date.now() / 1000), reason: 'fraudulent', status: 'lost', balance_transactions: [{ amount: -Math.round(Number(a4.montant) * 100), fee: 2000, net: -Math.round(Number(a4.montant) * 100) - 2000 }], evidence_details: { due_by: dans(-1), has_evidence: false, past_due: true } });
+    nM = MAILS.length;
+    await oublierLitiges();
+    await db.update('hq_commandes', { paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: a4.id } });
+    await RL.tick(db, Date.now() + 240000);
+    const c4 = await cmdDe(a4.id);
+    egal([c4.paiement.pi, c4.paiement.litige.statut, mailsLitige(nM), /avec 20,00 € de frais de litige/.test((MAILS.slice(nM).find((m) => /Litige perdu/.test(m.o.subject)) || { o: { text: '' } }).o.text), RL.aRisque(c4)],
+      [piDe(a4), 'lost', ['Litige perdu : commande ' + a4.numero + ' (Lumo)'], true, 'le paiement a été repris par la banque (litige perdu)'], 'un litige perdu : la commande est retrouvée par sa session de paiement, Louis sait ce qui est repris, frais compris');
+    // une clé qui ne lit pas les litiges ne casse rien ; un autre compte ne relit pas la commande de Louis
+    ST.litigesInterdits = true;
+    await oublierLitiges();
+    egal((await RL.tick(db, Date.now() + 240000)).litiges, 0, 'une clé limitée sans droit sur les litiges : le passage continue');
+    ST.litigesInterdits = false;
+    const cookieL = COOKIE;
+    await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
+    egal((await api('POST', { op: 'releve_lire', commande: a1.id })).code, 404, 'un autre compte ne relit pas le paiement d\'une commande qui n\'est pas la sienne');
+    COOKIE = cookieL;
+    // on range
+    ST.litiges.length = 0; ST.risques = {}; ST.fraisDe = {};
+    for (const x of [a1, a2, a3, a4]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: x.id } });
   }
 
   // les essais en rafale

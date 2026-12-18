@@ -40,6 +40,7 @@ const RB = require('../lib/comptoir/remboursement');
 const AV = require('../lib/comptoir/avis');
 const RS = require('../lib/comptoir/retour-stock');
 const VS = require('../lib/comptoir/visite');
+const RL = require('../lib/comptoir/releve');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -50,12 +51,14 @@ const iso = () => new Date().toISOString();
 const json = (res, code, obj) => A.repondre(res, code, obj);
 // Une commande telle que la page de Louis la reçoit : son état chez le fournisseur, la date promise au client (si elle
 // est encore en route), le client prévenu d'un retard, et ce que Stripe a rendu
-function vuePro(x, b, cle) {
-  return Object.assign({}, x, { appro: AP.publique(x), promis: b ? PI.promesse(x, b) : null, retard_prevenu: CMD.retardPrevenu(x), remboursement: RB.publique(x, cle) });
+// hote : l'adresse des boutiques en ligne (pour les liens des CGV dans les preuves d'un litige)
+function vuePro(x, b, cle, hote) {
+  const base = b && b.slug && hote ? 'https://' + hote + '/b/' + b.slug + '/' : null;
+  return Object.assign({}, x, { appro: AP.publique(x), promis: b ? PI.promesse(x, b) : null, retard_prevenu: CMD.retardPrevenu(x), remboursement: RB.publique(x, cle), paiement: RL.publique(x, b, base, cle ? cle.mode : null) });
 }
 async function vueProDe(db, c, x) {
-  const b = await db.one('hq_boutiques', { eq: { id: x.boutique_id }, select: 'id,nom,offre,reglages' }).catch(() => null);
-  return Object.assign(vuePro(x, b, P.cleDe(c)), { boutique: b ? b.nom : '' });
+  const b = await db.one('hq_boutiques', { eq: { id: x.boutique_id }, select: 'id,nom,slug,offre,reglages' }).catch(() => null);
+  return Object.assign(vuePro(x, b, P.cleDe(c), RL.litigeDe(x) ? (await PUB.lireEtat(db).catch(() => ({}))).hote : null), { boutique: b ? b.nom : '' });
 }
 const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
 const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 }, avis_lire: { max: 30 }, avis_deposer: { max: 8 }, retour_stock: { max: 6 } };
@@ -279,6 +282,7 @@ async function lecture(req, res, db, q) {
     const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
     const parBoutique = new Map(bs.map((x) => [x.id, x]));
     const cleStripe = P.cleDe(c);
+    const hoteBoutiques = liste.some((x) => RL.litigeDe(x)) ? (await PUB.lireEtat(db).catch(() => ({}))).hote : null;
     // ce que la page doit savoir du fournisseur de chaque boutique (relié à CJ et prêt, ou à commander à la main)
     const fournisseurs = Object.fromEntries(bs.map((x) => { const f = (x.produit || {}).fournisseur; return [x.id, { lie: !!AP.reglageDe(x).pid, pret: AP.pretPour(x), auto: AP.reglageDe(x).auto, manuel: f ? { nom: f.nom || null, url: f.url || null } : null }]; }));
     // les rétractations : celles à traiter d'abord, puis les 60 dernières traitées
@@ -287,7 +291,7 @@ async function lecture(req, res, db, q) {
     const rets = ouvertes.concat(faites).map((x) => vueRetractationPro(x, noms));
     const parCommande = new Map(rets.filter((x) => x.commande_id).map((x) => [x.commande_id, x]));
     return json(res, 200, {
-      commandes: liste.map((x) => Object.assign(vuePro(x, parBoutique.get(x.boutique_id), cleStripe), { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
+      commandes: liste.map((x) => Object.assign(vuePro(x, parBoutique.get(x.boutique_id), cleStripe, hoteBoutiques), { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
       retractations: rets, fournisseurs, cj: CJ.branche(c)
     });
   }
@@ -582,6 +586,12 @@ async function action(req, res, db, e) {
       const apres = x.commande || await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }).catch(() => null);
       return json(res, x.code === 'introuvable' ? 404 : 409, { erreur: court(x.message, 400), code: x.code, commande: apres ? await vueProDe(db, c, apres) : null });
     }
+  }
+  // Le relevé Stripe d'une commande, relu à la demande : ses frais réels, son niveau de risque, son litige s'il y en a un
+  if (op === 'releve_lire') {
+    if (!okId(e.commande)) return json(res, 404, { erreur: 'commande introuvable' });
+    try { return json(res, 200, { ok: true, commande: await vueProDe(db, c, await RL.relire(db, c, Number(e.commande))) }); }
+    catch (x) { return json(res, x && x.code === 'introuvable' ? 404 : 409, { erreur: x && x.statut === 403 ? 'Cette clé Stripe limitée ne peut pas lire les paiements (Payment Intents : lecture).' : x && x.statut === 401 ? 'Stripe refuse la clé : colle une clé valide dans Réglages.' : court(x && x.message, 300) }); }
   }
   // Sami, l'approvisionnement : le devis, la commande chez le fournisseur, son paiement (le clic de Louis, le montant
   // qu'il a sous les yeux), l'annulation, la saisie à la main, le bac à sable
