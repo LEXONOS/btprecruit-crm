@@ -4446,6 +4446,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       [['Couleur:Noir/Crème', 'Prise:EU'], true, false, true, false, false], 'la vitrine : un seul choix (la couleur) ; la prise européenne part avec la commande sans être un choix, les autres n\'existent pas');
     const flux12 = pages12.find((f) => f.chemin === 'flux/google.xml').contenu;
     egal([(flux12.match(/<item>/g) || []).length, /<g:color>/.test(flux12)], [2, true], 'le flux Google Shopping : un article par couleur (la prise unique n\'en fait plus un produit à deux options)');
+    // au panier, une option sans choix se dit avec son nom (« Prise EU », pas « EU » tout court)
+    const srcLib = /function libelle\(c\)\{[\s\S]*?return bouts\.join\(" · "\)\}/.exec(require('../lib/comptoir/vitrine/client').JS)[0];
+    const libelle12 = new Function('D', srcLib + '; return libelle;')(D12);
+    egal([libelle12({ lot: { q: 1 }, v: { Couleur: 'Noir', Prise: 'EU' } }), libelle12({ lot: { q: 2 }, v: { Couleur: 'Crème', Prise: 'EU' } })], ['Noir · Prise EU', 'Lot de 2 · Crème · Prise EU'], 'le panier nomme la prise');
     // Sami relie deux combinaisons, pas six
     egal(require('../lib/comptoir/equipe/appro').combinaisons(b).map((x) => x.cle), ['Couleur=Noir|Prise=EU', 'Couleur=Crème|Prise=EU'], 'les combinaisons à relier au fournisseur : les deux couleurs en prise européenne');
     // la caisse refuse une prise qui n'est pas vendue, même demandée à la main
@@ -4455,9 +4459,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const refus12 = r.code;
     r = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir', Prise: 'EU' } }] });
     egal([refus12, r.code, !!(r.d && r.d.url)], [400, 200, true], 'la caisse : la prise américaine est refusée, l\'européenne passe');
-    const cmd12 = (await db.select('hq_commandes', { eq: { boutique_id: id }, order: 'id.desc', limit: 1 }))[0];
-    egal(cmd12.lignes[0].variante, { Couleur: 'Noir', Prise: 'EU' }, 'la commande porte sa prise');
-    await db.remove('hq_commandes', { eq: { id: cmd12.id } });
+    // (la commande naît au paiement : ce que la caisse a envoyé à Stripe porte déjà la prise, et le libellé la dit au client)
+    const f12 = ST.params[ST.params.length - 1];
+    egal([JSON.parse(f12['metadata[lignes]']), /Prise : EU/.test(f12['line_items[0][price_data][product_data][description]'] || f12['line_items[0][price_data][product_data][name]'] || '')], [[[1, 1, { Couleur: 'Noir', Prise: 'EU' }]], true], 'la commande porte sa prise, et le client la lit sur la page de paiement');
     await db.update('hq_boutiques', { reglages: Object.assign({}, b.reglages, { ventes: ventesAvant }) }, { eq: { id } });
     // Basile ne lit que ce qui se vend ; Rose bloque un produit qui n'a aucune prise des pays de vente
     const AG12 = require('../lib/comptoir/agents');

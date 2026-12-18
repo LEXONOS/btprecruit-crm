@@ -224,6 +224,15 @@ La boutique Moufli a gardé, et payé (0,57 $), une stratégie SEO et un plan Go
 - **La mission** (`lib/comptoir/chaine.js`, `ESSENTIEL` dans `index.js`) : chaque mission a son essentiel (un mot-clé principal pour la stratégie SEO, un groupe d'annonces pour Google Ads, des guides écrits quand la stratégie en prévoit, une synthèse pour l'étude de marché...). Une mission qui finit sans lui n'est pas « faite » : elle échoue comme une autre (deux nouveaux essais, puis elle s'arrête et le dit), et son livrable vide ne reste pas dans le dossier. Ce que Claude a coûté pendant une mission qui échoue reste compté sur elle et sur la boutique.
 - **Reprendre** : sur une boutique déjà faite, une mission « faite » à vide ne porte plus la coche (carte jaune, « Vide ») et ne compte plus parmi les missions faites. Un bandeau les nomme et propose « Reprendre (environ 0,55 $) » : ces missions repartent seules (la stratégie SEO entraîne les guides, qui s'écrivent d'après elle), sans rien rembobiner ; la boutique reste en ligne et se republie quand ses guides sont écrits. Le prix est une estimation (ce que la mission lit, écrit et cherche, au prix du modèle du compte).
 
+### Depuis le 18 décembre 2026 (soir) : une boutique ne vend que les prises de ses pays
+
+La boutique Moufli (France seulement) montrait « Prise : US / EU / UK », la prise américaine cochée d'office : le fournisseur vend le même appareil dans les trois, et la fiche reprenait ses variantes telles quelles.
+
+- **Les variantes vendues** (`K.variantesVendues`, `lib/comptoir/index.js`) : un seul calcul pour la vitrine, le flux Google Shopping, la caisse, les combinaisons que Sami relie au fournisseur et le brief de Basile. Un groupe d'options est un choix de prise quand son nom le dit (« Prise », « Plug ») ou quand toutes ses valeurs sont des normes de prise (« EU », « US plug », « UK 220V »). La boutique ne garde que les prises de ses pays de vente : l'européenne partout, la britannique pour l'Irlande. Une couleur « US Navy » ou une pointure « EU 38 » ne sont pas touchées ; une valeur sans norme reconnue reste.
+- **Sur la boutique** : une option à une seule valeur n'est pas un choix. Elle n'est pas montrée, mais elle part avec la commande (« Prise : EU » sur la page de paiement et chez le fournisseur) et le panier la nomme (« Noir · Prise EU »). La caisse refuse une prise qui n'est pas vendue.
+- **Avant la vente** (`verifier`, `agents.js`) : un produit qui n'existe dans aucune prise des pays de vente bloque la mise en ligne, avec la raison (« Ce produit n'existe qu'en prise US, UK... »).
+- Le code des vitrines a changé : les boutiques en ligne se republient toutes seules au passage suivant.
+
 ## Depuis le 14 novembre 2026 : le studio des créatrices (/studio)
 
 Deux amies de Louis font des vidéos TikTok, YouTube Shorts et Instagram Reels, dans plusieurs langues, chacune sur ses sujets. Chacune a son compte sur la tour (`/studio`) et n'y voit que son studio : de l'idée à la vidéo publiée, avec sa propre équipe d'agents, payée par sa propre clé Claude (et sa clé fal pour les images IA).
