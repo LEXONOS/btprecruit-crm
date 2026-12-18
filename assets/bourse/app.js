@@ -1,0 +1,691 @@
+// La Bourse : la page de la salle des marchés (l'API : api/bourse.js). Tout ce qui s'affiche vient de la tour ou de
+// Binance (les cours en direct, par le flux public de Binance) : le capital et ses intérêts composés, le régime du
+// marché, les disjoncteurs, le cerveau (l'avis de chaque bureau sur la paire regardée), le débat, les positions, le
+// journal des ordres, le banc d'essai, la mémoire. La page demande un passage par minute quand elle est ouverte.
+(function () {
+  'use strict';
+  const API = '/api/bourse';
+  const DONNEES = 'https://data-api.binance.vision';
+  const FLUX = 'wss://data-stream.binance.vision/stream?streams=';
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+  // échapper, et garder un nombre collé à son unité (« 2,5 % », « 24 h », « 10 € ») au retour à la ligne
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])).replace(/(\d) (?=(%|€|h\b|j\b|R\b|min\b|ms\b|points\b))/g, '$1\u00a0');
+  const nb = (x, d) => (Number(x) || 0).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/\u202f|\u00a0/g, ' ');
+  const eur = (x, d) => nb(x, d == null ? (Math.abs(x) < 0.1 && x !== 0 ? 3 : 2) : d) + ' €';
+  const signe = (x) => (x > 0 ? '+' : x < 0 ? '−' : '');
+  const eurS = (x, d) => signe(x) + eur(Math.abs(x), d);
+  const pct = (x, d) => signe(x) + nb(Math.abs(x * 100), d == null ? (Math.abs(x) < 0.01 ? 2 : 1) : d) + ' %';
+  const px = (x) => { const v = Number(x) || 0; return nb(v, v >= 100 ? 2 : v >= 1 ? 3 : v >= 0.01 ? 4 : 6); };
+  const cls = (x) => (x > 0 ? 'hausse' : x < 0 ? 'baisse' : 'neutre');
+  const nom = (p) => String(p || '').replace(/EUR$|USDC$/, '');
+  const TZ = 'America/Guadeloupe';
+  const heure = (t) => new Date(t).toLocaleTimeString('fr-FR', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
+  const jourHeure = (t) => { const d = new Date(t); return d.toLocaleDateString('fr-FR', { timeZone: TZ, day: 'numeric', month: 'short' }) + ' ' + heure(t); };
+  const depuis = (t) => { const s = Math.max(0, (Date.now() - new Date(t)) / 1000); return s < 60 ? 'il y a ' + Math.round(s) + ' s' : s < 3600 ? 'il y a ' + Math.round(s / 60) + ' min' : s < 86400 ? 'il y a ' + Math.round(s / 3600) + ' h' : 'il y a ' + Math.round(s / 86400) + ' j'; };
+  const attendre = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const ICO = {
+    reglages: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
+    pause: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>',
+    lecture: '<svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor"><path d="M8 5.5v13a1 1 0 0 0 1.5.86l10.5-6.5a1 1 0 0 0 0-1.72L9.5 4.64A1 1 0 0 0 8 5.5z"/></svg>',
+    stop: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v9"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/></svg>',
+    fermer: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
+    tour: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"><path d="M12 3l8 4-8 4-8-4z"/><path d="M4 7v10l8 4 8-4V7"/></svg>',
+    signe: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l5-6 4 3 7-9"/></svg>'
+  };
+
+  const S = { etat: null, d: null, info: null, focus: null, cours: {}, jour: {}, bougies: [], courbe: [], ws: null, cerveau: null, vus: null, minuteur: null, tiroir: false, envoi: false, banc: false, vueCourbe: 30 };
+
+  /* ── parler à la tour ── */
+  async function lire(op, p) {
+    const r = await fetch(API + '?' + new URLSearchParams(Object.assign({ op }, p || {})).toString(), { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && d.connexion) { S.etat = { connecte: false }; rendre(); throw new Error(d.erreur || 'Connecte-toi.'); }
+    if (!r.ok) throw new Error(d.erreur || 'La Bourse ne répond pas (' + r.status + ').');
+    return d;
+  }
+  async function agir(op, corps) {
+    const r = await fetch(API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(Object.assign({ op }, corps || {})) });
+    const d = await r.json().catch(() => ({}));
+    if (r.status === 401 && d.connexion) { S.etat = { connecte: false }; rendre(); throw new Error(d.erreur || 'Connecte-toi.'); }
+    if (!r.ok) throw new Error(d.erreur || 'La Bourse ne répond pas (' + r.status + ').');
+    return d;
+  }
+  function toast(texte, type) {
+    const z = $('#toasts'); if (!z || !texte) return;
+    const t = document.createElement('div'); t.className = 'toast ' + (type || ''); t.textContent = texte; z.appendChild(t);
+    setTimeout(() => { t.classList.add('part'); setTimeout(() => t.remove(), 300); }, type === 'ko' ? 7000 : 4000);
+  }
+  function confirmer(titre, texte, bouton, danger) {
+    return new Promise((ok) => {
+      const m = document.createElement('div'); m.className = 'modale';
+      m.innerHTML = '<div class="modale-carte" role="dialog" aria-modal="true"><h3>' + esc(titre) + '</h3><p>' + esc(texte) + '</p><div class="modale-actions"><button class="btn" data-r="non">Annuler</button><button class="btn ' + (danger ? 'rouge-plein' : 'noir') + '" data-r="oui">' + esc(bouton) + '</button></div></div>';
+      document.body.appendChild(m);
+      const fin = (v) => { m.remove(); document.removeEventListener('keydown', cl); ok(v); };
+      const cl = (e) => { if (e.key === 'Escape') fin(false); };
+      document.addEventListener('keydown', cl);
+      m.addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (b) fin(b.dataset.r === 'oui'); else if (e.target === m) fin(false); });
+      $('[data-r="oui"]', m).focus();
+    });
+  }
+
+  function demander(titre, texte, valeur, bouton) {
+    return new Promise((ok) => {
+      const m = document.createElement('div'); m.className = 'modale';
+      m.innerHTML = '<form class="modale-carte" role="dialog" aria-modal="true"><h3>' + esc(titre) + '</h3><p>' + esc(texte) + '</p><label class="champ"><input name="v" inputmode="decimal" value="' + esc(valeur) + '"></label><div class="modale-actions"><button type="button" class="btn" data-r="non">Annuler</button><button class="btn noir" type="submit">' + esc(bouton) + '</button></div></form>';
+      document.body.appendChild(m);
+      const fin = (v) => { m.remove(); ok(v); };
+      m.addEventListener('click', (e) => { if (e.target.closest('[data-r="non"]') || e.target === m) fin(null); });
+      m.querySelector('form').addEventListener('submit', (e) => { e.preventDefault(); e.stopPropagation(); fin(m.querySelector('input').value); });
+      const i = m.querySelector('input'); i.focus(); i.select();
+    });
+  }
+
+  /* ── démarrage ── */
+  async function demarrer() {
+    try { S.etat = await lire('etat'); } catch (e) { S.etat = { connecte: false, erreur: e.message }; }
+    if (S.etat.connecte && S.etat.ouvert) { try { await charger(); } catch (e) { toast(e.message, 'ko'); } }
+    rendre();
+  }
+  async function charger() {
+    const r = await lire('salle');
+    S.info = r; S.d = r.salle;
+    if (S.d && !S.focus) S.focus = choisirFocus();
+  }
+  function choisirFocus() {
+    const d = S.d;
+    if (d.positions && d.positions.length) return d.positions[0].paire;
+    if (d.decision && d.decision.meilleure) return d.decision.meilleure.paire;
+    return (d.salle.paires || [])[0] || 'BTCEUR';
+  }
+  function rendre() {
+    const app = $('#app');
+    arreterDirect();
+    if (S.cerveau) { S.cerveau.detruire(); S.cerveau = null; }
+    if (!S.etat || !S.etat.connecte) { app.innerHTML = vueConnexion(); return; }
+    if (!S.etat.ouvert) { app.innerHTML = '<div class="plein-centre"><div class="carte-seule">' + marque() + '<p>La Bourse n\'est pas ouverte sur ce compte. Demande à Louis.</p><button class="btn" data-action="deconnexion">Changer de compte</button></div></div>'; return; }
+    if (!S.d) { app.innerHTML = vueOuverture(); return; }
+    app.innerHTML = coquille() + vueSalle();
+    majSalle(true);
+    demarrerDirect();
+  }
+  const marque = () => '<a class="marque" href="/" title="Retour à la tour"><span class="marque-signe">' + ICO.signe + '</span>Bourse<small>Salle des marchés</small></a>';
+
+  /* ── la porte ── */
+  function vueConnexion() {
+    return '<div class="plein-centre"><form class="carte-seule" data-form="connexion" novalidate>' + marque() +
+      '<p class="doux">La salle des marchés de la tour. Connecte-toi avec ton compte du studio.</p>' +
+      '<label class="champ"><span>Identifiant</span><input name="identifiant" autocomplete="username" required></label>' +
+      '<label class="champ"><span>Mot de passe</span><input name="mdp" type="password" autocomplete="current-password" required></label>' +
+      '<button class="btn noir grand" type="submit">Entrer</button><p class="erreur" hidden></p></form></div>';
+  }
+
+  /* ── l'ouverture de la salle ── */
+  function vueOuverture() {
+    const P = S.info.profils;
+    const carte = (k) => '<label class="profil"><input type="radio" name="profil" value="' + k + '"' + (k === 'equilibre' ? ' checked' : '') + '><b>' + esc(P[k].nom) + '</b><span>' + nb(P[k].risque * 100, 0) + ' % risqué par position<br>entre en régime ' + esc(P[k].regimes.join(', ')) + '<br>pause à −' + nb(P[k].dd_pause * 100, 0) + ' %, arrêt à −' + nb(P[k].dd_arret * 100, 0) + ' %</span></label>';
+    return '<div class="plein-centre"><form class="ouverture" data-form="creer">' +
+      '<div class="ouverture-tete">' + marque() + '<h1>Ouvrir la salle des marchés</h1><p>Treize agents achètent et revendent des cryptomonnaies au comptant sur Binance, en euros. Chaque position est une part du capital du moment : tout ce qui est gagné est réinvesti tout seul. On commence en simulation, sur les vrais cours.</p></div>' +
+      '<div class="faits"><div><b>0,10 %</b><span>de frais par ordre, comptés comme chez Binance</span></div><div><b>1 h</b><span>une décision à chaque bougie d\'une heure, un stop toujours posé</span></div><div><b>0</b><span>retrait possible : la clé que tu brancheras plus tard ne pourra que trader</span></div></div>' +
+      '<div class="ouverture-corps">' +
+      '<label class="champ"><span>Capital de départ (fictif)</span><input name="capital" inputmode="decimal" value="10"><small>Le même montant que tu mettrais en vrai : 10 € suffisent (Binance demande 5 € par ordre au minimum).</small></label>' +
+      '<div class="champ"><span>Profil de risque</span><div class="profils">' + ['prudent', 'equilibre', 'offensif'].map(carte).join('') + '</div></div>' +
+      '<div class="ligne-actions"><button class="btn noir grand" type="submit">Ouvrir la salle en simulation</button><span class="doux">Le passage au réel se fait plus tard, dans les réglages.</span></div><p class="erreur" style="color:var(--baisse)" hidden></p></div></form></div>';
+  }
+
+  /* ── la barre du haut ── */
+  function coquille() {
+    const d = S.d, s = d.salle;
+    const reel = s.mode === 'reel';
+    const arret = d.protections && d.protections.arret;
+    const etat = arret ? '<span class="pastille baisse"><i></i>Disjoncté</span>' : s.actif ? '<span class="pastille hausse vive"><i></i>En marche</span>' : '<span class="pastille ambre"><i></i>En pause</span>';
+    return '<header class="barre"><div class="barre-haut">' + marque() + '<span class="espace"></span>' +
+      (reel ? '<span class="pastille noire"><i></i>Réel</span>' : '<span class="pastille cobalt">Simulation</span>') + '<span id="etat-salle">' + etat + '</span>' +
+      '<div class="horloge"><b id="horloge">--:--:--</b><span id="dernier-passage">…</span></div>' +
+      '<div class="barre-droite"><a class="btn fantome" href="/" title="Retour à la tour">' + ICO.tour + '<span class="txt">La tour</span></a>' +
+      '<button class="btn" data-action="' + (s.actif ? 'pause' : 'reprendre') + '"' + (arret ? ' disabled' : '') + '>' + (s.actif ? ICO.pause + '<span class="txt">Pause</span>' : ICO.lecture + '<span class="txt">Reprendre</span>') + '</button>' +
+      '<button class="btn rouge" data-action="tout_vendre">' + ICO.stop + '<span class="txt">Tout vendre</span></button>' +
+      '<button class="btn" data-action="reglages" aria-label="Réglages">' + ICO.reglages + '<span class="txt">Réglages</span></button></div></div>' +
+      '<nav class="bande" id="bande" aria-label="Les cours">' + s.paires.map((p) => '<button class="cours' + (p === S.focus ? ' choisie' : '') + '" data-focus="' + esc(p) + '"><b>' + esc(nom(p)) + '</b><span class="px" data-px="' + esc(p) + '">' + (S.cours[p] ? px(S.cours[p]) : '…') + '</span><span class="var" data-var="' + esc(p) + '"></span></button>').join('') + '</nav></header>';
+  }
+
+  /* ── la salle ── */
+  function panneau(id, titre, couleur, classe, corps, meta) {
+    return '<section class="p ' + (classe || '') + '" id="' + id + '"><header class="p-tete"><span class="etiq" style="--c:' + (couleur || 'var(--encre)') + '">' + esc(titre) + '</span><span class="meta" id="' + id + '-meta">' + (meta || '') + '</span></header><div class="p-corps" id="' + id + '-corps">' + (corps || '') + '</div></section>';
+  }
+  function vueSalle() {
+    const eq = S.d.equipe;
+    return '<main class="salle">' +
+      panneau('k-capital', 'Capital', 'var(--cobalt)', 's3') +
+      panneau('k-composes', 'Intérêts composés', 'var(--hausse)', 's3') +
+      panneau('k-regime', 'Régime du marché', eq.aurele.couleur, 's3') +
+      panneau('k-risque', 'Risque · Garance', eq.garance.couleur, 's3') +
+      '<section class="p cerveau" id="cerveau"><header class="p-tete"><span class="etiq" style="--c:var(--cobalt)">Le cerveau · six bureaux, une décision</span><span class="meta" id="cerveau-meta"></span></header><div class="p-corps"><div class="cerveau-grille" id="cerveau-grille">' +
+      '<div class="colonne gauche"><div class="colonne-tete"><span>Les bureaux</span><span>avis · poids</span></div><div class="bureaux" id="bureaux"></div></div>' +
+      '<div class="scene" id="scene"><i class="coin hg"></i><i class="coin hd"></i><i class="coin bg"></i><i class="coin bd"></i><div class="scene-haut"><div class="onglets-paires" id="onglets"></div><span class="etiq" id="scene-t"></span></div><div class="scene-bas" id="scene-bas"></div></div>' +
+      '<div class="colonne droite"><div class="colonne-tete"><span>Décisions et ordres</span><span>Céleste · Eliott</span></div><div class="decisions" id="decisions"></div></div>' +
+      '</div></div></section>' +
+      panneau('g-prix', 'Prix', 'var(--encre)', 's5', '<div class="graphe" id="graphe-prix" style="height:300px"><div class="graphe-info" id="prix-info"></div><canvas></canvas></div>') +
+      panneau('g-courbe', 'Courbe du capital', 'var(--cobalt)', 's4', '<div class="graphe" id="graphe-courbe" style="height:300px"><div class="graphe-info" id="courbe-info"></div><canvas></canvas></div>', '<span class="choix" id="choix-courbe"><button data-jours="1">24 h</button><button data-jours="7">7 j</button><button data-jours="30" class="actif">30 j</button><button data-jours="365">Tout</button></span>') +
+      panneau('debat', 'Le débat', eq.achille.couleur, 's3') +
+      panneau('positions', 'Positions ouvertes · Eliott', eq.eliott.couleur, 's5') +
+      panneau('journal', 'Journal des ordres', 'var(--encre)', 's4') +
+      panneau('banc', 'Banc d\'essai', eq.heloise.couleur, 's3') +
+      '<section class="p s12" id="memoire"><header class="p-tete"><span class="etiq" style="--c:' + eq.heloise.couleur + '">Mémoire · Héloïse · qui voit juste</span><span class="meta" id="memoire-meta"></span></header><div class="p-corps" id="memoire-corps"></div></section>' +
+      '<section class="pied" id="pied"></section>' +
+      '</main>';
+  }
+  function majSalle(premiere) {
+    const d = S.d;
+    if (!d) return;
+    $('#k-capital-corps').innerHTML = vueCapital();
+    $('#k-composes-corps').innerHTML = vueComposes();
+    $('#k-regime-corps').innerHTML = vueRegime();
+    $('#k-risque-corps').innerHTML = vueRisque();
+    $('#onglets').innerHTML = vueOnglets();
+    $('#bureaux').innerHTML = vueBureaux();
+    $('#decisions').innerHTML = vueDecisions();
+    $('#scene-bas').innerHTML = vueVerdict();
+    $('#scene-t').textContent = d.analyse ? 'Analyse de ' + heure(d.analyse.t) : 'En attente de la première analyse';
+    $('#cerveau-meta').textContent = d.analyse ? 'bougie d\'une heure terminée · ' + depuis(d.analyse.t) : '';
+    $('#debat-corps').innerHTML = vueDebat();
+    $('#debat-meta').textContent = nom(S.focus);
+    $('#positions-corps').innerHTML = vuePositions();
+    $('#positions-meta').textContent = d.positions.length + ' / ' + ((d.resume && d.resume.places) || 1) + ' place' + (((d.resume && d.resume.places) || 1) > 1 ? 's' : '');
+    $('#journal-corps').innerHTML = vueJournal();
+    $('#journal-meta').textContent = (d.stats ? d.stats.positions : 0) + ' positions fermées';
+    $('#banc-corps').innerHTML = vueBanc();
+    $('#memoire-corps').innerHTML = vueMemoire();
+    $('#memoire-meta').textContent = nb(d.memoire.jugees || 0, 0) + ' heures jugées · seuil d\'achat ' + (d.memoire.seuil_plus > 0 ? 'relevé de ' + nb(d.memoire.seuil_plus, 2) : d.memoire.seuil_plus < 0 ? 'abaissé de ' + nb(-d.memoire.seuil_plus, 2) : 'normal');
+    $('#pied').innerHTML = vuePied();
+    majBarre();
+    dessinerTout();
+    majCerveau(premiere);
+    signalerNouveautes(premiere);
+  }
+  function majBarre() {
+    const b = $('.barre');
+    if (!b || !S.d) return;
+    const n = document.createElement('div'); n.innerHTML = coquille();
+    b.replaceWith(n.firstChild);
+    majCours();
+    tic();
+  }
+
+  /* ── le capital ── */
+  function vueCapital() {
+    const r = S.d.resume;
+    if (!r) return '<div class="vide">Le premier passage arrive.</div>';
+    return '<div class="grand-chiffre">' + nb(r.capital, 2) + '<small>€</small></div>' +
+      '<div class="sous-chiffre"><span class="' + cls(r.gain) + '">' + eurS(r.gain) + '</span><span class="' + cls(r.gain) + '">' + pct(r.gain_pct) + '</span><span class="doux">×' + nb(r.multiple, 3) + ' depuis ' + new Date(S.d.salle.demarre_le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + '</span></div>' +
+      '<canvas class="etincelle" id="etincelle"></canvas>' +
+      '<div class="mesures"><div><span>En euros</span><b>' + eur(r.caisse) + '</b></div><div><span>En position</span><b>' + eur(r.expose) + '</b></div><div><span>Mise</span><b>' + eur(r.mise) + '</b></div><div><span>Plus haut</span><b>' + eur(r.pic) + '</b></div></div>';
+  }
+  function vueComposes() {
+    const d = S.d, r = d.resume, st = d.stats || {};
+    if (!r) return '';
+    const pal = d.paliers || [];
+    const ici = pal.findIndex((p) => p.jusqu_a == null || r.capital < p.jusqu_a);
+    const p = pal[ici] || pal[pal.length - 1];
+    const bas = ici > 0 ? pal[ici - 1].jusqu_a : 0;
+    const f = p && p.jusqu_a ? Math.max(0, Math.min(1, (r.capital - bas) / (p.jusqu_a - bas))) : 1;
+    const reinvesti = st.pnl || 0;
+    return '<div class="paliers"><div class="texte-court">Chaque position est une part du capital du moment : ce qui est gagné repart tout seul, ce qui est perdu réduit la mise suivante. Rien n\'est jamais retiré.</div>' +
+      '<div><div class="sous-chiffre" style="margin:0 0 6px"><span><b>' + (p ? p.positions : 1) + '</b> position' + ((p && p.positions > 1) ? 's' : '') + ' à la fois</span>' + (p && p.jusqu_a ? '<span class="doux">jusqu\'à ' + eur(p.jusqu_a, 0) + '</span>' : '<span class="doux">palier le plus haut</span>') + '</div>' +
+      '<div class="palier-barre"><i style="width:' + (f * 100).toFixed(1) + '%"></i></div><div class="palier-reperes" style="margin-top:5px"><span>' + eur(bas, 0) + '</span><span>' + (p && p.jusqu_a ? eur(p.jusqu_a, 0) + ' : ' + (pal[ici + 1] ? pal[ici + 1].positions : p.positions) + ' positions' : '') + '</span></div></div>' +
+      '<div class="mesures" style="margin-top:4px"><div><span>Gains réinvestis</span><b class="' + cls(reinvesti) + '">' + eurS(reinvesti) + '</b></div><div><span>Frais payés</span><b>' + eur(st.frais || 0) + '</b></div><div><span>Positions</span><b>' + (st.positions || 0) + '</b></div><div><span>Réussite</span><b>' + (r.reussite != null ? pct(r.reussite, 0).replace('+', '') : '—') + '</b></div></div></div>';
+  }
+  /* ── le régime ── */
+  function vueRegime() {
+    const a = S.d.analyse;
+    if (!a) return '<div class="vide">Aurèle attend la première bougie terminée.</div>';
+    const g = a.regime;
+    const x = Math.max(0, Math.min(1, (g.score + 1) / 2));
+    const mot = { haussier: 'Haussier', neutre: 'Neutre', baissier: 'Baissier' }[g.etat] || g.etat;
+    const P = S.d.salle.profils[S.d.salle.profil];
+    const permis = P && P.regimes.indexOf(g.etat) >= 0;
+    return '<div class="etat-grand ' + (g.etat === 'haussier' ? 'hausse' : g.etat === 'baissier' ? 'baisse' : '') + '">' + mot + ' <span class="mono" style="font-size:13px;color:var(--doux)">' + (g.score >= 0 ? '+' : '') + nb(g.score, 2) + '</span></div>' +
+      '<div class="jauge"><div class="jauge-ticks"></div><div class="jauge-rail"></div><div class="jauge-curseur" style="left:' + (x * 100).toFixed(1) + '%"></div></div><div class="jauge-legende"><span>Baissier</span><span>Neutre</span><span>Haussier</span></div>' +
+      '<ul class="liste-faits">' + (g.args || []).slice(0, 4).map((x2) => '<li style="--c:' + (x2.s > 0 ? 'var(--hausse)' : 'var(--baisse)') + '">' + esc(x2.texte) + '</li>').join('') + '</ul>' +
+      '<p class="texte-court" style="margin-top:10px">' + (permis ? 'Le profil ' + esc(P.nom.toLowerCase()) + ' peut acheter dans ce régime.' : 'Le profil ' + esc((P || {}).nom || '').toLowerCase() + ' reste en euros dans ce régime.') + '</p>';
+  }
+  /* ── le risque ── */
+  function vueRisque() {
+    const d = S.d, r = d.resume, P = d.salle.profils[d.salle.profil], pr = d.protections || {};
+    if (!r || !P) return '';
+    const baisse = Math.max(0, r.baisse || 0);
+    const echelle = P.dd_arret * 1.1;
+    const jour = d.jour && d.jour.debut > 0 ? Math.max(0, 1 - r.capital / d.jour.debut) : 0;
+    const echJ = P.perte_jour * 1.25;
+    let etat = '<span class="pastille hausse">Tout est armé</span>';
+    if (pr.arret) etat = '<span class="pastille baisse">Disjoncteur coupé</span>';
+    else if (pr.pause_jusqu && Date.now() < pr.pause_jusqu) etat = '<span class="pastille ambre">Pause jusqu\'à ' + esc(jourHeure(pr.pause_jusqu)) + '</span>';
+    const repos = Object.keys(pr.repos || {}).filter((p) => pr.repos[p] > Date.now());
+    return '<div class="risque-lignes"><div>' + etat + '</div>' +
+      '<div class="risque-ligne"><div><span>Baisse depuis le plus haut</span><b>' + pct(-baisse) + '</b></div><div class="risque-barre"><i style="width:' + Math.min(100, baisse / echelle * 100).toFixed(1) + '%"></i>' + seuil(P.dd_pause / echelle, 'pause ' + nb(P.dd_pause * 100, 0) + ' %') + seuil(P.dd_arret / echelle, 'arrêt ' + nb(P.dd_arret * 100, 0) + ' %') + '</div></div>' +
+      '<div class="risque-ligne"><div><span>Perte du jour</span><b>' + pct(-jour) + '</b></div><div class="risque-barre"><i style="width:' + Math.min(100, jour / echJ * 100).toFixed(1) + '%"></i>' + seuil(P.perte_jour / echJ, 'plafond ' + nb(P.perte_jour * 100, 0) + ' %') + '</div></div>' +
+      '<p class="texte-court">Chaque position risque au plus ' + nb(P.risque * 100, 0) + '\u00a0% du capital' + (pr.raison && pr.pause_jusqu > Date.now() ? ' · ' + esc(pr.raison) : '') + (repos.length ? ' · au repos : ' + repos.map(nom).join(', ') : '') + '</p></div>';
+  }
+
+  function seuil(f, texte) { return '<div class="seuil' + (f > 0.6 ? ' fin' : '') + '" style="left:' + (f * 100).toFixed(1) + '%"><span>' + esc(texte) + '</span></div>'; }
+
+  /* ── le cerveau ── */
+  function analyseFocus() { const a = S.d.analyse; return a && a.paires ? a.paires[S.focus] : null; }
+  function vueOnglets() {
+    const a = S.d.analyse;
+    return S.d.salle.paires.map((p) => { const c = a && a.paires && a.paires[p] ? a.paires[p].conviction : null; return '<button class="onglet' + (p === S.focus ? ' choisie' : '') + '" data-focus="' + esc(p) + '">' + esc(nom(p)) + (c != null ? '<em class="' + cls(c) + '">' + (c >= 0 ? '+' : '') + nb(c, 2) + '</em>' : '') + '</button>'; }).join('');
+  }
+  function vueBureaux() {
+    const d = S.d, af = analyseFocus(), eq = d.equipe;
+    const DU = { regime: 'aurele', tendance: 'mael', momentum: 'livia', moyenne: 'octave', cassure: 'zelie', flux: 'soren' };
+    const fi = d.memoire.fiabilite || {};
+    return d.ordre_bureaux.map((k) => {
+      const a = eq[DU[k]], b = af ? af.bureaux[k] : null, sc = b ? b.score : 0;
+      const g = sc >= 0 ? 50 : 50 + sc * 50, w = Math.abs(sc) * 50;
+      return '<div class="bureau" data-bureau="' + k + '" style="--c:' + a.couleur + '"><div><div class="bureau-nom"><i></i>' + esc(d.bureaux[k]) + '</div><div class="bureau-agent">' + esc(a.prenom) + '</div></div><div class="bureau-score ' + cls(sc) + '">' + (b ? (sc >= 0 ? '+' : '') + nb(sc, 2) : '—') + '</div>' +
+        '<div class="bureau-barre"><i style="left:' + g.toFixed(1) + '%;width:' + w.toFixed(1) + '%"></i></div><div class="bureau-poids"><span>poids <b>' + nb((d.memoire.poids || {})[k] || 1, 2) + '</b></span><span>confiance ' + (b ? nb(b.conf * 100, 0) + ' %' : '—') + '</span><span>fiabilité ' + (fi[k] ? (fi[k].correlation >= 0 ? '+' : '') + nb(fi[k].correlation, 2) : '—') + '</span></div></div>';
+    }).join('');
+  }
+  function vueVerdict() {
+    const d = S.d, af = analyseFocus(), dec = d.decision;
+    if (!af) return '<div class="phrase">' + esc(dec ? dec.phrase : 'Céleste attend la première bougie d\'une heure terminée.') + '</div>';
+    const c = af.conviction, seuil = dec ? dec.seuil : null;
+    const tenue = d.positions.find((p) => p.paire === S.focus);
+    let mot = 'Attente', cl = '';
+    if (tenue) { mot = 'Tenue'; cl = 'cobalt'; }
+    else if (dec && dec.ordres && dec.ordres.some((o) => o.type === 'achat' && o.paire === S.focus)) { mot = 'Achat'; cl = 'hausse'; }
+    else if (c < -0.15) { mot = 'Vendeur'; cl = 'baisse'; }
+    else if (seuil != null && c >= seuil) { mot = 'Au-dessus du seuil'; cl = 'cobalt'; }
+    return '<div class="etiq">Conviction ' + esc(nom(S.focus)) + '</div><div class="conviction ' + cls(c) + '">' + (c >= 0 ? '+' : '−') + nb(Math.abs(c), 2) + '</div>' +
+      '<div class="verdict"><span class="pastille ' + cl + '">' + mot + '</span>' + (seuil != null ? '<span class="etiq">seuil d\'achat ' + nb(seuil, 2) + '</span>' : '') + '</div>' +
+      (dec ? '<div class="phrase">' + esc(dec.phrase) + '</div>' : '');
+  }
+  function vueDecisions() {
+    const j = (S.d.journal || []).slice(0, 14);
+    if (!j.length) return '<div class="vide" style="padding:12px">Rien encore : le premier ordre s\'affichera ici.</div>';
+    const TYPES = { achat: 'Achat', gain: 'Vente gagnante', perte: 'Vente perdante', gestion: 'Gestion', protection: 'Protection', erreur: 'À voir', info: 'Info' };
+    return j.map((x, i) => '<div class="decision ' + esc(x.type) + '" data-i="' + i + '"><div class="decision-tete"><b>' + esc(TYPES[x.type] || x.type) + (x.paire ? ' · ' + esc(nom(x.paire)) : '') + '</b><span>' + esc(jourHeure(x.t)) + '</span></div><p>' + esc(x.texte) + '</p></div>').join('');
+  }
+  async function majCerveau(premiere) {
+    const af = analyseFocus();
+    const donnees = { bureaux: af ? Object.fromEntries(Object.keys(af.bureaux).map((k) => [k, Object.assign({}, af.bureaux[k], { poids: (S.d.memoire.poids || {})[k] || 1 })])) : {}, conviction: af ? af.conviction : 0 };
+    if (!S.cerveau && premiere) {
+      try {
+        const m = await import('/assets/bourse/cerveau.js');
+        const eq = S.d.equipe, DU = { regime: 'aurele', tendance: 'mael', momentum: 'livia', moyenne: 'octave', cassure: 'zelie', flux: 'soren' };
+        if (!$('#scene')) return;
+        S.cerveau = m.creer($('#cerveau-grille'), $('#scene'), { couleurs: S.d.ordre_bureaux.map((k) => eq[DU[k]].couleur), lignesBureaux: () => $$('#bureaux .bureau'), lignesDecisions: () => $$('#decisions .decision') });
+      } catch (e) { console.warn('cerveau', e); }
+    }
+    if (S.cerveau) S.cerveau.maj(donnees);
+  }
+  // les nouveaux ordres font courir une impulsion du cœur vers leur ligne
+  function signalerNouveautes(premiere) {
+    const j = S.d.journal || [];
+    const cles = j.map((x) => x.t + x.type + (x.paire || ''));
+    if (!S.vus || premiere) { S.vus = new Set(cles); return; }
+    j.slice(0, 14).forEach((x, i) => {
+      const k = x.t + x.type + (x.paire || '');
+      if (S.vus.has(k)) return;
+      S.vus.add(k);
+      const el = $$('#decisions .decision')[i]; if (el) el.classList.add('neuve');
+      if (S.cerveau && ['achat', 'gain', 'perte'].indexOf(x.type) >= 0) S.cerveau.impulsion(i, x.type === 'perte' ? '#D9363E' : x.type === 'gain' ? '#078C5F' : '#1F4DFF');
+    });
+  }
+
+  /* ── le débat ── */
+  function vueDebat() {
+    const af = analyseFocus(), eq = S.d.equipe;
+    if (!af) return '<div class="vide">Le débat commence à la première analyse.</div>';
+    const DU = { regime: 'aurele', tendance: 'mael', momentum: 'livia', moyenne: 'octave', cassure: 'zelie', flux: 'soren' };
+    const max = Math.max(0.05, ...af.debat.pour.concat(af.debat.contre).map((x) => x.force));
+    const arg = (x) => '<div class="argument"><p>' + esc(x.texte) + '</p><div class="argument-pied" style="--c:' + eq[DU[x.bureau]].couleur + '"><span>' + esc(S.d.bureaux[x.bureau]) + '</span><span class="argument-force"><i style="width:' + (x.force / max * 100).toFixed(0) + '%"></i></span></div></div>';
+    return '<div class="debat"><div><div class="debat-tete"><b class="hausse">Pour</b><span>Achille</span></div>' + (af.debat.pour.length ? af.debat.pour.map(arg).join('') : '<div class="vide">Aucun argument pour.</div>') + '</div>' +
+      '<div><div class="debat-tete"><b class="baisse">Contre</b><span>Noor</span></div>' + (af.debat.contre.length ? af.debat.contre.map(arg).join('') : '<div class="vide">Aucun argument contre.</div>') + '</div></div>';
+  }
+
+  /* ── les positions ── */
+  function vuePositions() {
+    const ps = S.d.positions;
+    if (!ps.length) return '<div class="vide">Aucune position ouverte : tout le capital attend en euros.' + (S.d.decision ? '<br>' + esc(S.d.decision.phrase) : '') + '</div>';
+    const PH = { initiale: 'Initiale', securisee: 'Sécurisée', suiveuse: 'Suiveuse' };
+    return '<div class="defile"><table class="tableau"><thead><tr><th>Paire</th><th class="d">Entrée</th><th class="d">Prix</th><th class="d">Latent</th><th class="d">R</th><th class="d">Stop</th><th class="d">Objectif</th><th>Phase</th></tr></thead><tbody>' +
+      ps.map((p) => { const prix = S.cours[p.paire] || p.prix; const lat = p.quantite * prix - p.cout; const r = p.stop0 && p.entree > p.stop0 ? (prix - p.entree) / (p.entree - p.stop0) : p.r;
+        return '<tr><td class="nom"><button class="btn fantome" style="height:22px;padding:0 4px" data-focus="' + esc(p.paire) + '">' + esc(p.nom) + '</button><div class="pale" style="font-size:10.5px">' + esc(jourHeure(p.ouverte_le)) + ' · ' + eur(p.cout) + '</div></td><td class="d">' + px(p.entree) + '</td><td class="d" data-px="' + esc(p.paire) + '">' + px(prix) + '</td><td class="d ' + cls(lat) + '">' + eurS(lat) + '<div style="font-size:10.5px">' + pct(lat / p.cout) + '</div></td><td class="d ' + cls(r) + '">' + (r >= 0 ? '+' : '') + nb(r, 2) + '</td><td class="d">' + px(p.stop) + (p.stop_chez_binance ? '<div class="pale" style="font-size:10px">chez Binance</div>' : '') + '</td><td class="d">' + px(p.cible) + '</td><td><span class="phase ' + esc(p.phase) + '">' + esc(PH[p.phase] || p.phase) + '</span></td></tr>'; }).join('') + '</tbody></table></div>';
+  }
+  /* ── le journal ── */
+  function vueJournal() {
+    const j = S.d.journal || [];
+    if (!j.length) return '<div class="vide">Le journal se remplit à chaque ordre.</div>';
+    const T = { achat: 'Achat', gain: 'Gain', perte: 'Perte', gestion: 'Gestion', protection: 'Garde', erreur: 'À voir', info: 'Info' };
+    return '<div class="defile journal">' + j.slice(0, 60).map((x) => '<div class="journal-ligne ' + esc(x.type) + '"><time>' + esc(jourHeure(x.t)) + '</time><span class="type">' + esc(T[x.type] || x.type) + '</span><p>' + esc(x.texte) + '</p></div>').join('') + '</div>';
+  }
+  /* ── le banc d'essai ── */
+  function vueBanc() {
+    const b = S.d.banc || {};
+    const m = b.mesures;
+    if (!m) return '<p class="texte-court">Rejoue la machine heure par heure sur l\'historique de Binance (frais et glissement compris, décision à la clôture, ordre à l\'ouverture suivante), puis compare avec Bitcoin.</p><div class="ligne-actions" style="margin-top:12px"><button class="btn noir" data-action="banc"' + (S.banc ? ' disabled' : '') + '>' + (S.banc ? 'Calcul en cours…' : 'Lancer sur 90 jours') + '</button></div>';
+    return '<div class="banc-tete"><div><span>La machine</span><b class="' + cls(m.rendement) + '">' + pct(m.rendement) + '</b></div><div><span>Bitcoin seul</span><b class="' + cls(m.bitcoin) + '">' + pct(m.bitcoin) + '</b></div><div><span>Baisse max</span><b>' + pct(-m.baisse_max) + '</b></div></div>' +
+      '<div class="banc-graphe graphe" id="graphe-banc"><canvas></canvas></div>' +
+      '<div class="banc-pied"><div><span>Positions</span>' + m.positions + '</div><div><span>Réussite</span>' + (m.reussite != null ? nb(m.reussite * 100, 0) + ' %' : '—') + '</div><div><span>Espérance</span>' + (m.esperance_r != null ? (m.esperance_r >= 0 ? '+' : '') + nb(m.esperance_r, 2) + ' R' : '—') + '</div><div><span>Exposé</span>' + nb(m.exposition * 100, 0) + ' %</div></div>' +
+      '<p class="note">' + esc(m.jours + ' jours, du ' + new Date(m.du).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' au ' + new Date(m.au).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ', profil ' + (S.d.salle.profils[b.profil] || {}).nom + ', 10 € au départ, ' + b.paires.length + ' paires. Le passé ne promet rien : il montre comment la machine se comporte.') + '</p>' +
+      '<div class="ligne-actions" style="margin-top:8px"><button class="btn" data-action="banc"' + (S.banc ? ' disabled' : '') + '>' + (S.banc ? 'Calcul en cours…' : 'Relancer') + '</button><span class="pale mono" style="font-size:10.5px">' + esc(depuis(b.le)) + '</span></div>';
+  }
+  /* ── la mémoire ── */
+  function vueMemoire() {
+    const d = S.d, fi = d.memoire.fiabilite || {}, eq = d.equipe;
+    const DU = { regime: 'aurele', tendance: 'mael', momentum: 'livia', moyenne: 'octave', cassure: 'zelie', flux: 'soren' };
+    return '<div class="memoire">' + d.ordre_bureaux.map((k) => { const f = fi[k] || { correlation: 0, avis: 0, poids: 1 }; return '<div style="--c:' + eq[DU[k]].couleur + '"><div class="memoire-nom"><i></i>' + esc(d.bureaux[k]) + '</div><div class="memoire-poids">×' + nb(f.poids, 2) + ' <small>poids</small></div><div class="memoire-ic">corrélation avec la suite : ' + (f.correlation >= 0 ? '+' : '') + nb(f.correlation, 3) + '</div></div>'; }).join('') + '</div>';
+  }
+  /* ── la bande du bas ── */
+  function vuePied() {
+    const d = S.d, st = d.stats || {}, r = d.resume || {}, bat = d.battement || {};
+    const dur = st.positions ? st.heures / st.positions : null;
+    const cases = [
+      ['Positions fermées', st.positions || 0, (st.gagnantes || 0) + ' gagnées · ' + (st.perdantes || 0) + ' perdues'],
+      ['Réussite', r.reussite != null ? nb(r.reussite * 100, 0) + ' %' : '—', 'part des positions gagnantes'],
+      ['Espérance', r.esperance_r != null ? (r.esperance_r >= 0 ? '+' : '') + nb(r.esperance_r, 2) + ' R' : '—', 'gain moyen en risque pris'],
+      ['Résultat', eurS(st.pnl || 0), 'frais déduits'],
+      ['Meilleure', st.meilleure ? eurS(st.meilleure.pnl) : '—', st.meilleure ? nom(st.meilleure.paire) : ''],
+      ['Pire', st.pire ? eurS(st.pire.pnl) : '—', st.pire ? nom(st.pire.paire) : ''],
+      ['Durée moyenne', dur != null ? nb(dur, 1) + ' h' : '—', 'par position'],
+      ['Passage', bat.duree_ms != null ? nb(bat.duree_ms, 0) + ' ms' : '—', bat.ok === false ? (bat.erreurs || [])[0] || 'erreur' : 'carnet ' + (bat.releves && bat.releves.carnet_ms != null ? bat.releves.carnet_ms + ' ms' : '—')]
+    ];
+    return cases.map((c) => '<div><span>' + esc(c[0]) + '</span><b class="' + (/^[+−]/.test(String(c[1])) ? (String(c[1])[0] === '+' ? 'hausse' : 'baisse') : '') + '">' + esc(c[1]) + '</b><small>' + esc(c[2]) + '</small></div>').join('');
+  }
+
+  /* ── les graphiques (canvas, nets sur tous les écrans) ── */
+  function toile(el) {
+    const c = el.querySelector('canvas') || el;
+    const w = c.clientWidth || el.clientWidth, h = c.clientHeight || el.clientHeight, dpr = Math.min(2, devicePixelRatio || 1);
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) { c.width = Math.round(w * dpr); c.height = Math.round(h * dpr); }
+    const g = c.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, w, h);
+    return { g, w, h, c };
+  }
+  const COUL = { encre: '#0A0F1A', doux: '#697284', pale: '#9AA2B1', trait: 'rgba(10,15,26,.075)', trait2: 'rgba(10,15,26,.14)', cobalt: '#1F4DFF', hausse: '#0BB37A', hausseF: '#078C5F', baisse: '#D9363E' };
+  function echelle(min, max, n) {
+    const brut = (max - min) / Math.max(1, n), p = Math.pow(10, Math.floor(Math.log10(brut || 1))), m = brut / p;
+    const pas = (m < 1.5 ? 1 : m < 3 ? 2 : m < 7 ? 5 : 10) * p;
+    const out = []; for (let v = Math.ceil(min / pas) * pas; v <= max + 1e-9; v += pas) out.push(v);
+    return out;
+  }
+  function ema(c, n) { const k = 2 / (n + 1); let e = null; return c.map((x, i) => { e = e == null ? x : x * k + e * (1 - k); return i >= n - 1 ? e : null; }); }
+  function dessinerPrix() {
+    const el = $('#graphe-prix'); if (!el) return;
+    const { g, w, h } = toile(el);
+    const b = S.bougies.slice(-96);
+    const info = $('#prix-info');
+    if (b.length < 2) { g.fillStyle = COUL.pale; g.font = '500 11px Geist Mono'; g.fillText('Lecture des bougies…', 12, 40); return; }
+    const pos = S.d.positions.find((p) => p.paire === S.focus);
+    const D = 62, B = 20, Hh = 30;
+    let lo = Math.min(...b.map((x) => x.l)), hi = Math.max(...b.map((x) => x.h));
+    if (pos) { lo = Math.min(lo, pos.stop); hi = Math.max(hi, Math.min(pos.cible, hi * 1.06)); }
+    const m = (hi - lo) * 0.06; lo -= m; hi += m;
+    const X = (i) => 6 + (i + 0.5) * (w - D - 6) / b.length, Y = (v) => Hh + (hi - v) / (hi - lo) * (h - Hh - B);
+    g.font = '500 10px Geist Mono'; g.textBaseline = 'middle';
+    echelle(lo, hi, 5).forEach((v) => { const y = Math.round(Y(v)) + 0.5; g.strokeStyle = COUL.trait; g.beginPath(); g.moveTo(0, y); g.lineTo(w - D, y); g.stroke(); g.fillStyle = COUL.pale; g.fillText(px(v), w - D + 6, y); });
+    // des repères à minuit (la date) et à midi (l'heure), à l'heure de la Guadeloupe ; seulement les dates s'il manque de place
+    const pas = (w - D) / (b.length / 12) < 52 ? 24 : 12;
+    b.forEach((x0, i) => {
+      const hl = Number(new Date(x0.t).toLocaleString('en-GB', { timeZone: TZ, hour: '2-digit', hourCycle: 'h23' }));
+      if (hl % pas) return;
+      const x = X(i); if (x < 24 || x > w - D - 24) return;
+      g.fillStyle = COUL.pale; g.textAlign = 'center';
+      g.fillText(hl === 0 ? new Date(x0.t).toLocaleDateString('fr-FR', { timeZone: TZ, day: 'numeric', month: 'short' }) : heure(x0.t), x, h - 9);
+    });
+    g.textAlign = 'left';
+    const lw = Math.max(1, (w - D) / b.length * 0.62);
+    b.forEach((x, i) => {
+      const hausse = x.c >= x.o, c = hausse ? COUL.hausse : COUL.baisse, cx = X(i);
+      g.strokeStyle = c; g.beginPath(); g.moveTo(Math.round(cx) + 0.5, Y(x.h)); g.lineTo(Math.round(cx) + 0.5, Y(x.l)); g.stroke();
+      const y1 = Y(Math.max(x.o, x.c)), y2 = Y(Math.min(x.o, x.c));
+      g.fillStyle = c; g.fillRect(cx - lw / 2, y1, lw, Math.max(1, y2 - y1));
+    });
+    const cl = b.map((x) => x.c);
+    [[ema(cl, 21), COUL.cobalt], [ema(cl, 55), '#9AA2B1']].forEach(([s, c]) => { g.strokeStyle = c; g.lineWidth = 1.2; g.beginPath(); let k = 0; s.forEach((v, i) => { if (v == null) return; if (k++) g.lineTo(X(i), Y(v)); else g.moveTo(X(i), Y(v)); }); g.stroke(); });
+    g.lineWidth = 1;
+    const ligne = (v, c, txt, pointille) => { const y = Math.round(Y(v)) + 0.5; g.setLineDash(pointille ? [4, 3] : []); g.strokeStyle = c; g.beginPath(); g.moveTo(0, y); g.lineTo(w - D, y); g.stroke(); g.setLineDash([]); g.fillStyle = c; g.fillRect(w - D, y - 8, D, 16); g.fillStyle = '#fff'; g.fillText(txt, w - D + 5, y); };
+    if (pos) { ligne(pos.entree, COUL.encre, px(pos.entree), true); ligne(pos.stop, COUL.baisse, px(pos.stop), true); if (pos.cible < hi) ligne(pos.cible, COUL.hausseF, px(pos.cible), true); }
+    const der = b[b.length - 1];
+    ligne(S.cours[S.focus] || der.c, COUL.encre, px(S.cours[S.focus] || der.c), false);
+    const v24 = S.jour[S.focus];
+    info.innerHTML = '<span><b>' + esc(nom(S.focus)) + '/EUR</b> · 1 h</span><span class="legende" style="--c:' + COUL.cobalt + '"><i></i>moy. 21 h</span><span class="legende" style="--c:#9AA2B1"><i></i>moy. 55 h</span>' + (v24 ? '<span class="' + cls(v24) + '">' + pct(v24) + ' sur 24 h</span>' : '') + (pos ? '<span>entrée, stop, objectif en pointillés</span>' : '');
+  }
+  function dessinerCourbe() {
+    const el = $('#graphe-courbe'); if (!el) return;
+    const { g, w, h } = toile(el);
+    const pts = S.courbe.slice();
+    const r = S.d.resume;
+    if (r) pts.push([Date.now(), r.capital]);
+    const info = $('#courbe-info');
+    if (pts.length < 2) { g.fillStyle = COUL.pale; g.font = '500 11px Geist Mono'; g.fillText('La courbe se dessine à chaque passage.', 12, 40); info.innerHTML = ''; return; }
+    const mise = r ? r.mise : pts[0][1];
+    const D = 56, B = 20, Hh = 30;
+    let lo = Math.min(mise, ...pts.map((p) => p[1])), hi = Math.max(mise, ...pts.map((p) => p[1]));
+    const m = Math.max((hi - lo) * 0.12, hi * 0.004); lo -= m; hi += m;
+    const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+    const X = (t) => 4 + (t - t0) / Math.max(1, t1 - t0) * (w - D - 8), Y = (v) => Hh + (hi - v) / (hi - lo) * (h - Hh - B);
+    g.font = '500 10px Geist Mono'; g.textBaseline = 'middle';
+    echelle(lo, hi, 4).forEach((v) => { const y = Math.round(Y(v)) + 0.5; g.strokeStyle = COUL.trait; g.beginPath(); g.moveTo(0, y); g.lineTo(w - D, y); g.stroke(); g.fillStyle = COUL.pale; g.fillText(nb(v, 2), w - D + 6, y); });
+    const ym = Math.round(Y(mise)) + 0.5;
+    g.setLineDash([3, 3]); g.strokeStyle = COUL.encre; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(0, ym); g.lineTo(w - D, ym); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+    const grad = g.createLinearGradient(0, Hh, 0, h - B); grad.addColorStop(0, 'rgba(31,77,255,.16)'); grad.addColorStop(1, 'rgba(31,77,255,0)');
+    g.beginPath(); pts.forEach((p, i) => { const x = X(p[0]), y = Y(p[1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.lineTo(X(t1), h - B); g.lineTo(X(t0), h - B); g.closePath(); g.fillStyle = grad; g.fill();
+    g.beginPath(); pts.forEach((p, i) => { const x = X(p[0]), y = Y(p[1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.strokeStyle = COUL.cobalt; g.lineWidth = 1.6; g.stroke(); g.lineWidth = 1;
+    const der = pts[pts.length - 1];
+    g.beginPath(); g.arc(X(der[0]), Y(der[1]), 3.2, 0, Math.PI * 2); g.fillStyle = COUL.cobalt; g.fill();
+    g.fillStyle = COUL.pale; g.textAlign = 'left'; g.fillText(jourHeure(t0), 4, h - 9); g.textAlign = 'right'; g.fillText('maintenant', w - D - 4, h - 9); g.textAlign = 'left';
+    info.innerHTML = '<span class="legende" style="--c:' + COUL.cobalt + '"><i></i>capital</span><span class="legende" style="--c:' + COUL.encre + '"><i style="opacity:.5"></i>mise</span>' + (r ? '<span><b class="' + cls(r.capital - mise) + '">' + eurS(r.capital - mise) + '</b> par rapport à la mise</span>' : '');
+  }
+  function dessinerEtincelle() {
+    const el = $('#etincelle'); if (!el) return;
+    const { g, w, h } = toile(el);
+    const pts = S.courbe.filter((p) => p[0] > Date.now() - 7 * 86400000);
+    if (S.d.resume) pts.push([Date.now(), S.d.resume.capital]);
+    if (pts.length < 2) { g.strokeStyle = COUL.trait2; g.beginPath(); g.moveTo(0, h / 2); g.lineTo(w, h / 2); g.stroke(); return; }
+    let lo = Math.min(...pts.map((p) => p[1])), hi = Math.max(...pts.map((p) => p[1])) || 1;
+    const marge = Math.max(0, hi * 0.01 - (hi - lo)) / 2; lo -= marge; hi += marge;
+    const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+    const X = (t) => (t - t0) / Math.max(1, t1 - t0) * (w - 4) + 2, Y = (v) => 4 + (hi - v) / Math.max(1e-9, hi - lo) * (h - 8);
+    g.beginPath(); pts.forEach((p, i) => (i ? g.lineTo(X(p[0]), Y(p[1])) : g.moveTo(X(p[0]), Y(p[1])))); const ecart = pts[pts.length - 1][1] / pts[0][1] - 1;
+    g.strokeStyle = ecart > 0.001 ? COUL.hausseF : ecart < -0.001 ? COUL.baisse : COUL.doux; g.lineWidth = 1.4; g.stroke();
+  }
+  function dessinerBanc() {
+    const el = $('#graphe-banc'); const b = (S.d.banc || {}).courbe; if (!el || !b || b.length < 2) return;
+    const { g, w, h } = toile(el);
+    const vals = b.flatMap((p) => [p[1], p[2]]).filter((x) => x != null);
+    let lo = Math.min(...vals), hi = Math.max(...vals); const m = (hi - lo) * 0.08; lo -= m; hi += m;
+    const X = (i) => 2 + i / (b.length - 1) * (w - 4), Y = (v) => 4 + (hi - v) / (hi - lo) * (h - 8);
+    const y100 = Math.round(Y(100)) + 0.5; g.strokeStyle = COUL.trait2; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(0, y100); g.lineTo(w, y100); g.stroke(); g.setLineDash([]);
+    [[2, '#9AA2B1'], [1, COUL.cobalt]].forEach(([k, c]) => { g.beginPath(); let n = 0; b.forEach((p, i) => { if (p[k] == null) return; if (n++) g.lineTo(X(i), Y(p[k])); else g.moveTo(X(i), Y(p[k])); }); g.strokeStyle = c; g.lineWidth = k === 1 ? 1.6 : 1.2; g.stroke(); });
+    g.font = '500 10px Geist Mono'; g.fillStyle = COUL.cobalt; g.fillText('machine', 6, 12); g.fillStyle = COUL.pale; g.fillText('bitcoin', 66, 12);
+  }
+  function dessinerTout() { dessinerPrix(); dessinerCourbe(); dessinerEtincelle(); dessinerBanc(); }
+
+  /* ── le direct : les cours de Binance ── */
+  async function chargerCours() {
+    const paires = S.d.salle.paires;
+    try {
+      const r = await fetch(DONNEES + '/api/v3/ticker/24hr?type=MINI&symbols=' + encodeURIComponent(JSON.stringify(paires)));
+      const d = await r.json();
+      (Array.isArray(d) ? d : []).forEach((x) => { S.cours[x.symbol] = +x.lastPrice; S.jour[x.symbol] = +x.openPrice > 0 ? +x.lastPrice / +x.openPrice - 1 : 0; });
+    } catch (e) {
+      const c = (S.d.battement || {}).carnet || {};
+      Object.keys(c).forEach((p) => { S.cours[p] = (c[p].bid + c[p].ask) / 2; });
+    }
+    majCours();
+  }
+  async function chargerBougies() {
+    const p = S.focus;
+    try {
+      const r = await fetch(DONNEES + '/api/v3/klines?interval=1h&limit=150&symbol=' + encodeURIComponent(p));
+      const d = await r.json();
+      if (p !== S.focus) return;
+      S.bougies = (Array.isArray(d) ? d : []).map((x) => ({ t: x[0], o: +x[1], h: +x[2], l: +x[3], c: +x[4] }));
+    } catch (e) { S.bougies = []; }
+    dessinerPrix();
+  }
+  async function chargerCourbe() {
+    try { const r = await lire('courbe', { jours: S.vueCourbe }); S.courbe = r.points || []; } catch (e) { S.courbe = []; }
+    dessinerCourbe(); dessinerEtincelle();
+  }
+  function majCours() {
+    Object.keys(S.cours).forEach((p) => {
+      $$('[data-px="' + p + '"]').forEach((el) => { const v = px(S.cours[p]); if (el.textContent !== v) { const avant = parseFloat(el.dataset.v || '0'); el.textContent = v; el.dataset.v = S.cours[p]; if (el.classList.contains('px') && avant) { el.classList.remove('flash-h', 'flash-b'); void el.offsetWidth; el.classList.add(S.cours[p] >= avant ? 'flash-h' : 'flash-b'); } } });
+      $$('[data-var="' + p + '"]').forEach((el) => { const v = S.jour[p]; if (v != null) { el.textContent = pct(v); el.className = 'var ' + cls(v); } });
+    });
+  }
+  // le flux public de Binance : les cours de toutes les paires (chaque seconde) et la bougie en cours de la paire regardée
+  function ouvrirFlux() {
+    fermerFlux();
+    try {
+      const flux = S.d.salle.paires.map((p) => p.toLowerCase() + '@miniTicker').concat([S.focus.toLowerCase() + '@kline_1h']);
+      const ws = new WebSocket(FLUX + flux.join('/'));
+      S.ws = ws;
+      let dessin = 0;
+      ws.onmessage = (ev) => {
+        let m = null; try { m = JSON.parse(ev.data); } catch (e) { return; }
+        const d = m && m.data; if (!d) return;
+        if (d.e === '24hrMiniTicker') { S.cours[d.s] = +d.c; S.jour[d.s] = +d.o > 0 ? +d.c / +d.o - 1 : 0; }
+        else if (d.e === 'kline' && d.s === S.focus) {
+          const k = d.k, bg = { t: k.t, o: +k.o, h: +k.h, l: +k.l, c: +k.c };
+          const der = S.bougies[S.bougies.length - 1];
+          if (der && der.t === bg.t) S.bougies[S.bougies.length - 1] = bg; else if (!der || bg.t > der.t) S.bougies.push(bg);
+          S.cours[d.s] = bg.c;
+        }
+        const t = performance.now();
+        if (t - dessin > 900) { dessin = t; majCours(); dessinerPrix(); }
+      };
+      ws.onclose = () => { if (S.ws === ws) S.ws = null; };
+    } catch (e) { /* le flux public n'est pas joignable : les cours viennent des passages */ }
+  }
+  function fermerFlux() { if (S.ws) { try { S.ws.close(); } catch (e) { /* rien */ } S.ws = null; } }
+  function demarrerDirect() {
+    arreterDirect();
+    chargerCours(); chargerBougies(); chargerCourbe();
+    ouvrirFlux();
+    S.minuteur = setInterval(tic, 1000);
+    S.passage = setInterval(passage, 60000);
+    setTimeout(passage, 1500);
+  }
+  function arreterDirect() {
+    fermerFlux();
+    if (S.minuteur) clearInterval(S.minuteur);
+    if (S.passage) clearInterval(S.passage);
+    S.minuteur = null; S.passage = null;
+  }
+  function tic() {
+    const h = $('#horloge'); if (!h) return;
+    const n = new Date();
+    h.textContent = n.toLocaleTimeString('fr-FR', { timeZone: TZ });
+    const bat = S.d && S.d.battement;
+    const dp = $('#dernier-passage');
+    if (dp) dp.textContent = bat && bat.le ? 'passage ' + depuis(bat.le) : 'premier passage…';
+  }
+  async function passage() {
+    if (document.hidden || S.envoi || !S.d) return;
+    try {
+      const r = await agir('passage');
+      if (r.salle) { const avant = S.d.positions.length; S.d = r.salle; majSalle(false); if (r.passe) { if (avant !== S.d.positions.length) chargerBougies(); chargerCourbe(); } }
+    } catch (e) { /* le cron passe toutes les 5 minutes de toute façon */ }
+  }
+
+  /* ── les réglages ── */
+  function vueTiroir() {
+    const d = S.d, s = d.salle, P = s.profils, cle = d.reel || {}, reel = s.mode === 'reel';
+    const carte = (k) => '<label class="profil"><input type="radio" name="profil" value="' + k + '"' + (k === s.profil ? ' checked' : '') + '><b>' + esc(P[k].nom) + '</b><span>' + nb(P[k].risque * 100, 0) + ' % par position · régimes : ' + esc(P[k].regimes.join(', ')) + ' · arrêt à −' + nb(P[k].dd_arret * 100, 0) + ' %</span></label>';
+    const toutes = S.info.paires || s.paires;
+    let blocReel = '';
+    if (!cle.branchee) {
+      blocReel = '<div class="encadre"><p>Pour passer en réel, la tour a besoin d\'une clé API de ton compte Binance, qui peut <b>lire</b> et <b>trader au comptant</b>, et rien d\'autre. Une clé qui peut retirer de l\'argent est refusée.</p><ol class="etapes"><li>Sur binance.com : ton profil, puis « Gestion des API ».</li><li>« Créer une API », type « générée par le système », nom « La Tour ». Valide avec ton code.</li><li>« Modifier les restrictions » : coche « Activer le trading au comptant et sur marge ». Laisse « Activer les retraits » décoché.</li><li>Accès IP : laisse « sans restriction » (la tour tourne chez Vercel, dont les adresses changent).</li><li>Copie la clé API et la clé secrète ci-dessous (Binance ne montre la secrète qu\'une fois).</li></ol>' +
+        '<form class="section" data-form="cle"><label class="champ"><span>Clé API</span><input name="cle" autocomplete="off" spellcheck="false"></label><label class="champ"><span>Clé secrète</span><input name="secret" type="password" autocomplete="off" spellcheck="false"></label><div class="ligne-actions"><button class="btn noir" type="submit">Vérifier et brancher</button></div></form></div>';
+    } else {
+      const p = cle.permissions || {};
+      blocReel = '<div class="encadre ok"><p>Clé Binance branchée (se termine par <b class="mono">' + esc(cle.fin || '????') + '</b>) : lecture ' + (p.lecture ? 'oui' : 'non') + ', trading au comptant ' + (p.comptant ? 'oui' : 'non') + ', retraits <b>' + (p.retrait ? 'OUI (refusée)' : 'interdits') + '</b>.' + (cle.solde_eur != null ? ' ' + eur(cle.solde_eur) + ' libres sur le compte au dernier relevé.' : '') + '</p>' +
+        (reel ? '<div class="ligne-actions"><button class="btn" data-action="mode_simulation">Revenir en simulation</button></div>' :
+          '<form class="section" data-form="reel"><label class="champ"><span>Argent confié à la machine (en euros, sur ton compte Binance)</span><input name="capital" inputmode="decimal" value="10"></label><label class="case"><input type="checkbox" name="compris"> J\'ai compris : en réel, la machine passe de vrais ordres, et cet argent peut se perdre. Les disjoncteurs limitent la perte, ils ne l\'empêchent pas.</label><div class="ligne-actions"><button class="btn noir" type="submit">Passer en réel</button></div></form>') +
+        (!reel ? '<div class="ligne-actions"><button class="btn fantome" data-action="cle_supprimer">Retirer la clé</button></div>' : '') + '</div>';
+    }
+    return '<div class="voile" data-action="fermer_tiroir"></div><aside class="tiroir" role="dialog" aria-label="Réglages"><div class="tiroir-tete"><h2>Réglages de la salle</h2><button class="btn fantome" data-action="fermer_tiroir" aria-label="Fermer">' + ICO.fermer + '</button></div><div class="tiroir-corps">' +
+      '<form class="section" data-form="reglages"><h3>Le profil de risque</h3><div class="profils" style="grid-template-columns:1fr">' + ['prudent', 'equilibre', 'offensif'].map(carte).join('') + '</div>' +
+      '<h3 style="margin-top:6px">Les paires</h3><div class="puces">' + toutes.map((p) => '<label class="puce"><input type="checkbox" name="paires" value="' + esc(p) + '"' + (s.paires.indexOf(p) >= 0 ? ' checked' : '') + (p === 'BTCEUR' ? ' disabled' : '') + '>' + esc(nom(p)) + '</label>').join('') + '</div><p>Bitcoin reste toujours : il mène le marché et donne le régime.</p><div class="ligne-actions"><button class="btn noir" type="submit">Enregistrer</button></div></form>' +
+      '<form class="section" data-form="apport"><h3>Ajouter de l\'argent</h3><p>Un apport travaille avec le reste et compte dans la mise (il n\'est pas pris pour un gain).' + (reel ? ' En réel, dépose d\'abord les euros sur Binance.' : '') + '</p><div class="ligne-actions"><input class="mono" name="montant" inputmode="decimal" placeholder="10" style="height:32px;width:110px;padding:0 10px;border:1px solid var(--trait-2);border-radius:4px"><button class="btn" type="submit">Ajouter</button></div></form>' +
+      '<form class="section" data-form="banc"><h3>Le banc d\'essai</h3><p>La machine rejouée heure par heure sur l\'historique de Binance, avec les frais.</p><div class="ligne-actions"><select name="jours" style="height:32px;border:1px solid var(--trait-2);border-radius:4px;padding:0 8px">' + [30, 60, 90, 120].map((j) => '<option value="' + j + '"' + (j === 90 ? ' selected' : '') + '>' + j + ' jours</option>').join('') + '</select><button class="btn" type="submit">Lancer</button></div></form>' +
+      '<div class="section"><h3>Le mode réel</h3>' + blocReel + '</div>' +
+      (d.protections && d.protections.arret ? '<div class="section"><h3>Le disjoncteur</h3><div class="encadre danger"><p>Coupé le ' + esc(jourHeure(d.protections.arret.le)) + ' : ' + esc(d.protections.arret.raison) + '. Tout a été vendu. Le réarmer remet le plus haut au capital du moment.</p><div class="ligne-actions"><button class="btn noir" data-action="rearmer">Réarmer</button></div></div></div>' : '') +
+      (!reel ? '<div class="section"><h3>Remettre à zéro</h3><p>La simulation repart du capital de ton choix. La Mémoire garde ce qu\'elle a appris.</p><div class="ligne-actions"><button class="btn rouge" data-action="reinitialiser">Remettre la simulation à zéro</button></div></div>' : '') +
+      '<div class="section"><h3>Le compte</h3><div class="ligne-actions"><button class="btn fantome" data-action="deconnexion">Se déconnecter</button></div></div>' +
+      '</div></aside>';
+  }
+  function ouvrirTiroir() { fermerTiroir(); const z = document.createElement('div'); z.id = 'tiroir'; z.innerHTML = vueTiroir(); document.body.appendChild(z); S.tiroir = true; }
+  function fermerTiroir() { const z = $('#tiroir'); if (z) z.remove(); S.tiroir = false; }
+
+  /* ── les actions ── */
+  async function faire(op, corps, msg) {
+    if (S.envoi) return null;
+    S.envoi = true;
+    try { const r = await agir(op, corps); if (r.salle) { S.d = r.salle; majSalle(false); } if (msg) toast(msg); return r; } catch (e) { toast(e.message, 'ko'); return null; } finally { S.envoi = false; }
+  }
+  document.addEventListener('click', async (e) => {
+    const f = e.target.closest('[data-focus]');
+    if (f) { S.focus = f.dataset.focus; S.bougies = []; majSalle(false); chargerBougies(); ouvrirFlux(); return; }
+    const j = e.target.closest('#choix-courbe [data-jours]');
+    if (j) { S.vueCourbe = Number(j.dataset.jours); $$('#choix-courbe button').forEach((b) => b.classList.toggle('actif', b === j)); chargerCourbe(); return; }
+    const b = e.target.closest('[data-action]');
+    if (!b) return;
+    const a = b.dataset.action;
+    if (a === 'reglages') return ouvrirTiroir();
+    if (a === 'fermer_tiroir') return fermerTiroir();
+    if (a === 'deconnexion') { await agir('deconnexion').catch(() => null); S.etat = { connecte: false }; S.d = null; fermerTiroir(); rendre(); return; }
+    if (a === 'pause') return faire('pause', {}, 'La machine est en pause. Les positions ouvertes restent gérées.');
+    if (a === 'reprendre') return faire('reprendre', {}, 'La machine reprend.');
+    if (a === 'tout_vendre') {
+      const n = S.d.positions.length;
+      const ok = await confirmer('Tout vendre maintenant ?', (n ? n + ' position' + (n > 1 ? 's' : '') + ' vendue' + (n > 1 ? 's' : '') + ' au prix du marché' + (S.d.salle.mode === 'reel' ? ' sur Binance' : '') + ', ' : 'Aucune position ouverte. ') + 'puis la machine se met en pause.', 'Tout vendre', true);
+      if (ok) { const r = await faire('tout_vendre', {}); if (r) toast(r.vendues ? r.vendues + ' position' + (r.vendues > 1 ? 's' : '') + ' vendue' + (r.vendues > 1 ? 's' : '') + '. La machine est en pause.' : 'La machine est en pause.'); }
+      return;
+    }
+    if (a === 'banc') { S.banc = true; majSalle(false); await faire('banc', { jours: 90 }, 'Banc d\'essai terminé.'); S.banc = false; majSalle(false); return; }
+    if (a === 'rearmer') { if (await confirmer('Réarmer le disjoncteur ?', 'La machine repart, et le plus haut redevient le capital du moment.', 'Réarmer')) { await faire('rearmer', {}, 'Disjoncteur réarmé.'); fermerTiroir(); } return; }
+    if (a === 'reinitialiser') {
+      const v = await demander('Remettre la simulation à zéro', 'Le capital de départ de la nouvelle simulation, en euros. La Mémoire garde ce qu\'elle a appris.', String(S.d.salle.capital_depart || 10), 'Remettre à zéro');
+      if (v == null) return;
+      await faire('reinitialiser', { capital: Number(String(v).replace(',', '.')) }, 'Simulation remise à zéro.'); fermerTiroir(); chargerCourbe(); return;
+    }
+    if (a === 'cle_supprimer') { if (await confirmer('Retirer la clé Binance ?', 'La tour l\'efface. Tu pourras en brancher une autre.', 'Retirer', true)) { await faire('cle_binance_supprimer', {}, 'Clé retirée.'); ouvrirTiroir(); } return; }
+    if (a === 'mode_simulation') { if (await confirmer('Revenir en simulation ?', 'Plus aucun ordre ne partira sur Binance. Les positions réelles doivent être vendues avant.', 'Revenir en simulation')) { await faire('mode', { mode: 'simulation' }, 'Retour en simulation.'); fermerTiroir(); chargerCourbe(); } return; }
+  });
+
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest('form[data-form]');
+    if (!f) return;
+    e.preventDefault();
+    const k = f.dataset.form, err = $('.erreur', f);
+    const v = (n) => (f.elements[n] ? f.elements[n].value : '');
+    if (k === 'connexion') {
+      const b = $('button[type="submit"]', f); b.disabled = true;
+      try { await agir('connexion', { identifiant: v('identifiant'), mdp: v('mdp') }); await demarrer(); } catch (x) { if (err) { err.hidden = false; err.textContent = x.message; } } finally { b.disabled = false; }
+      return;
+    }
+    if (k === 'creer') {
+      const b = $('button[type="submit"]', f); b.disabled = true; b.textContent = 'Ouverture et premier passage…';
+      try { const r = await agir('creer', { capital: Number(v('capital').replace(',', '.')), profil: (f.querySelector('input[name="profil"]:checked') || {}).value }); S.d = r.salle; S.focus = choisirFocus(); rendre(); toast('La salle est ouverte. Céleste a pris sa première décision.'); } catch (x) { if (err) { err.hidden = false; err.textContent = x.message; } b.disabled = false; b.textContent = 'Ouvrir la salle en simulation'; }
+      return;
+    }
+    if (k === 'reglages') { const p = $$('input[name="paires"]:checked', f).map((x) => x.value); if (p.indexOf('BTCEUR') < 0) p.unshift('BTCEUR'); await faire('reglages', { profil: (f.querySelector('input[name="profil"]:checked') || {}).value, paires: p }, 'Réglages enregistrés.'); fermerTiroir(); demarrerDirect(); return; }
+    if (k === 'apport') { await faire('apport', { montant: Number(v('montant').replace(',', '.')) }, 'Apport ajouté.'); fermerTiroir(); return; }
+    if (k === 'banc') { fermerTiroir(); S.banc = true; majSalle(false); await faire('banc', { jours: Number(v('jours')) }, 'Banc d\'essai terminé.'); S.banc = false; majSalle(false); return; }
+    if (k === 'cle') { const r = await faire('cle_binance', { cle: v('cle'), secret: v('secret') }, 'Clé vérifiée et branchée : retraits interdits.'); if (r) ouvrirTiroir(); return; }
+    if (k === 'reel') {
+      const compris = f.elements.compris && f.elements.compris.checked;
+      const cap = Number(v('capital').replace(',', '.'));
+      if (!compris) { toast('Coche d\'abord que tu as compris.', 'ko'); return; }
+      if (!(await confirmer('Passer en réel avec ' + eur(cap) + ' ?', 'La machine passera de vrais ordres sur ton compte Binance, avec ce montant et ce qu\'il gagnera. Tu peux tout vendre et revenir en simulation à tout moment.', 'Passer en réel', true))) return;
+      const r = await faire('mode', { mode: 'reel', capital: cap, compris: true }, 'La salle est en réel.');
+      if (r) { fermerTiroir(); chargerCourbe(); }
+    }
+  });
+  window.addEventListener('resize', () => { if (S.d) dessinerTout(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && S.d) passage(); });
+  demarrer();
+})();

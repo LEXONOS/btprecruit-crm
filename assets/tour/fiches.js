@@ -56,6 +56,7 @@ function majTete() {
 export async function agent(id) {
   const a = agentDe(id); if (!a) return;
   if (a.comptoir) return agentComptoir(a);
+  if (a.bourse) return agentBourse(a);
   montrer(tete(a) + '<div class="f-sec" id="fMaintenant">' + maintenant(a) + '</div><p style="color:var(--doux)">Chargement de la fiche…</p>', { type: 'agent', id: id });
   let f;
   try { f = await lireApi('agent', { id: id }); } catch (e) { toast(e.message, 'err'); return; }
@@ -103,10 +104,39 @@ async function entrepriseComptoir(c) {
   montrer(h, { type: 'company', id: c.id });
 }
 
+/* ── la Bourse : ses agents sont les pièces du moteur de la salle des marchés, pilotée depuis /bourse ── */
+function agentBourse(a) {
+  let h = tete(a) + '<div class="f-sec" id="fMaintenant">' + maintenant(a) + '</div>';
+  h += '<div class="f-sec ligne-actions"><a class="btn btn-primaire btn-petit" href="/bourse">' + ico('lecture') + 'Ouvrir la Bourse</a></div>';
+  h += '<div class="f-sec"><h3>Son rôle</h3><div class="texte">' + esc(a.mission || '') + '</div></div>';
+  if (a.id === 'bsr_celeste') {
+    const equipe = S.m.agents.filter((x) => x.parent_id === a.id);
+    h += '<div class="f-sec"><h3>Son équipe <small>' + equipe.length + '</small></h3><div class="lignes">' + equipe.map((x) => '<button class="ligne" data-agent="' + esc(x.id) + '"><span class="avatar petit" style="--c:' + esc(couleur(x.company_id)) + '">' + esc(initiales(x.name)) + '</span><span class="l-c"><b>' + esc(x.name) + '</b><small>' + esc(x.title) + '</small></span><span class="point ' + esc(x.status) + '"></span></button>').join('') + '</div></div>';
+  }
+  montrer(h, { type: 'agent', id: a.id });
+}
+function entrepriseBourse(c) {
+  const t = '<div class="f-tete"><span class="avatar grand" style="--c:' + esc(c.color) + '">' + esc(initiales(c.name)) + '</span><div><h2>' + esc(c.name) + '</h2><p>' + esc(c.tagline || '') + '</p></div></div>';
+  const r = S.m.bourse || {};
+  const ag = S.m.agents.filter((a) => a.company_id === c.id);
+  const eur2 = (n) => (Number(n) || 0).toLocaleString('fr-FR', { style: 'currency', currency: 'EUR' });
+  let h = t + '<div class="f-sec ligne-actions"><a class="btn btn-primaire" href="/bourse">' + ico('lecture') + 'Ouvrir la Bourse</a></div>';
+  if (r.ouverte) {
+    const v = r.gain_pct || 0;
+    h += '<div class="f-sec"><div class="mini-kpi"><div><small>Capital</small><b>' + eur2(r.capital) + '</b></div><div><small>Depuis le départ</small><b>' + (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %</b></div><div><small>Mise</small><b>' + eur2(r.mise) + '</b></div><div><small>Mode</small><b>' + (r.mode === 'reel' ? 'Réel' : 'Simulation') + '</b></div></div></div>';
+    if (r.phrase) h += '<div class="f-sec"><h3>La dernière décision</h3><div class="texte">' + esc(r.phrase) + '</div></div>';
+    if ((r.positions || []).length) h += '<div class="f-sec"><h3>Positions ouvertes <small>' + r.positions.length + '</small></h3><div class="lignes">' + r.positions.map((p) => '<a class="ligne" href="/bourse"><span class="l-c"><b>' + esc(p.paire) + '</b><small>' + eur2(p.cout) + ' engagés · ' + (p.latent_pct >= 0 ? '+' : '−') + Math.abs(p.latent_pct * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %</small></span></a>').join('') + '</div></div>';
+  } else h += '<div class="f-sec"><div class="texte">La salle n\'est pas encore ouverte. Elle s\'ouvre en simulation, sur les vrais cours de Binance, avec le capital de ton choix.</div></div>';
+  h += '<div class="texte">' + esc(c.mission || '') + '</div>';
+  h += '<div class="f-sec"><h3>L\'équipe <small>' + ag.length + '</small></h3><div class="lignes">' + ag.map((a) => '<button class="ligne" data-agent="' + esc(a.id) + '"><span class="avatar petit" style="--c:' + esc(c.color) + '">' + esc(initiales(a.name)) + '</span><span class="l-c"><b>' + esc(a.name) + '</b><small>' + esc(a.title) + (a.current_task ? ' · ' + esc(a.current_task) : '') + '</small></span><span class="point ' + esc(a.status) + '"></span></button>').join('') + '</div></div>';
+  montrer(h, { type: 'company', id: c.id });
+}
+
 /* ── une entreprise ── */
 export async function entreprise(id) {
   const c = coDe(id); if (!c) return;
   if (c.comptoir) return entrepriseComptoir(c);
+  if (c.bourse) return entrepriseBourse(c);
   if (c.status === 'proposee') { const p = (S.m.proposals || []).find((x) => x.kind === 'nouvelle_entreprise' && x.details && x.details.company_id === id); if (p) return proposition(p.id); }
   const t = '<div class="f-tete"><span class="avatar grand" style="--c:' + esc(c.color) + '">' + esc(initiales(c.name)) + '</span><div><h2>' + esc(c.name) + '</h2><p>' + esc(c.tagline || '') + '</p></div></div>';
   montrer(t + '<p style="color:var(--doux)">Chargement…</p>', { type: 'company', id: id });

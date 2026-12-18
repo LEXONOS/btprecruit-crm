@@ -173,6 +173,7 @@ textarea.saisie { height: auto; min-height: 110px; padding: 11px 13px; resize: v
 .etq-n i { width: 8px; height: 8px; border-radius: 3px; background: var(--c); flex: none; }
 .etq-g { display: block; font-size: 22px; font-weight: 650; letter-spacing: -.035em; line-height: 1.15; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .etq-g small { font-size: 12px; font-weight: 500; letter-spacing: 0; color: var(--doux); margin-left: 4px; }
+.etq-g small.etq-hausse { color: var(--ok); } .etq-g small.etq-baisse { color: var(--alerte); }
 .etq-l { display: block; font-size: 12px; color: var(--doux); margin-top: 2px; }
 .etq-a { display: flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--encre-2); margin-top: 7px; padding-top: 7px; border-top: 1px solid var(--ligne); }
 .etiquette.compacte { min-width: 0; padding: 7px 11px; }
