@@ -240,17 +240,34 @@ async function action(req, res, db, e) {
       return json(res, 200, { ok: true, salle: await vueDe(db, c, await maSalle(db, c)) });
     } catch (x) { return json(res, 502, { erreur: 'Le banc d\'essai n\'a pas pu lire l\'historique de Binance : ' + court(x.message, 160) }); }
   }
+  // La paire de clés Ed25519 de la tour : la clé publique va sur Binance (« auto-générée »), la privée reste ici, chiffrée
+  if (op === 'cle_generer') {
+    const kp = BN.paireEd25519();
+    const attente = { prive: SEC.chiffrer(kp.prive, 'binance-prive:' + c.id), publique: kp.publique, le: iso() };
+    await db.update('hq_createurs', { secrets: Object.assign({}, c.secrets || {}, { binance_attente: attente }), updated_at: iso() }, { eq: { id: c.id } });
+    c = await db.one('hq_createurs', { eq: { id: c.id } });
+    return json(res, 200, { ok: true, publique: kp.publique, salle: await vueDe(db, c, ligne) });
+  }
   if (op === 'cle_binance') {
-    const cle = SEC.cleCollee(e.cle), secret = SEC.cleCollee(e.secret);
-    if (!/^[A-Za-z0-9]{40,100}$/.test(cle) || !/^[A-Za-z0-9]{40,100}$/.test(secret)) return json(res, 400, { erreur: 'Colle la clé API et la clé secrète de Binance (des suites de lettres et de chiffres).' });
+    // la clé API donnée par Binance ; avec un secret, c'est une clé HMAC « générée par le système » (limitée à des IP)
+    const cle = SEC.cleCollee(e.cle), secret = e.secret ? SEC.cleCollee(e.secret) : '';
+    if (!/^[A-Za-z0-9]{40,100}$/.test(cle)) return json(res, 400, { erreur: 'Colle la clé API que Binance t\'a donnée (une suite de lettres et de chiffres).' });
+    if (secret && !/^[A-Za-z0-9]{40,100}$/.test(secret)) return json(res, 400, { erreur: 'La clé secrète ne ressemble pas à celle de Binance.' });
+    const att = (c.secrets || {}).binance_attente;
+    const prive = !secret && att ? SEC.dechiffrer(att.prive, 'binance-prive:' + c.id) : null;
+    if (!secret && !prive) return json(res, 400, { erreur: 'Génère d\'abord la clé de la tour (« Générer la clé »), déclare sa clé publique sur Binance, puis colle ici la clé API que Binance te donne.' });
+    const k = secret ? { cle, secret } : { cle, prive };
     let perms;
-    try { perms = await BN.permissions({ cle, secret }); } catch (x) { return json(res, 400, { erreur: 'Binance refuse cette clé : ' + x.message }); }
+    try { perms = await BN.permissions(k); } catch (x) { return json(res, 400, { erreur: 'Binance refuse cette clé : ' + x.message + (secret ? '' : '. Vérifie que tu as collé sur Binance la clé publique affichée ici, et la clé API de cette même clé.') }); }
     const v = BN.verdict(perms);
     if (v) return json(res, 400, { erreur: v });
     let cpt = null;
-    try { cpt = await BN.compte({ cle, secret }); } catch (x) { return json(res, 400, { erreur: 'La clé ne lit pas le compte : ' + x.message }); }
-    const b = { cle: SEC.chiffrer(cle, 'binance:' + c.id), secret: SEC.chiffrer(secret, 'binance-secret:' + c.id), fin: cle.slice(-4), le: iso(), permissions: perms };
-    await db.update('hq_createurs', { secrets: Object.assign({}, c.secrets || {}, { binance: b }), journal: C.ligneJournal(c, 'Clé Binance branchée (Bourse)', 'se termine par ' + cle.slice(-4) + ', retraits interdits'), updated_at: iso() }, { eq: { id: c.id } });
+    try { cpt = await BN.compte(k); } catch (x) { return json(res, 400, { erreur: 'La clé ne lit pas le compte : ' + x.message }); }
+    const b = { cle: SEC.chiffrer(cle, 'binance:' + c.id), fin: cle.slice(-4), le: iso(), permissions: perms };
+    if (secret) b.secret = SEC.chiffrer(secret, 'binance-secret:' + c.id); else b.prive = att.prive;
+    const secrets = Object.assign({}, c.secrets || {}, { binance: b });
+    if (!secret) delete secrets.binance_attente;
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'Clé Binance branchée (Bourse)', 'se termine par ' + cle.slice(-4) + ', retraits interdits'), updated_at: iso() }, { eq: { id: c.id } });
     c = await db.one('hq_createurs', { eq: { id: c.id } });
     return fin(await modifier(db, c, async (l) => {
       const etat = l.etat;
@@ -261,7 +278,7 @@ async function action(req, res, db, e) {
   }
   if (op === 'cle_binance_supprimer') {
     if (ligne.etat.mode === 'reel') return json(res, 400, { erreur: 'Repasse d\'abord en simulation : la salle se sert de la clé.' });
-    const secrets = Object.assign({}, c.secrets || {}); delete secrets.binance;
+    const secrets = Object.assign({}, c.secrets || {}); delete secrets.binance; delete secrets.binance_attente;
     await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'Clé Binance retirée (Bourse)'), updated_at: iso() }, { eq: { id: c.id } });
     c = await db.one('hq_createurs', { eq: { id: c.id } });
     return fin(await modifier(db, c, async (l) => { const etat = l.etat; etat.reel = { verifie: false }; return { etat }; }));

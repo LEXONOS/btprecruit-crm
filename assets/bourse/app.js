@@ -597,8 +597,15 @@
     const toutes = S.info.paires || s.paires;
     let blocReel = '';
     if (!cle.branchee) {
-      blocReel = '<div class="encadre"><p>Pour passer en réel, la tour a besoin d\'une clé API de ton compte Binance, qui peut <b>lire</b> et <b>trader au comptant</b>, et rien d\'autre. Une clé qui peut retirer de l\'argent est refusée.</p><ol class="etapes"><li>Sur binance.com : ton profil, puis « Gestion des API ».</li><li>« Créer une API », type « générée par le système », nom « La Tour ». Valide avec ton code.</li><li>« Modifier les restrictions » : coche « Activer le trading au comptant et sur marge ». Laisse « Activer les retraits » décoché.</li><li>Accès IP : laisse « sans restriction » (la tour tourne chez Vercel, dont les adresses changent).</li><li>Copie la clé API et la clé secrète ci-dessous (Binance ne montre la secrète qu\'une fois).</li></ol>' +
-        '<form class="section" data-form="cle"><label class="champ"><span>Clé API</span><input name="cle" autocomplete="off" spellcheck="false"></label><label class="champ"><span>Clé secrète</span><input name="secret" type="password" autocomplete="off" spellcheck="false"></label><div class="ligne-actions"><button class="btn noir" type="submit">Vérifier et brancher</button></div></form></div>';
+      // la tour fabrique la paire Ed25519 : Binance ne reçoit que la clé publique (« auto-générée »), la seule sorte de clé
+      // qu'il laisse trader sans liste d'adresses IP ; la clé privée reste chiffrée dans la tour
+      const att = cle.attente;
+      blocReel = '<div class="encadre"><p>Pour passer en réel, la tour a besoin d\'une clé API de ton compte Binance qui peut <b>lire</b> et <b>trader au comptant</b>, et rien d\'autre. Une clé qui peut retirer de l\'argent est refusée.</p><p>La tour fabrique elle-même la paire de clés : Binance ne reçoit que la clé publique, la clé privée reste chiffrée ici et ne sort jamais.</p>' +
+        (!att ? '<div class="ligne-actions"><button class="btn noir" data-action="cle_generer">Générer la clé de la tour</button></div>' :
+          '<ol class="etapes"><li>Copie la clé publique de la tour :<textarea class="cle-publique" readonly rows="3" spellcheck="false">' + esc(att.publique) + '</textarea><button class="btn" data-action="copier_cle">Copier la clé publique</button></li>' +
+          '<li>Sur binance.com : ton profil, « Gestion des API », puis « Créer une API ».</li><li>Choisis « Self-generated » (auto-générée), colle la clé publique, nomme-la « La Tour » et valide avec ton code.</li>' +
+          '<li>« Modifier les restrictions » : coche « Activer le trading au comptant et sur marge ». Laisse « Activer les retraits » décoché. Enregistre.</li><li>Copie la « Clé API » que Binance affiche et colle-la ici.</li></ol>' +
+          '<form class="section" data-form="cle"><label class="champ"><span>Clé API donnée par Binance</span><input name="cle" autocomplete="off" spellcheck="false"></label><div class="ligne-actions"><button class="btn noir" type="submit">Vérifier et brancher</button><button class="btn fantome" type="button" data-action="cle_generer">Refaire une paire</button></div></form>') + '</div>';
     } else {
       const p = cle.permissions || {};
       blocReel = '<div class="encadre ok"><p>Clé Binance branchée (se termine par <b class="mono">' + esc(cle.fin || '????') + '</b>) : lecture ' + (p.lecture ? 'oui' : 'non') + ', trading au comptant ' + (p.comptant ? 'oui' : 'non') + ', retraits <b>' + (p.retrait ? 'OUI (refusée)' : 'interdits') + '</b>.' + (cle.solde_eur != null ? ' ' + eur(cle.solde_eur) + ' libres sur le compte au dernier relevé.' : '') + '</p>' +
@@ -652,6 +659,12 @@
       if (v == null) return;
       await faire('reinitialiser', { capital: Number(String(v).replace(',', '.')) }, 'Simulation remise à zéro.'); fermerTiroir(); chargerCourbe(); return;
     }
+    if (a === 'cle_generer') { if (await faire('cle_generer', {}, 'La paire est prête : copie la clé publique.')) ouvrirTiroir(); return; }
+    if (a === 'copier_cle') {
+      const t = document.querySelector('.cle-publique');
+      try { await navigator.clipboard.writeText(t.value); toast('Clé publique copiée.'); } catch (x) { t.focus(); t.select(); toast('Sélectionnée : copie-la avec Ctrl+C (ou Cmd+C).'); }
+      return;
+    }
     if (a === 'cle_supprimer') { if (await confirmer('Retirer la clé Binance ?', 'La tour l\'efface. Tu pourras en brancher une autre.', 'Retirer', true)) { await faire('cle_binance_supprimer', {}, 'Clé retirée.'); ouvrirTiroir(); } return; }
     if (a === 'mode_simulation') { if (await confirmer('Revenir en simulation ?', 'Plus aucun ordre ne partira sur Binance. Les positions réelles doivent être vendues avant.', 'Revenir en simulation')) { await faire('mode', { mode: 'simulation' }, 'Retour en simulation.'); fermerTiroir(); chargerCourbe(); } return; }
   });
@@ -675,7 +688,7 @@
     if (k === 'reglages') { const p = $$('input[name="paires"]:checked', f).map((x) => x.value); if (p.indexOf('BTCEUR') < 0) p.unshift('BTCEUR'); await faire('reglages', { profil: (f.querySelector('input[name="profil"]:checked') || {}).value, paires: p }, 'Réglages enregistrés.'); fermerTiroir(); demarrerDirect(); return; }
     if (k === 'apport') { await faire('apport', { montant: Number(v('montant').replace(',', '.')) }, 'Apport ajouté.'); fermerTiroir(); return; }
     if (k === 'banc') { fermerTiroir(); S.banc = true; majSalle(false); await faire('banc', { jours: Number(v('jours')) }, 'Banc d\'essai terminé.'); S.banc = false; majSalle(false); return; }
-    if (k === 'cle') { const r = await faire('cle_binance', { cle: v('cle'), secret: v('secret') }, 'Clé vérifiée et branchée : retraits interdits.'); if (r) ouvrirTiroir(); return; }
+    if (k === 'cle') { const r = await faire('cle_binance', { cle: v('cle') }, 'Clé vérifiée et branchée : retraits interdits.'); if (r) ouvrirTiroir(); return; }
     if (k === 'reel') {
       const compris = f.elements.compris && f.elements.compris.checked;
       const cap = Number(v('capital').replace(',', '.'));
