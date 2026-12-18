@@ -74,9 +74,11 @@ const refus = (code, msg) => rep(400, { code, msg });
 /* ── la veille simulée : flux RSS, annonces, peur et avidité, calendrier, dérivés ; et Claude simulé ── */
 const IA = { appels: [], verdict: { decision: 'passer', taille: 1, confiance: 64, pour: 'Élan fort sur 3 jours (E2).', contre: 'Piratage récent dans l\'écosystème (A2).', raison: 'Je passe : trop de risques d\'actualité.', principes: ['A2', 'E2', 'ZZ9'] }, point: null, panne: false };
 const rssDe = (titres) => '<?xml version="1.0"?><rss><channel>' + titres.map((x) => '<item><title><![CDATA[' + x[0] + ']]></title><link>https://news.test/' + encodeURIComponent(x[0]) + '/' + Math.floor(HORLOGE / H) + '?utm_source=rss</link><pubDate>' + new Date(HORLOGE - x[1] * 60000).toUTCString() + '</pubDate></item>').join('') + '</channel></rss>';
+const FLUX_FIGES = new Set();
 function veilleSimulee(u) {
   const h = u.hostname;
-  if (/coindesk|theblock|blockworks|cointelegraph|decrypt/.test(h)) return { ok: true, status: 200, text: async () => rssDe([['Hackers drain $40M from Solana DeFi protocol', 30], ['Bitcoin ETF inflows hit record high as BTC climbs', 50], ['Ether reclaims No. 2 spot as Bitcoin slips', 600]]) };
+  if (FLUX_FIGES.has(h)) return { ok: true, status: 200, text: async () => rssDe([['Un vieux titre sur Bitcoin', 60 * 24 * 10], ['Un autre, encore plus vieux', 60 * 24 * 40]]) };
+  if (/coindesk|theblock|dlnews|substack|cointelegraph|decrypt|thedefiant/.test(h)) return { ok: true, status: 200, text: async () => rssDe([['Hackers drain $40M from Solana DeFi protocol', 30], ['Bitcoin ETF inflows hit record high as BTC climbs', 50], ['Ether reclaims No. 2 spot as Bitcoin slips', 600]]) };
   if (h === 'www.binance.com') return rep(200, { code: '000000', data: { catalogs: [{ catalogId: Number(u.searchParams.get('catalogId')), articles: Number(u.searchParams.get('catalogId')) === 48 ? [{ id: 1, code: 'abc123', title: 'Binance Will List Foo (FOO) with Seed Tag Applied', releaseDate: HORLOGE - 3600000 }] : [{ id: 2, code: 'def456', title: 'Binance Will Delist ADA, ZIL on 2026-10-15', releaseDate: HORLOGE - 7200000 }] }] } });
   if (h === 'api.alternative.me') return rep(200, { data: [{ value: '12', value_classification: 'Extreme Fear', timestamp: String(Math.floor(HORLOGE / 1000)) }, { value: '15', value_classification: 'Extreme Fear', timestamp: '1' }] });
   if (h === 'nfs.faireconomy.media') return rep(200, [{ title: 'CPI m/m', country: 'USD', date: new Date(HORLOGE + 3 * 3600000).toISOString(), impact: 'High', forecast: '0.3%', previous: '0.2%' }, { title: 'German Ifo', country: 'EUR', date: new Date(HORLOGE).toISOString(), impact: 'High' }]);
@@ -431,6 +433,22 @@ async function avancer(c, heures) {
   vrai(!!V.alerte(ctx, 'SOLEUR', tPirate + H) && !V.alerte(ctx, 'BTCEUR', tPirate + H) && !V.alerte(ctx, 'SOLEUR', tPirate + 7 * H), 'l\'alerte grave touche Solana pendant 6 heures, pas Bitcoin');
   r = await api('GET', { op: 'salle' });
   vrai(r.d.salle.veille && r.d.salle.veille.items.length >= 4 && r.d.salle.veille.peur.valeur === 12, 'la page reçoit la veille');
+  // les flux Atom se lisent aussi, les vieux articles sont écartés, un flux figé est signalé et une source retirée disparaît de la page
+  const atom = '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title type="html"><![CDATA[Solana ETF filing advances]]></title><id>tag:atom.test,2026:1</id><link rel="enclosure" href="https://img.test/a.png"/><link href="https://atom.test/solana-etf?utm_source=x"/><published>' + new Date(HORLOGE - 20 * 60000).toISOString() + '</published></entry><entry><title>Old news</title><link href="https://atom.test/vieux"/><updated>' + new Date(HORLOGE - 9 * 24 * H).toISOString() + '</updated></entry></feed>';
+  const la = V.lireRss(atom, { id: 'atom', nom: 'Atom', poids: 1 }, HORLOGE);
+  vrai(la.length === 1 && la[0].lien === 'https://atom.test/solana-etf' && la[0].paires.indexOf('SOLEUR') >= 0 && la.ecartes === 1, 'un flux Atom se lit (le lien de l\'article, pas l\'image), les articles de plus de 7 jours sont écartés');
+  const melange = '<rss><channel><item><title>Nvidia unveils a new AI chip</title><link>https://thedefiant.io/frontier/ai/nvidia-chip</link><pubDate>' + new Date(HORLOGE - 5 * 60000).toUTCString() + '</pubDate></item><item><title>Lido DAO asked to cover 2,038 ETH</title><link>https://thedefiant.io/news/defi/lido-eth</link><pubDate>' + new Date(HORLOGE - 9 * 60000).toUTCString() + '</pubDate></item></channel></rss>';
+  const lm = V.lireRss(melange, V.RSS.find((x) => x.id === 'defiant'), HORLOGE);
+  vrai(lm.length === 1 && /Lido/.test(lm[0].titre) && lm[0].paires.indexOf('ETHEUR') >= 0, 'The Defiant : la rubrique IA et technologie est laissée de côté, la DeFi est gardée');
+  const etatV = (await db.select('hq_bourse_veille', {})).find((x) => x.cle === 'etat');
+  etatV.donnees.sources.Blockworks = { ok: true, n: 0, le: new Date(HORLOGE).toISOString() };
+  await db.upsert('hq_bourse_veille', [etatV], { onConflict: 'cle' });
+  FLUX_FIGES.add('thedefiant.io');
+  await V.rafraichir(db, { forcer: true });
+  FLUX_FIGES.clear();
+  const cf = await V.contexte(db);
+  vrai(cf.sources['The Defiant'] && cf.sources['The Defiant'].ok === false && /figé/.test(cf.sources['The Defiant'].erreur) && cf.sources['Wu Blockchain'].ok && cf.sources['DL News'].ok, 'un flux figé est signalé, les autres sources continuent');
+  vrai(!cf.sources.Blockworks, 'une source retirée ne traîne plus dans la santé de la veille');
 
   // le stratège IA : branché par défaut à l'ouverture, avec une ombre ; sans clé Anthropic, il ne coûte rien
   l = await salleDe(louis);
