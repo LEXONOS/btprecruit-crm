@@ -44,6 +44,7 @@ const VID = require('../lib/comptoir/equipe/videos');
 const usine = require('../api/usine');
 const PUBV = require('../usine/pub');
 const UPP = require('../lib/createurs/publication');
+const WOOP = require('../lib/comptoir/woopsocial');
 const RX = require('../lib/comptoir/equipe/reseaux');
 const SAV = require('../lib/comptoir/equipe/sav');
 process.env.HQ_USINE_SECRET = 'u'.repeat(40);
@@ -292,6 +293,59 @@ UPP.forcer(async (url, o) => {
   if (ma) return UPX.mesures[decodeURIComponent(ma[1])] ? t(200, UPX.mesures[decodeURIComponent(ma[1])]) : t(404, { success: false, error: 'not found' });
   return t(404, { success: false, error: 'inconnu' });
 });
+
+// WoopSocial : la clé, les projets et leurs comptes reliés, la liaison d'un compte, ce qu'un compte TikTok autorise,
+// l'import de la vidéo, la publication, le suivi réseau par réseau, les chiffres. « perdue » : la création ne se fait
+// pas et la réponse ne vient pas ; « sourde » : la publication est créée, mais la réponse se perd.
+const WPX = { appels: [], corps: [], medias: [], ranges: [], posts: [], statuts: {}, mesures: {}, panne: null, refus: null, occupe: 0,
+  projets: [{ id: 'prj_1', name: 'Lumo' }],
+  comptes: [{ id: 'sa_tk', projectId: 'prj_1', externalAccountId: 't1', platform: 'TIKTOK', username: 'lumo.lampe', imageUrl: 'https://x.test/a.jpg', status: 'CONNECTED' },
+    { id: 'sa_ig', projectId: 'prj_1', externalAccountId: 'i1', platform: 'INSTAGRAM', username: 'lumo.lampe', imageUrl: 'https://x.test/a.jpg', status: 'CONNECTED' },
+    { id: 'sa_yt', projectId: 'prj_1', externalAccountId: 'y1', platform: 'YOUTUBE', username: 'Lumo', imageUrl: 'https://x.test/a.jpg', status: 'DISCONNECTED' },
+    { id: 'sa_li', projectId: 'prj_1', externalAccountId: 'l1', platform: 'LINKEDIN', username: 'Louis', imageUrl: 'https://x.test/a.jpg', status: 'CONNECTED' }],
+  tiktok: { privacyLevelOptions: ['PUBLIC_TO_EVERYONE', 'MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY'], commentAvailable: true, duetAvailable: false, stitchAvailable: true, maxVideoPostDurationSec: 600 } };
+WPX.rendre = (p) => ({
+  id: p.id, projectId: p.projectId, content: p.corps.content, schedule: p.corps.schedule, autoDeleteMediaAfterPublish: !!p.corps.autoDeleteMediaAfterPublish, createdAt: p.createdAt, updatedAt: p.createdAt,
+  socialAccountPosts: p.corps.socialAccounts.map((x, k) => Object.assign({
+    platform: x.platform, socialAccountPostId: p.id + '_' + k, postId: p.id, projectId: p.projectId, socialAccountId: x.socialAccountId, schedule: p.corps.schedule, createdAt: p.createdAt, updatedAt: p.createdAt, analytics: {},
+    content: (x.contentOverride || p.corps.content).map((c) => ({ text: c.text, media: (c.media || []).map((m) => ({ type: 'MEDIA_LIBRARY', mediaId: m.mediaId, mediaType: 'VIDEO', url: 'https://cdn.woop.test/' + m.mediaId, thumbnailUrl: 'https://cdn.woop.test/' + m.mediaId + '.jpg' })) })),
+    metrics: (WPX.mesures[p.id] || {})[x.platform] || {}
+  }, (WPX.statuts[p.id] || {})[x.platform] || { deliveryStatus: 'PUBLISHED', externalPostUrl: 'https://' + x.platform.toLowerCase() + '.test/post/' + p.id }))
+});
+const fauxWoop = async (url, o) => {
+  const t = (code, d, entetes) => ({ ok: code < 300, status: code, headers: { get: (k) => (entetes || {})[k] || null }, text: async () => (d === undefined ? '' : JSON.stringify(d)) });
+  const u = new URL(url), ch = u.pathname.replace(/^\/v1/, ''), corps = o.body ? JSON.parse(o.body) : null;
+  WPX.appels.push(o.method + ' ' + ch);
+  if (WPX.revoquee || o.headers.Authorization !== 'Bearer woop-bonne-cle-0123456789abcdef') return t(401, { code: 'UNAUTHORIZED', message: 'Invalid API key' });
+  if (WPX.occupe > 0) { WPX.occupe--; return t(429, { code: 'TOO_MANY_CONCURRENT_REQUESTS', message: 'Too many requests are already in progress for this API key.' }, { 'Retry-After': '1' }); }
+  if (ch === '/projects' && o.method === 'GET') return t(200, WPX.projets);
+  if (ch === '/projects' && o.method === 'POST') { const x = { id: 'prj_' + (WPX.projets.length + 1), name: corps.name }; WPX.projets.push(x); return t(201, x); }
+  if (ch === '/social-accounts') return t(200, WPX.comptes.filter((a) => !u.searchParams.get('projectId') || a.projectId === u.searchParams.get('projectId')));
+  const mi = /^\/social-accounts\/([^/]+)\/platform-inputs$/.exec(ch);
+  if (mi) return WPX.comptes.some((a) => a.id === mi[1]) ? t(200, { socialAccountId: mi[1], platformSpecificInputs: Object.assign({ platform: 'TIKTOK' }, WPX.tiktok) }) : t(404, { code: 'NOT_FOUND', message: 'Social account not found' });
+  if (ch === '/social-accounts/authorization-url') { WPX.corps.push(corps); return t(200, { url: 'https://api.woopsocial.com/v1/oauth/start?state=abc' }); }
+  if (ch === '/media/imports') {
+    if (WPX.panne === 'import') throw new Error('fetch failed');
+    const m = { id: 'med_' + (WPX.medias.length + 1), projet: corps.projectId, url: corps.url };
+    WPX.medias.push(m); return t(200, { mediaId: m.id });
+  }
+  const md = /^\/media\/([^/]+)$/.exec(ch);
+  if (md && o.method === 'DELETE') { if (WPX.ranges.indexOf(md[1]) >= 0) return t(404, { code: 'MEDIA_NOT_FOUND', message: 'Media not found' }); WPX.ranges.push(md[1]); return t(204); }
+  if (ch === '/posts' && o.method === 'POST') {
+    if (WPX.sature) return t(429, { code: 'TOO_MANY_CONCURRENT_REQUESTS', message: 'Too many requests are already in progress for this API key.' }, { 'Retry-After': '1' });
+    if (WPX.refus) return t(WPX.refus.code, WPX.refus.corps);
+    if (WPX.panne === 'perdue') throw new Error('fetch failed');
+    const x = { id: 'pst_' + (WPX.posts.length + 1), projectId: 'prj_1', corps, createdAt: new Date().toISOString() };
+    WPX.posts.push(x);
+    if (WPX.panne === 'sourde') throw new Error('socket hang up');
+    return t(201, WPX.rendre(x));
+  }
+  const mp = /^\/posts\/([^/]+)$/.exec(ch);
+  if (mp) { const x = WPX.posts.find((y) => y.id === mp[1]); return x ? t(200, WPX.rendre(x)) : t(404, { code: 'POST_NOT_FOUND', message: 'Post not found' }); }
+  if (ch === '/social-account-posts') return t(200, { socialAccountPosts: WPX.posts.map((x) => WPX.rendre(x).socialAccountPosts.find((y) => y.socialAccountId === u.searchParams.get('socialAccountId'))).filter(Boolean) });
+  return t(404, { code: 'NOT_FOUND', message: 'inconnu' });
+};
+WOOP.forcer(fauxWoop, 2);
 
 // CJ Dropshipping : un jeton, une recherche, une variante en stock en Allemagne, le port depuis la Chine et l'Allemagne
 const CJX = { listes: [], catalogue: false, appels: [], commandes: new Map(), creations: [], paiements: [], paiementsGeneres: 0, solde: 50, panne: {}, deux: false, hausse: 0 };
@@ -3758,6 +3812,254 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // on remet la boutique comme avant ce chapitre
     [1, 2, 3].forEach((n) => ['video.mp4', 'vignette.jpg', 'sous-titres.srt'].forEach((f) => STOCK.delete('b/' + id + '/videos/' + serie + '-' + n + '-' + f)));
     await db.update('hq_boutiques', { videos: videosAvant }, { eq: { id } });
+    await db.update('hq_createurs', { secrets: moiAvant.secrets }, { eq: { id: b.createur_id } });
+  }
+
+  /* 8 octies. Yann publie par WoopSocial : la clé, le profil et ses comptes, relier un compte, l'envoi (la vidéo, puis la
+     publication), le suivi réseau par réseau, une réponse perdue qui ne double jamais une pub, les chiffres */
+  {
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const videosAvant = b.videos, reseauxAvant = b.reseaux, moiAvant = await db.one('hq_createurs', { eq: { id: b.createur_id } });
+    const serie = 'ef56ab78', pubsM = {};
+    [1, 2, 3].forEach((n) => {
+      const base = 'b/' + id + '/videos/' + serie + '-' + n + '-';
+      pubsM[n] = { n, ok: true, video: base + 'video.mp4', vignette: base + 'vignette.jpg', srt: base + 'sous-titres.srt', duree: 16 + n, taille: 2e6 };
+      STOCK.set(base + 'video.mp4', Buffer.alloc(3000, n)); STOCK.set(base + 'vignette.jpg', jpeg(270, 480, 'w' + n)); STOCK.set(base + 'sous-titres.srt', Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nLis la nuit sans réveiller personne.\n'));
+    });
+    const planR = { banque: [{ id: 'p1', source: 'photo', image: 0, mouvement: 'zoom_avant', idee: 'La lampe' }], sources: (videosAvant.plan || {}).sources || [], plans3d: [], musique: { prompt: 'calme' }, le: new Date().toISOString(),
+      pubs: [1, 2, 3].map((n) => ({ n, nom: ['Le soir au lit', 'Le train de nuit', 'Le cadeau'][n - 1], angle: 'Lire sans déranger', accroche: 'Il dort. Tu lis.', repliques: [{ texte: 'La lampe se pince sur le livre.', plan: 'p1' }, { texte: 'Elle éclaire la page, pas la chambre.', plan: 'p1' }], cta: 'Lien dans la bio', legende: 'La lampe qui se pince sur le livre', hashtags: ['lecture'] })) };
+    await db.update('hq_boutiques', { videos: { plan: planR, tournage: { etat: 'pret', pubs: pubsM, fini_le: new Date().toISOString() } }, reseaux: null }, { eq: { id } });
+    const vueR = async () => (await api('GET', { op: 'boutique', id })).d.boutique.reseaux;
+    const etatR = async () => (await db.one('hq_boutiques', { eq: { id } })).reseaux;
+    const postR = async (pid) => (await etatR()).posts.find((x) => x.id === pid);
+    const urlDe = (bx) => 'https://boutiques.test/b/' + bx.slug + '/';
+    const passe = () => RX.tick(db, Date.now() + 120000, urlDe);
+    const mettre = async (pid, f) => { const ru = await etatR(); f(ru.posts.find((x) => x.id === pid)); await db.update('hq_boutiques', { reseaux: ru }, { eq: { id } }); };
+    const aLHeure = (pid) => mettre(pid, (x) => { x.prevu_le = new Date(Date.now() - 2000).toISOString(); });
+    const ilYA = (pid, minutes) => mettre(pid, (x) => { x.envoye_le = new Date(Date.now() - minutes * 60000).toISOString(); });
+    const compte = (re) => WPX.appels.filter((x) => re.test(x)).length;
+
+    // rien de branché : la boutique publiera par WoopSocial, et Yann dit ce qui manque
+    let rx = await vueR();
+    egal([rx.service, rx.connecte, rx.services, rx.manque[0], rx.woop], ['woopsocial', false, { woopsocial: false, uploadpost: false }, 'Branche WoopSocial ou upload-post (Réglages du Comptoir) : c\'est lui qui publie sur tes comptes.', null], 'aucun service branché : Yann propose WoopSocial ou upload-post');
+    // la clé : refusée par WoopSocial, pas une clé, celle d'un autre service ; puis acceptée et chiffrée
+    egal([(await api('POST', { op: 'cle_woopsocial', cle: 'woop-mauvaise-cle-0123456789' })).d.erreur, (await api('POST', { op: 'cle_woopsocial', cle: 'trop court' })).code, /clé Claude/.test((await api('POST', { op: 'cle_woopsocial', cle: 'sk-ant-api03-abcdefghijklmnop' })).d.erreur), (await api('GET', { op: 'accueil' })).d.moi.woopsocial],
+      ['WoopSocial ne reconnaît pas cette clé.', 400, true, false], 'une clé que WoopSocial refuse, une clé trop courte, une clé Claude : rien n\'est rangé');
+    r = await api('POST', { op: 'cle_woopsocial', cle: '  Bearer woop-bonne-cle-\n0123456789abcdef ' });
+    let moi = await db.one('hq_createurs', { eq: { id: b.createur_id } });
+    const cache = moi.secrets.woopsocial.comptoir.projets;
+    egal([r.code, r.d.woopsocial_fin, r.d.projets, r.d.comptes, JSON.stringify(moi.secrets).indexOf('woop-bonne-cle') < 0, !!moi.secrets.woopsocial.ct, cache[0].comptes.tiktok, cache[0].comptes.youtube[0].relie, cache[0].comptes.facebook, cache[0].autres, (await api('GET', { op: 'accueil' })).d.moi.woopsocial_fin],
+      [200, 'cdef', 1, 2, true, true, [{ id: 'sa_tk', pseudo: 'lumo.lampe', relie: true }], false, [], 1, 'cdef'], 'WoopSocial branché : la clé (nettoyée de son « Bearer » et de ses espaces) est chiffrée ; le projet et ses comptes sont lus, les autres plateformes juste comptées');
+    rx = await vueR();
+    egal([rx.service, rx.connecte, rx.woop.projets.map((x) => x.id), rx.manque[0]], ['woopsocial', true, ['prj_1'], 'Choisis le profil WoopSocial de cette boutique.'], 'la boutique publie par WoopSocial ; il lui faut son profil');
+    // le profil choisi : les réseaux qui ont un compte relié sont cochés d'office (YouTube, débranché, ne l'est pas)
+    r = await api('POST', { op: 'reseaux_regler', id, reglage: { projet: 'prj_1' } });
+    rx = r.d.boutique.reseaux;
+    egal([rx.reglage.projet, rx.reglage.service, rx.reglage.plateformes, rx.woop.comptes, rx.manque], ['prj_1', 'woopsocial', ['tiktok', 'instagram'], { tiktok: 'sa_tk', instagram: 'sa_ig', youtube: null, facebook: null }, []], 'le profil choisi : TikTok et Instagram, reliés, sont cochés ; plus rien ne manque');
+    r = await api('POST', { op: 'reseaux_regler', id, reglage: { plateformes: ['tiktok', 'instagram', 'youtube'] } });
+    egal(r.d.boutique.reseaux.manque, ['Ton compte YouTube n\'est plus relié à WoopSocial : relie-le de nouveau, ou décoche YouTube.'], 'un réseau coché sans compte relié : Yann le dit, rien ne partira');
+    // relier un compte : la tour demande la page à WoopSocial (Louis s'y connecte lui-même), puis relit ses comptes au retour
+    r = await api('POST', { op: 'reseaux_connecter', service: 'woopsocial', projet: 'prj_1', reseau: 'youtube' });
+    const dem = WPX.corps[WPX.corps.length - 1];
+    egal([r.code, r.d.url, dem.projectId, dem.platform, /^https:\/\/[^/]+\/comptoir$/.test(dem.redirectUrl), (await api('POST', { op: 'reseaux_connecter', service: 'woopsocial', projet: 'prj_1', reseau: 'snapchat' })).code],
+      [200, 'https://api.woopsocial.com/v1/oauth/start?state=abc', 'prj_1', 'YOUTUBE', true, 409], 'le lien pour relier YouTube : demandé pour ce profil, avec le retour au Comptoir ; un réseau inconnu est refusé');
+    WPX.comptes.find((x) => x.id === 'sa_yt').status = 'CONNECTED';
+    await api('POST', { op: 'reseaux_regler', id, reglage: { plateformes: ['tiktok', 'instagram'] } });
+    r = await api('POST', { op: 'reseaux_retour', id, reseau: 'youtube' });
+    egal([r.code, r.d.relie, r.d.boutique.reseaux.reglage.plateformes, r.d.boutique.reseaux.woop.comptes.youtube, r.d.boutique.reseaux.manque, (await api('POST', { op: 'reseaux_retour', id, reseau: 'facebook' })).d.relie],
+      [200, true, ['tiktok', 'instagram', 'youtube'], 'sa_yt', [], false], 'au retour, les comptes sont relus : YouTube est relié et coché pour cette boutique ; Facebook, pas relié, ne l\'est pas');
+    // un nouveau profil (un par marque) : créé chez WoopSocial sur le clic de Louis
+    r = await api('POST', { op: 'reseaux_creer_profil', service: 'woopsocial', nom: '  Atelier   Nord ' });
+    egal([r.code, r.d.cree, r.d.projets.map((x) => x.nom), (await api('POST', { op: 'reseaux_creer_profil', service: 'woopsocial', nom: 'x' })).code, WPX.projets.length], [200, 'prj_2', ['Lumo', 'Atelier Nord'], 400, 2], 'un profil se crée chez WoopSocial ; un nom d\'une lettre est refusé');
+    // les textes, puis le clic « Programmer » : trois publications, rien ne part
+    await api('POST', { op: 'reseaux_ecrire', id });
+    r = await api('POST', { op: 'reseaux_programmer', id, tout: true });
+    let posts = (await etatR()).posts;
+    const p1 = posts.find((x) => x.pub === 1), p2 = posts.find((x) => x.pub === 2), p3 = posts.find((x) => x.pub === 3);
+    egal([r.code, r.d.programmees, posts.map((x) => x.reseaux.join()), compte(/media|POST \/posts/), await passe()], [200, 3, ['tiktok,instagram,youtube', 'tiktok,instagram,youtube', 'tiktok,instagram,youtube'], 0, 0], 'Louis programme la série : rien n\'est envoyé à WoopSocial avant l\'heure');
+
+    // l'heure venue : deux passages en même temps, un seul envoi ; la vidéo d'abord, puis la publication
+    await aLHeure(p1.id);
+    moi = await db.one('hq_createurs', { eq: { id: b.createur_id } });
+    const deux = await Promise.all([RX.envoyer(db, moi, await db.one('hq_boutiques', { eq: { id } }), p1.id, { url: urlDe(b) }), RX.envoyer(db, moi, await db.one('hq_boutiques', { eq: { id } }), p1.id, { url: urlDe(b) })]);
+    let pp = await postR(p1.id);
+    const c1 = WPX.posts[0].corps, tk = c1.socialAccounts[0], ig = c1.socialAccounts[1], yt = c1.socialAccounts[2];
+    egal([deux.map((x) => x.parti).sort(), WPX.medias.length, WPX.posts.length, WPX.medias[0].projet, /^https:\/\/stockage\.test\/b\/\d+\/videos\/ef56ab78-1-video\.mp4$/.test(WPX.medias[0].url), pp.etat, pp.service, pp.woop.post, pp.woop.media, pp.woop.comptes],
+      [[false, true], 1, 1, 'prj_1', true, 'envoi', 'woopsocial', 'pst_1', 'med_1', { tiktok: 'sa_tk', instagram: 'sa_ig', youtube: 'sa_yt' }], 'deux passages en même temps : une seule vidéo importée (lien signé), une seule publication créée');
+    egal([Object.keys(c1).sort(), c1.schedule, c1.autoDeleteMediaAfterPublish, c1.content[0].media, c1.socialAccounts.map((x) => x.platform + ':' + x.socialAccountId)],
+      [['autoDeleteMediaAfterPublish', 'content', 'schedule', 'socialAccounts'], { type: 'PUBLISH_NOW' }, true, [{ type: 'MEDIA_LIBRARY', mediaId: 'med_1' }], ['TIKTOK:sa_tk', 'INSTAGRAM:sa_ig', 'YOUTUBE:sa_yt']], 'la publication : tout de suite, la vidéo de la bibliothèque (rangée après la sortie), un compte par réseau, aucun champ inconnu');
+    egal([Object.keys(tk).sort(), tk.contentOverride, tk.postType, tk.privacyLevel, [tk.allowComment, tk.allowDuet, tk.allowStitch], [tk.isYourBrand, tk.isBrandedContent, tk.autoAddMusic, tk.isAiGeneratedContent]],
+      [['allowComment', 'allowDuet', 'allowStitch', 'autoAddMusic', 'contentOverride', 'isAiGeneratedContent', 'isBrandedContent', 'isYourBrand', 'platform', 'postType', 'privacyLevel', 'socialAccountId'], [{ text: 'Lis la nuit sans réveiller personne. Lien en bio.\n\n#lecture #lampedelecture #booktok #livres #nuit', media: [{ type: 'MEDIA_LIBRARY', mediaId: 'med_1' }] }], 'VIDEO', 'PUBLIC_TO_EVERYONE', [true, false, true], [true, false, false, true]],
+      'TikTok : son texte, publique, « contenu de ma marque », l\'étiquette IA, et seules les réactions que le compte autorise (pas de duo ici)');
+    egal([Object.keys(ig).sort(), ig.postType, ig.isAiGeneratedContent, ig.contentOverride[0].text.split('\n\n').length, Object.keys(yt).sort(), yt.title, yt.privacy, yt.madeForKids, yt.tags.length, /utm_source=youtube/.test(yt.contentOverride[0].text), c1.content[0].text === tk.contentOverride[0].text],
+      [['contentOverride', 'isAiGeneratedContent', 'platform', 'postType', 'socialAccountId'], 'REEL', true, 2, ['contentOverride', 'madeForKids', 'platform', 'privacy', 'socialAccountId', 'tags', 'title'], 'Lampe de lecture à pince : lire au lit sans réveiller personne', 'public', false, 4, true, true],
+      'Instagram : un Reel avec son texte et l\'étiquette IA ; YouTube : un Short public, son titre, ses mots-clés, le lien marqué (pas d\'étiquette IA dans cette API)');
+    egal([compte(/^GET \/social-accounts\/sa_tk\/platform-inputs$/), (await vueR()).en_cours], [1, true], 'ce que le compte TikTok autorise a été relu juste avant l\'envoi ; la publication est en route');
+    // le suivi : YouTube n'a pas fini, on attend ; puis tout est sorti, avec le lien de chaque réseau
+    WPX.statuts.pst_1 = { YOUTUBE: { deliveryStatus: 'SENDING' } };
+    await passe();
+    egal((await postR(p1.id)).etat, 'envoi', 'un réseau encore en cours : la publication reste en route');
+    delete WPX.statuts.pst_1;
+    await passe();
+    pp = await postR(p1.id);
+    egal([pp.etat, pp.resultats, !!pp.publie_le, pp.erreur, WPX.posts.length], ['publiee', { tiktok: { ok: true, lien: 'https://tiktok.test/post/pst_1', message: null }, instagram: { ok: true, lien: 'https://instagram.test/post/pst_1', message: null }, youtube: { ok: true, lien: 'https://youtube.test/post/pst_1', message: null } }, true, null, 1], 'WoopSocial confirme : publiée, avec le lien de chaque réseau');
+
+    // un réseau refuse : partielle, la raison gardée, ce réseau redevient libre pour cette pub
+    await aLHeure(p3.id);
+    WPX.statuts.pst_2 = { INSTAGRAM: { deliveryStatus: 'FAILED', errorMessage: 'Media duration too long' } };
+    await passe(); await passe();
+    pp = await postR(p3.id);
+    egal([pp.etat, pp.resultats.tiktok.ok, pp.resultats.instagram, /^Instagram : Media duration too long$/.test(pp.erreur), (await vueR()).pubs[2].libres, WPX.ranges], ['partielle', true, { ok: false, lien: null, message: 'Media duration too long' }, true, ['instagram'], ['med_2']], 'Instagram refuse : la publication est partielle, la raison est gardée, Instagram redevient libre ; la vidéo, que WoopSocial ne range que si tout est sorti, est rangée par la tour');
+    // le compte TikTok est privé : rien n'est importé ni créé, la raison est dite en clair
+    await aLHeure(p2.id);
+    WPX.tiktok.privacyLevelOptions = ['MUTUAL_FOLLOW_FRIENDS', 'SELF_ONLY'];
+    await passe();
+    WPX.tiktok.privacyLevelOptions = ['PUBLIC_TO_EVERYONE', 'SELF_ONLY'];
+    pp = await postR(p2.id);
+    egal([pp.etat, /compte TikTok est privé/.test(pp.erreur), WPX.medias.length, WPX.posts.length], ['erreur', true, 2, 2], 'un compte TikTok privé : la publication s\'arrête avant tout envoi, avec la raison');
+    // WoopSocial refuse net (422, défauts champ par champ) : arrêtée, la raison lisible, rien ne repart tout seul
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['tiktok'] }] });
+    const p2b = r.d.boutique.reseaux.posts.find((x) => x.pub === 2 && x.etat === 'programmee');
+    await aLHeure(p2b.id);
+    WPX.refus = { code: 422, corps: { code: 'VALIDATION_FAILED', message: 'Request validation failed', validationErrors: [{ path: 'socialAccounts[0].privacyLevel', message: 'privacyLevel is not available for this account', field: 'TIKTOK_PRIVACY_LEVEL' }] } };
+    await passe(); await passe();
+    WPX.refus = null;
+    pp = await postR(p2b.id);
+    egal([pp.etat, pp.erreur, WPX.posts.length, WPX.ranges], ['erreur', 'WoopSocial refuse cette publication : socialAccounts[0].privacyLevel : privacyLevel is not available for this account', 2, ['med_2', 'med_3']], 'un refus net de WoopSocial : arrêtée avec ce qu\'il reproche, rien n\'est renvoyé en boucle, la vidéo importée pour rien est rangée');
+
+    // la réponse de la création se perd, mais la publication EXISTE chez WoopSocial : on la retrouve à son média, on ne la recrée pas
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['instagram'] }] });
+    const p2c = r.d.boutique.reseaux.posts.find((x) => x.pub === 2 && x.etat === 'programmee');
+    await aLHeure(p2c.id);
+    WPX.panne = 'sourde';
+    await passe();
+    WPX.panne = null;
+    pp = await postR(p2c.id);
+    egal([pp.etat, /Envoi incertain/.test(pp.note), pp.woop.post, pp.woop.media, WPX.posts.length], ['envoi', true, undefined, 'med_4', 3], 'la réponse se perd : l\'envoi est incertain, le média est noté, aucune publication connue');
+    await passe();
+    await ilYA(p2c.id, 4);
+    await passe();
+    egal([(await postR(p2c.id)).etat, compte(/^GET \/social-account-posts$/)], ['envoi', 0], 'tant que le passage qui envoyait peut encore tourner (six minutes), on ne cherche pas');
+    await ilYA(p2c.id, 7);
+    await passe(); await passe();
+    pp = await postR(p2c.id);
+    egal([pp.etat, pp.woop.post, pp.essais, pp.resultats.instagram.lien, WPX.posts.length, compte(/^GET \/social-account-posts$/)], ['publiee', 'pst_3', 1, 'https://instagram.test/post/pst_3', 3, 1], 'six minutes passées : la publication est retrouvée chez WoopSocial et suivie ; elle n\'a pas été créée deux fois');
+    // la création n'est jamais arrivée : cherchée, introuvable, renvoyée une fois avec la même vidéo
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['youtube'] }] });
+    const p2d = r.d.boutique.reseaux.posts.find((x) => x.pub === 2 && x.etat === 'programmee');
+    await aLHeure(p2d.id);
+    WPX.panne = 'perdue';
+    await passe();
+    WPX.panne = null;
+    await ilYA(p2d.id, 7);
+    await passe(); await passe(); await passe();
+    pp = await postR(p2d.id);
+    egal([pp.etat, pp.essais, pp.requete, pp.woop.post, pp.woop.media, WPX.medias.length, WPX.posts.length, pp.note], ['publiee', 2, 'cpt-' + id + '-' + p2d.id + '-2', 'pst_4', 'med_5', 5, 4, undefined], 'introuvable chez WoopSocial : la tour renvoie une fois, avec la vidéo déjà importée, et la publication sort');
+    // WoopSocial est injoignable pour la vidéo : rien n'est parti, l'envoi est remis au passage suivant
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-3', maintenant: true, reseaux: ['instagram'] }] });
+    const p3b = r.d.boutique.reseaux.posts.find((x) => x.pub === 3 && x.etat === 'programmee');
+    await aLHeure(p3b.id);
+    WPX.panne = 'import';
+    await passe();
+    WPX.panne = null;
+    pp = await postR(p3b.id);
+    egal([pp.etat, /Envoi remis au prochain passage/.test(pp.note), WPX.posts.length], ['programmee', true, 4], 'la vidéo n\'a pas pu être importée : rien n\'est parti, la publication attend le passage suivant');
+    WPX.occupe = 2;
+    await passe(); await passe();
+    pp = await postR(p3b.id);
+    egal([pp.etat, pp.essais, WPX.occupe, WPX.posts.length], ['publiee', 2, 0, 5], 'au passage suivant elle part ; un « trop de demandes à la fois » (429) de WoopSocial est attendu puis rejoué, sans rien perdre');
+
+    // un réseau trop lent : donné pour perdu au bout de 45 minutes, puis rattrapé au relevé s'il est sorti depuis
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-3', maintenant: true, reseaux: ['youtube'] }] });
+    egal(r.code, 400, 'la pub 3 est déjà sortie sur YouTube : elle ne s\'y programme pas une seconde fois');
+    await mettre(p3.id, (x) => { x.etat = 'envoi'; x.envoye_le = new Date(Date.now() - 50 * 60000).toISOString(); delete x.publie_le; x.resultats = {}; });
+    WPX.statuts.pst_2 = { INSTAGRAM: { deliveryStatus: 'SENDING' } };
+    await passe();
+    pp = await postR(p3.id);
+    egal([pp.etat, pp.resultats.instagram.message, pp.resultats.youtube.ok], ['partielle', 'WoopSocial n\'a pas fini en 45 minutes', true], 'un réseau toujours en cours après 45 minutes : donné pour perdu, les autres sont gardés');
+    delete WPX.statuts.pst_2;
+    WPX.mesures.pst_2 = { TIKTOK: { views: 5200, likes: 310, comments: 12, shares: 40, saves: 9 }, INSTAGRAM: { views: 800, reactions: 55 } };
+    await mettre(p3.id, (x) => { x.publie_le = new Date(Date.now() - 2 * 3600000).toISOString(); });
+    await passe();
+    pp = await postR(p3.id);
+    rx = await vueR();
+    egal([pp.etat, pp.erreur, pp.resultats.instagram, pp.releves, pp.stats.tiktok.vues, pp.stats.tiktok.enregistrements, pp.stats.instagram.likes, pp.stats.youtube, rx.pubs[2].libres, rx.bilan.reseaux.tiktok.vues >= 5200],
+      ['publiee', null, { ok: true, lien: 'https://instagram.test/post/pst_2', message: null }, 1, 5200, 9, 55, undefined, [], true], 'au relevé : les chiffres de chaque réseau (les « réactions » comptent comme des j\'aime, un réseau sans chiffre reste vide), et Instagram, sorti entre-temps, est rattrapé : il ne sera pas republié');
+
+    // la clé est révoquée chez WoopSocial pendant qu'une publication est en route : elle est peut-être sortie. La tour
+    // la garde en route avec la raison, puis s'arrête en prévenant de vérifier avant de reprogrammer
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['tiktok'] }] });
+    const p2e = r.d.boutique.reseaux.posts.find((x) => x.pub === 2 && x.etat === 'programmee');
+    await aLHeure(p2e.id);
+    WPX.statuts.pst_6 = { TIKTOK: { deliveryStatus: 'SENDING' } };
+    await passe();
+    WPX.revoquee = true;
+    await passe();
+    pp = await postR(p2e.id);
+    egal([pp.etat, pp.woop.post, pp.note], ['envoi', 'pst_6', 'WoopSocial refuse ta clé : recolle-la dans les Réglages du Comptoir.'], 'la clé ne passe plus pendant l\'envoi : la publication reste en route, avec la raison');
+    await ilYA(p2e.id, 50);
+    await passe();
+    WPX.revoquee = false;
+    pp = await postR(p2e.id);
+    egal([pp.etat, pp.erreur, WPX.ranges.indexOf(pp.woop.media)], ['erreur', 'WoopSocial refuse ta clé : recolle-la dans les Réglages du Comptoir. Vérifie sur tes réseaux que la pub n\'est pas déjà sortie avant de reprogrammer.', -1], 'passé 45 minutes : arrêtée, en prévenant de vérifier ; sa vidéo n\'est pas rangée (on ne sait pas où en est TikTok)');
+    delete WPX.statuts.pst_6;
+
+    // WoopSocial reste saturé (429 encore après les attentes) au moment de créer la publication : il n'a rien créé,
+    // l'envoi est remis au passage suivant avec la vidéo déjà importée, sans chercher ni doubler
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['tiktok'] }] });
+    const p2f = r.d.boutique.reseaux.posts.find((x) => x.pub === 2 && x.etat === 'programmee');
+    await aLHeure(p2f.id);
+    WPX.sature = true;
+    await passe();
+    WPX.sature = false;
+    pp = await postR(p2f.id);
+    egal([pp.etat, /Envoi remis au prochain passage/.test(pp.note), pp.woop.media, WPX.posts.length, WPX.ranges.indexOf(pp.woop.media)], ['programmee', true, 'med_8', 6, -1], 'WoopSocial saturé au moment de créer : rien n\'est créé, l\'envoi est remis, la vidéo importée est gardée pour l\'essai suivant');
+    await passe(); await passe();
+    pp = await postR(p2f.id);
+    egal([pp.etat, pp.essais, pp.woop.media, WPX.medias.length, WPX.posts.length], ['publiee', 2, 'med_8', 8, 7], 'au passage suivant, elle part avec la même vidéo : une seule publication');
+
+    // les deux services branchés : la boutique choisit ; changer de service ne touche pas aux publications sorties
+    await api('POST', { op: 'cle_uploadpost', cle: 'up-bonne-cle-9876543210-abcdef' });
+    rx = await vueR();
+    egal([rx.services, rx.service, rx.connecte], [{ woopsocial: true, uploadpost: true }, 'woopsocial', true], 'upload-post branché en plus : la boutique reste sur WoopSocial');
+    r = await api('POST', { op: 'reseaux_regler', id, reglage: { service: 'uploadpost' } });
+    rx = r.d.boutique.reseaux;
+    egal([rx.service, rx.manque[0], rx.reglage.projet, rx.posts.filter((x) => x.etat === 'publiee').length], ['uploadpost', 'Choisis le profil upload-post de cette boutique.', 'prj_1', 6], 'passer la boutique sur upload-post : il lui faut son profil upload-post ; le profil WoopSocial et les publications sorties restent');
+    r = await api('POST', { op: 'reseaux_regler', id, reglage: { service: 'woopsocial' } });
+    egal([r.d.boutique.reseaux.service, r.d.boutique.reseaux.manque, r.d.boutique.reseaux.reglage.plateformes], ['woopsocial', [], ['tiktok', 'instagram', 'youtube']], 'et revenir à WoopSocial : tout est encore en place');
+    // débrancher : pas tant qu'une publication doit partir par ce service ; l'autre service, lui, se débranche
+    await db.update('hq_boutiques', { videos: { plan: planR, tournage: { etat: 'pret', pubs: Object.fromEntries(Object.entries(pubsM).map(([n, x]) => [n, Object.assign({}, x, { video: x.video.replace(serie, 'aa11bb22') })])), fini_le: new Date().toISOString() } } }, { eq: { id } });
+    [1, 2, 3].forEach((n) => STOCK.set('b/' + id + '/videos/aa11bb22-' + n + '-video.mp4', Buffer.alloc(3000, n)));
+    await api('POST', { op: 'reseaux_ecrire', id });
+    r = await api('POST', { op: 'reseaux_programmer', id, tout: true });
+    egal([r.code, (await api('POST', { op: 'cle_woopsocial_supprimer' })).code, (await api('POST', { op: 'cle_uploadpost_supprimer' })).code], [200, 409, 200], 'une nouvelle série programmée par WoopSocial : il ne se débranche pas, upload-post oui');
+    for (const x of (await etatR()).posts.filter((y) => y.etat === 'programmee')) await api('POST', { op: 'reseaux_annuler', id, post: x.id });
+    r = await api('POST', { op: 'cle_woopsocial_supprimer' });
+    rx = await vueR();
+    egal([r.code, rx.connecte, rx.service, rx.woop, !!(await db.one('hq_createurs', { eq: { id: b.createur_id } })).secrets.woopsocial], [200, false, 'woopsocial', null, false], 'les publications annulées, WoopSocial se débranche');
+    egal([WOOP.empreinte(' Bonjour \n'), WOOP.empreinte('Bonjour'), WOOP.empreinte('bonjour') === WOOP.empreinte('Bonjour'), WOOP.ID.test('prj_1'), WOOP.ID.test('a b'), WOOP.ID.test('../x')], [WOOP.empreinte('Bonjour'), WOOP.empreinte('Bonjour'), false, true, false, false], 'l\'empreinte d\'un texte ne tient pas aux espaces du bord ; un identifiant n\'a ni espace ni barre');
+    // retrouver une publication dont la réponse s'est perdue : au média d'abord, sinon au texte dans la fenêtre de
+    // l'envoi (jamais une publication déjà suivie) ; une liste trop longue ne permet pas de conclure
+    {
+      const depuis = new Date().toISOString(), pages = [];
+      const item = (postId, texte, media, quand) => ({ postId, socialAccountId: 'sa_ig', createdAt: quand || depuis, content: [{ text: texte, media: media ? [{ type: 'MEDIA_LIBRARY', mediaId: media }] : [] }] });
+      WOOP.forcer(async (url) => {
+        const u = new URL(url), k = Number(u.searchParams.get('cursor') || 0);
+        pages.push(u.search);
+        return { ok: true, status: 200, headers: { get: () => null }, text: async () => JSON.stringify(typeof WPX.liste === 'function' ? WPX.liste(k) : { socialAccountPosts: WPX.liste[k] || [], nextCursor: k + 1 < WPX.liste.length ? String(k + 1) : undefined }) };
+      }, 2);
+      const cherche = (o) => WOOP.retrouver('k', Object.assign({ projet: 'prj_1', compte: 'sa_ig', media: 'med_9', empreinte: WOOP.empreinte('Le texte parti'), depuis }, o));
+      WPX.liste = [[item('pst_a', 'Le texte parti', 'med_1'), item('pst_b', 'Autre chose', 'med_2')], [item('pst_c', 'Peu importe', 'med_9')]];
+      egal([await cherche(), pages.length, /projectId=prj_1&socialAccountId=sa_ig&limit=100$/.test(pages[0]), /cursor=1$/.test(pages[1])], [{ id: 'pst_c' }, 2, true, true], 'retrouvée à son média, en page 2 : le média l\'emporte sur un texte identique vu plus tôt');
+      WPX.liste = [[item('pst_a', ' Le texte parti ', null), item('pst_b', 'Le texte parti', null, new Date(Date.now() - 3 * 3600000).toISOString())]];
+      egal([await cherche(), await cherche({ sauf: ['pst_a'] }), await cherche({ empreinte: null })], [{ id: 'pst_a' }, { id: null }, { id: null }], 'le média déjà rangé : retrouvée à son texte, dans la fenêtre de l\'envoi ; pas une publication déjà suivie, ni une vieille de trois heures');
+      WPX.liste = (k) => ({ socialAccountPosts: [item('pst_z' + k, 'Sans rapport', 'med_0')], nextCursor: String(k + 1) });
+      egal(await cherche(), { inconnu: true }, 'une liste sans fin : on ne sait pas, donc on ne renvoie rien à l\'aveugle');
+      WOOP.forcer(fauxWoop, 2);
+    }
+    // on remet la boutique comme avant ce chapitre
+    [1, 2, 3].forEach((n) => { ['video.mp4', 'vignette.jpg', 'sous-titres.srt'].forEach((f) => STOCK.delete('b/' + id + '/videos/' + serie + '-' + n + '-' + f)); STOCK.delete('b/' + id + '/videos/aa11bb22-' + n + '-video.mp4'); });
+    await db.update('hq_boutiques', { videos: videosAvant, reseaux: reseauxAvant }, { eq: { id } });
     await db.update('hq_createurs', { secrets: moiAvant.secrets }, { eq: { id: b.createur_id } });
   }
 

@@ -38,6 +38,7 @@ const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
 const RU = require('../lib/comptoir/equipe/rushes');
 const RX = require('../lib/comptoir/equipe/reseaux');
+const WOOP = require('../lib/comptoir/woopsocial');
 const SAV = require('../lib/comptoir/equipe/sav');
 const AP = require('../lib/comptoir/equipe/appro');
 const PI = require('../lib/comptoir/pilotage');
@@ -97,6 +98,13 @@ async function majProfils(db, c, profil) {
   Object.keys(pages).forEach((k) => { if (!r.profils.some((x) => x.username === k)) delete pages[k]; });
   up.comptoir = { plan: r.plan, limite: r.limite, profils: r.profils, pages, maj_le: iso() };
   await db.update('hq_createurs', { secrets: Object.assign({}, c.secrets || {}, { uploadpost: up }), updated_at: iso() }, { eq: { id: c.id } });
+  return db.one('hq_createurs', { eq: { id: c.id } });
+}
+/* ── WoopSocial : les projets du compte et leurs comptes reliés, gardés à côté de la clé ── */
+async function majWoop(db, c) {
+  const lu = await RX.lireWoop(c);
+  const wo = Object.assign({}, (c.secrets || {}).woopsocial, { comptoir: lu });
+  await db.update('hq_createurs', { secrets: Object.assign({}, c.secrets || {}, { woopsocial: wo }), updated_at: iso() }, { eq: { id: c.id } });
   return db.one('hq_createurs', { eq: { id: c.id } });
 }
 // la page d'upload-post où relier ses comptes (48 heures), avec le retour au Comptoir
@@ -241,7 +249,7 @@ async function lecture(req, res, db, q) {
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
     const trente = Date.now() - 30 * 86400000;
     return json(res, 200, {
-      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), claude_etat: PRET.etatClaude(c).etat, claude_fin: ((c.secrets || {}).claude || {}).fin || null, catalogue_fr: CAT.traductionAllumee(c), selection: CAT.selectionDe(c).length, fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, pouls: POULS.branche(c), pouls_fin: ((c.secrets || {}).scrapecreators || {}).fin || null, uploadpost: RX.connecte(c), uploadpost_fin: ((c.secrets || {}).uploadpost || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
+      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), claude_etat: PRET.etatClaude(c).etat, claude_fin: ((c.secrets || {}).claude || {}).fin || null, catalogue_fr: CAT.traductionAllumee(c), selection: CAT.selectionDe(c).length, fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, pouls: POULS.branche(c), pouls_fin: ((c.secrets || {}).scrapecreators || {}).fin || null, uploadpost: RX.branche(c, 'uploadpost'), uploadpost_fin: ((c.secrets || {}).uploadpost || {}).fin || null, woopsocial: RX.branche(c, 'woopsocial'), woopsocial_fin: ((c.secrets || {}).woopsocial || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
       poles: K.POLES,
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
       chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm, retractations: nr },
@@ -675,16 +683,48 @@ async function action(req, res, db, e) {
     c = await majProfils(db, c).catch(() => c);
     return json(res, 200, { ok: true, uploadpost: true, uploadpost_fin: r.cle.slice(-4), profils: (((c.secrets || {}).uploadpost || {}).comptoir || {}).profils || [] });
   }
-  if (op === 'cle_uploadpost_supprimer') {
+  // WoopSocial : la clé du compte, ses projets et leurs comptes reliés. Rien n'est publié ici.
+  if (op === 'cle_woopsocial') {
+    const r = await WOOP.essayerCle(e.cle);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    const secrets = Object.assign({}, c.secrets || {}, { woopsocial: Object.assign(SEC.chiffrer(r.cle, 'woopsocial:' + c.id), { comptoir: { projets: r.projets, maj_le: iso() } }) });
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'WoopSocial branché (Comptoir)', 'se termine par ' + r.cle.slice(-4)), updated_at: iso() }, { eq: { id: c.id } });
+    const relies = r.projets.reduce((n, p) => n + RX.ORDRE.reduce((m, rs) => m + p.comptes[rs].filter((a) => a.relie).length, 0), 0);
+    return json(res, 200, { ok: true, woopsocial: true, woopsocial_fin: r.cle.slice(-4), projets: r.projets.length, comptes: relies });
+  }
+  if (op === 'cle_woopsocial_supprimer' || op === 'cle_uploadpost_supprimer') {
+    // un service ne se débranche pas tant qu'une publication doit partir, ou est en route, par lui
+    const sv = op === 'cle_woopsocial_supprimer' ? 'woopsocial' : 'uploadpost';
     const attente = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,reseaux', limit: 200 }).catch(() => []);
-    if (attente.some((x) => ((x.reseaux || {}).posts || []).some((p) => p.etat === 'programmee' || p.etat === 'envoi'))) return json(res, 409, { erreur: 'Des publications sont programmées : annule-les d\'abord (onglet Réseaux de la boutique).' });
+    if (attente.some((x) => ((x.reseaux || {}).posts || []).some((p) => (p.etat === 'envoi' && (p.service || 'uploadpost') === sv) || (p.etat === 'programmee' && RX.serviceDe(c, x) === sv)))) return json(res, 409, { erreur: 'Des publications sont programmées : annule-les d\'abord (onglet Réseaux de la boutique).' });
+    if (sv === 'woopsocial') {
+      const secrets = Object.assign({}, c.secrets || {}); delete secrets.woopsocial;
+      await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'WoopSocial retiré (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
+      return json(res, 200, { ok: true, woopsocial: false });
+    }
     const secrets = Object.assign({}, c.secrets || {}); delete secrets.uploadpost;
     await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'upload-post retiré (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
     return json(res, 200, { ok: true, uploadpost: false });
   }
   if (op === 'reseaux_profils' || op === 'reseaux_creer_profil' || op === 'reseaux_connecter') {
-    if (!RX.connecte(c)) return json(res, 409, { erreur: 'Branche d\'abord upload-post (Réglages du Comptoir).' });
+    const sv = e.service === 'woopsocial' ? 'woopsocial' : 'uploadpost';
+    if (!RX.branche(c, sv)) return json(res, 409, { erreur: 'Branche d\'abord ' + RX.SERVICES[sv] + ' (Réglages du Comptoir).' });
     try {
+      if (sv === 'woopsocial') {
+        if (op === 'reseaux_connecter') {
+          // la page où Louis relie lui-même un compte ; WoopSocial le ramène ensuite au Comptoir, sans aucun jeton
+          const hote = String(req.headers['x-forwarded-host'] || req.headers.host || '').replace(/[^a-z0-9.:-]/gi, '');
+          return json(res, 200, { ok: true, url: await WOOP.lienConnexion(WOOP.cle(c), String(e.projet || ''), String(e.reseau || ''), 'https://' + hote + '/comptoir') });
+        }
+        let cree = null;
+        if (op === 'reseaux_creer_profil') {
+          const nom = String(e.nom || '').replace(/\s+/g, ' ').trim();
+          if (nom.length < 2 || nom.length > 60) return json(res, 400, { erreur: 'Nom du profil : 2 à 60 caractères.' });
+          cree = await WOOP.creerProjet(WOOP.cle(c), nom);
+        }
+        c = await majWoop(db, c);
+        return json(res, 200, { ok: true, projets: (((c.secrets || {}).woopsocial || {}).comptoir || {}).projets || [], cree: cree ? cree.id : null });
+      }
       if (op === 'reseaux_connecter') {
         // la page d'upload-post où Louis relie lui-même ses comptes (la tour ne voit jamais ses mots de passe)
         const hote = String(req.headers['x-forwarded-host'] || req.headers.host || '').replace(/[^a-z0-9.:-]/gi, '');
@@ -951,14 +991,23 @@ async function action(req, res, db, e) {
     }
   }
   // Yann, les réseaux : régler la boutique, écrire ou corriger les textes, programmer, annuler, suivre
-  if (/^reseaux_(regler|ecrire|corriger|programmer|annuler|avancer)$/.test(op)) {
+  if (/^reseaux_(regler|retour|ecrire|corriger|programmer|annuler|avancer)$/.test(op)) {
     try {
       let extra = {};
       if (op === 'reseaux_regler') {
-        b = await RX.regler(db, b, e.reglage);
+        b = await RX.regler(db, b, e.reglage, c);
         // le profil choisi : ses Pages Facebook sont relues (une seule fois par changement)
         const r = RX.reglageDe(b);
-        if (r.profil && RX.connecte(c) && (e.reglage || {}).profil !== undefined) c = await majProfils(db, c, r.profil).catch(() => c);
+        if (r.profil && RX.branche(c, 'uploadpost') && (e.reglage || {}).profil !== undefined) c = await majProfils(db, c, r.profil).catch(() => c);
+      } else if (op === 'reseaux_retour') {
+        // Louis revient de la page où il a relié un compte chez WoopSocial : ses comptes sont relus, et le réseau
+        // qu'il vient de relier pour cette boutique est coché (il peut le décocher)
+        if (!RX.branche(c, 'woopsocial')) return json(res, 409, { erreur: 'Branche d\'abord WoopSocial (Réglages du Comptoir).' });
+        c = await majWoop(db, c);
+        const r = RX.reglageDe(b), rs = String(e.reseau || '');
+        const relie = RX.ORDRE.indexOf(rs) >= 0 && !!RX.compteDe(c, b, rs);
+        if (relie && r.plateformes.indexOf(rs) < 0) b = await RX.regler(db, b, { plateformes: r.plateformes.concat(rs) }, c);
+        extra = { relie };
       } else if (op === 'reseaux_ecrire') { const r = await RX.ecrire(db, c, b, { refaire: e.refaire === true, cle: e.cle ? String(e.cle) : null }); b = r.b; extra = { ecrites: r.ecrites, cout: r.cout }; }
       else if (op === 'reseaux_corriger') b = await RX.corriger(db, b, String(e.cle || ''), String(e.reseau || ''), e.texte);
       else if (op === 'reseaux_programmer') { const r = await RX.programmer(db, c, b, e); if (r.code !== 200) return json(res, r.code, { erreur: r.erreur }); b = r.b; extra = { programmees: r.crees.length }; }
