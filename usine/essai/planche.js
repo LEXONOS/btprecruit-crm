@@ -16,9 +16,10 @@ async function principal() {
   const rendus = path.resolve(arg('rendus', 'rendus')), pubs = path.resolve(arg('pubs', 'pubs')), sortie = path.resolve(arg('sortie', 'planche.jpg'));
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'planche-'));
   const cases = [];
+  // (toutes les cases au même format de couleur : une case différente ferait repartir la grille de zéro)
   const caseDe = async (entree, avant) => {
     const out = path.join(dir, 'c-' + String(cases.length + 1).padStart(2, '0') + '.jpg');
-    await lancer('ffmpeg', ['-y', '-loglevel', 'error'].concat(avant || [], ['-i', entree, '-frames:v', '1', '-vf', 'scale=' + L + ':' + H + ':force_original_aspect_ratio=decrease:flags=lanczos,pad=' + L + ':' + H + ':(ow-iw)/2:(oh-ih)/2:color=white', '-q:v', '3', out]));
+    await lancer('ffmpeg', ['-y', '-loglevel', 'error'].concat(avant || [], ['-i', entree, '-frames:v', '1', '-vf', 'scale=' + L + ':' + H + ':force_original_aspect_ratio=decrease:flags=lanczos,pad=' + L + ':' + H + ':(ow-iw)/2:(oh-ih)/2:color=white,format=yuv420p', '-pix_fmt', 'yuvj420p', '-q:v', '3', out]));
     cases.push(out);
   };
   for (const f of ['fixe/pack-1.jpg', 'fixe/pack-2.jpg', 'fixe/pack-3.jpg', 'fixe/pack-4.jpg', 'fixe/controle-face.jpg', 'fixe/controle-34.jpg', 'tour/vignette.jpg']) if (fs.existsSync(path.join(rendus, f))) await caseDe(path.join(rendus, f));
