@@ -33,6 +33,8 @@ const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
 const RU = require('../lib/comptoir/equipe/rushes');
 const RX = require('../lib/comptoir/equipe/reseaux');
+const SAV = require('../lib/comptoir/equipe/sav');
+const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
 const { open } = require('../lib/db');
@@ -83,6 +85,20 @@ async function lienConnexionReseaux(c, profil, retour) {
   return d.access_url;
 }
 
+/* ── un fil du service client, tel que la page le montre ── */
+async function vueFil(db, c, b, racine) {
+  const messages = await SAV.messagesDuFil(db, racine);
+  const f = await SAV.faits(db, b, racine, messages);
+  const s = racine.sav || {};
+  return {
+    fil: SAV.resumeFil(racine, messages.slice(1), b.nom), messages: messages.map(SAV.vueMessage),
+    sav: { categorie: s.categorie || null, categorie_nom: s.categorie_nom || null, resume: s.resume || null, urgence: s.urgence || null, besoin_louis: s.besoin_louis !== false, raison_louis: s.raison_louis || null, a_faire: s.a_faire || [], controle: s.controle || [],
+      brouillon: s.brouillon ? { sujet: s.brouillon.sujet, texte: s.brouillon.texte, consigne: s.brouillon.consigne || null } : null, erreur: s.erreur || null, note_boite: s.note_boite || null, envois: s.envois || [] },
+    faits: { commandes: f.commandes, autre_email: f.commandes_d_un_autre_email, introuvables: f.commandes_introuvables, politique: f.politique, liens: f.liens },
+    boite: MAIL.branchee(), signature: SAV.signature(b, c, false)
+  };
+}
+
 /* ── les boutiques du compte ── */
 async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
 async function vue(db, c, b) {
@@ -90,16 +106,20 @@ async function vue(db, c, b) {
   const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
-  const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' } }).catch(() => 0);
+  const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
   const nr = await db.count('hq_comptoir_retractations', { eq: { boutique_id: b.id, statut: 'recue' } }).catch(() => 0);
   const urlBoutique = b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null;
   const reseaux = RX.publique(b, c, urlBoutique);
   reseaux.visites = reseaux.posts.length ? await RX.visites(db, b) : {};
-  return K.publique(b, {
+  const out = K.publique(b, {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux,
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
+  // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
+  const alma = out.chaine.find((x) => x.id === 'sav');
+  if (alma) { alma.etat = nm ? 'en_cours' : 'fait'; alma.note = nm ? nm + ' conversation' + (nm > 1 ? 's' : '') + ' à traiter' : null; }
+  return out;
 }
 async function contexteApercu(db, c, b) {
   const pub = await PUB.lireEtat(db);
@@ -164,7 +184,7 @@ async function lecture(req, res, db, q) {
     const chemins = liste.map((b) => K.resume(b).image).filter(Boolean);
     const liens = await IM.liens(chemins, 6 * 3600).catch(() => ({}));
     const cmd = await db.select('hq_commandes', { eq: { createur_id: c.id }, order: ['created_at.desc'], limit: 200, select: 'id,boutique_id,statut,montant,test,created_at' });
-    const nm = await db.count('hq_comptoir_messages', { eq: { createur_id: c.id, statut: 'nouveau' } }).catch(() => 0);
+    const nm = await db.count('hq_comptoir_messages', { eq: { createur_id: c.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
     const nr = await db.count('hq_comptoir_retractations', { eq: { createur_id: c.id, statut: 'recue' } }).catch(() => 0);
     const vendeur = await PUB.vendeurDe(db, c);
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
@@ -234,13 +254,27 @@ async function lecture(req, res, db, q) {
       retractations: rets
     });
   }
+  // Les messages des clients, rangés en fils (un client, une boutique, une conversation) : ceux qui attendent d'abord
   if (q.op === 'messages') {
     const filtre = { createur_id: c.id };
     if (okId(q.id)) filtre.boutique_id = Number(q.id);
-    const liste = await db.select('hq_comptoir_messages', { eq: filtre, order: ['created_at.desc'], limit: 300 });
+    const liste = await db.select('hq_comptoir_messages', { eq: filtre, order: ['id.desc'], limit: 600 });
     const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom' });
     const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
-    return json(res, 200, { messages: liste.map((x) => Object.assign({}, x, { boutique: noms[x.boutique_id] || '' })) });
+    const suites = {};
+    liste.filter((m) => m.fil).forEach((m) => { (suites[m.fil] = suites[m.fil] || []).unshift(m); });
+    const fils = liste.filter((m) => !m.fil).map((r) => SAV.resumeFil(r, suites[r.id], noms[r.boutique_id]));
+    const rang = (f) => (f.statut === 'clos' ? 3 : f.attend ? (f.urgence === 'haute' ? 0 : 1) : 2);
+    fils.sort((x, y) => rang(x) - rang(y) || Date.parse(y.dernier_le) - Date.parse(x.dernier_le));
+    return json(res, 200, { fils: fils.slice(0, 200), categories: SAV.CATEGORIES, boite: MAIL.branchee(), auto: !!(c.reglages || {}).comptoir_sav_auto, attente: fils.filter((f) => f.attend).length });
+  }
+  // Un fil entier : ses messages, les faits qu'Alma a sous les yeux, son tri et son brouillon
+  if (q.op === 'fil') {
+    const racine = okId(q.id) ? await db.one('hq_comptoir_messages', { eq: { id: Number(q.id), createur_id: c.id } }) : null;
+    if (!racine || racine.fil) return json(res, 404, { erreur: 'conversation introuvable' });
+    const b = await db.one('hq_boutiques', { eq: { id: racine.boutique_id, createur_id: c.id } });
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    return json(res, 200, await vueFil(db, c, b, racine));
   }
   return json(res, 400, { erreur: 'opération inconnue' });
 }
@@ -482,6 +516,25 @@ async function action(req, res, db, e) {
     if (['nouveau', 'lu', 'repondu', 'clos'].indexOf(e.statut) < 0) return json(res, 400, { erreur: 'statut inconnu' });
     await db.update('hq_comptoir_messages', { statut: e.statut, updated_at: iso() }, { eq: { id: m.id } });
     return json(res, 200, { ok: true });
+  }
+  // Alma : faire (re)préparer la réponse d'un fil, avec une consigne éventuelle ; envoyer la réponse relue par Louis
+  if (op === 'sav_preparer' || op === 'sav_envoyer') {
+    let racine = okId(e.fil) ? await db.one('hq_comptoir_messages', { eq: { id: Number(e.fil), createur_id: c.id } }) : null;
+    if (!racine || racine.fil) return json(res, 404, { erreur: 'conversation introuvable' });
+    const bq = await db.one('hq_boutiques', { eq: { id: racine.boutique_id, createur_id: c.id } });
+    if (!bq) return json(res, 404, { erreur: 'boutique introuvable' });
+    try {
+      if (op === 'sav_preparer') racine = (await SAV.analyser(db, c, bq, racine, { consigne: e.consigne ? String(e.consigne) : null })).racine;
+      else racine = (await SAV.envoyer(db, c, bq, racine, { sujet: e.sujet, texte: e.texte, par: 'louis' })).racine;
+      return json(res, 200, Object.assign({ ok: true }, await vueFil(db, c, bq, racine)));
+    } catch (x) {
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: x && (x.boite || x.cle) ? x.message : court(x.message, 300), boite: !!(x && x.boite) });
+    }
+  }
+  if (op === 'sav_auto') {
+    const actif = e.actif === true;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_sav_auto: actif }), journal: C.ligneJournal(c, actif ? 'Service client : Alma répond seule aux questions simples' : 'Service client : Alma prépare, Louis envoie'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, auto: actif });
   }
 
   let b = await maBoutique(db, c, e.id);

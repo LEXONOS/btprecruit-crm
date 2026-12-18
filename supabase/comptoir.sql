@@ -183,3 +183,14 @@ update storage.buckets
 -- Yann, les réseaux (décembre 2026, lib/comptoir/equipe/reseaux.js) : le réglage de la boutique (profil upload-post,
 -- réseaux, heure), les textes de chaque pub par réseau, les publications programmées et sorties, leurs chiffres
 alter table public.hq_boutiques add column if not exists reseaux jsonb;
+
+-- Alma, le service client (décembre 2026, lib/comptoir/equipe/sav.js) : les messages d'un client et les réponses qu'on
+-- lui fait se rangent en fils. Le premier message est la racine (fil vide) ; les suivants portent son identifiant.
+alter table public.hq_comptoir_messages add column if not exists fil bigint references public.hq_comptoir_messages (id) on delete cascade;
+alter table public.hq_comptoir_messages add column if not exists sens text not null default 'recu';          -- recu | envoye
+alter table public.hq_comptoir_messages add column if not exists canal text not null default 'formulaire';   -- formulaire | email
+alter table public.hq_comptoir_messages add column if not exists commande_id bigint;                         -- la commande retrouvée
+alter table public.hq_comptoir_messages add column if not exists sav jsonb;                                  -- le tri et le brouillon d'Alma
+alter table public.hq_comptoir_messages add column if not exists message_id text;                            -- l'identifiant de l'email (fil des réponses)
+create index if not exists hq_comptoir_messages_fil on public.hq_comptoir_messages (fil, id);
+create index if not exists hq_comptoir_messages_client on public.hq_comptoir_messages (boutique_id, email, id desc);

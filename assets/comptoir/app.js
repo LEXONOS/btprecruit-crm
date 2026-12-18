@@ -116,7 +116,7 @@
     const v = $('#vue');
     if (!v) return;
     if (S.vue === 'commandes') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Commandes</h1><p class="doux">Les paiements reçus sur toutes les boutiques. Marque l\'expédition avec le suivi : le client reçoit l\'email.</p></div><div id="retractations" hidden></div><div id="commandes" class="carte-blanche"><div class="chargement">Chargement…</div></div></div><aside id="tiroir" class="tiroir" hidden></aside>'; chargerCommandes(); return; }
-    if (S.vue === 'messages') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Messages</h1><p class="doux">Ce que les clients écrivent depuis la page Contact des boutiques. Réponds depuis ta boîte mail : le bouton prépare la réponse.</p></div><div id="messages" class="carte-blanche"><div class="chargement">Chargement…</div></div></div>'; chargerMessages(); return; }
+    if (S.vue === 'messages') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Messages</h1><p class="doux">Le service client de tes boutiques. Alma lit chaque message, retrouve la commande et prépare la réponse avec les faits sous les yeux : tu relis, tu envoies.</p></div><div id="messages" class="carte-blanche"><div class="chargement">Chargement…</div></div></div>'; S.filOuvert = null; S.fil = null; chargerMessages(); return; }
     if (S.vue === 'reglages') { v.innerHTML = vueReglages(); return; }
     if (S.vue === 'radar') { v.innerHTML = vueRadar(); chargerRadar(); return; }
     v.innerHTML = '<div class="atelier"><aside class="liste" id="liste" aria-label="Tes boutiques"></aside><section class="detail" id="detail"></section></div>';
@@ -306,10 +306,10 @@
       const refaire = e.etat === 'fait' && !e.bientot && !e.service && e.id !== 'mise_en_ligne' && (e.apres || b.statut !== 'fabrication');
       return '<li class="etape ' + esc(etat) + (courante ? ' courante' : '') + '" style="--c:' + esc(a.couleur) + '"' + (courante ? ' data-courante' : '') + '>' +
         '<span class="avatar" aria-hidden="true">' + (e.etat === 'fait' ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>' : esc(a.prenom[0])) + '</span>' +
-        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ({ attente: 'Prêt', en_cours: 'Publie', fait: 'Actif', erreur: 'Une publication arrêtée' }[e.etat] || e.etat) : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
+        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ((ETAT_SERVICE[e.id] || ETAT_SERVICE.reseaux)[e.etat] || e.etat) : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
         (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot || e.service ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
         (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') +
-        (e.service ? '<button class="mini" data-onglet="' + esc(e.id) + '" title="Ouvrir son onglet">Ouvrir</button>' : '') + '</li>';
+        (e.service ? (e.id === 'sav' ? '<a class="mini" href="#/messages" title="Ouvrir les messages des clients">Ouvrir</a>' : '<button class="mini" data-onglet="' + esc(e.id) + '" title="Ouvrir son onglet">Ouvrir</button>') : '') + '</li>';
     };
     const av = b.avancement || {}, ancien = $('.chaine', z), garde = ancien ? ancien.scrollLeft : 0;
     z.innerHTML = '<div class="chaine-tete"><span class="doux petit">' + (av.missions || 0) + ' missions faites sur ' + (av.total_missions || b.chaine.length) + ' · IA ' + usd(b.cout_usd || 0) + '</span><button type="button" class="btn petit" data-action="ouvrir-dossier">Le dossier de la marque</button></div>' +
@@ -694,6 +694,11 @@
   }
 
   /* ── les commandes ── */
+  // les services permanents ne se « terminent » pas : ils disent où ils en sont
+  const ETAT_SERVICE = {
+    reseaux: { attente: 'Prêt', en_cours: 'Publie', fait: 'Actif', erreur: 'Une publication arrêtée' },
+    sav: { attente: 'Prête', en_cours: 'Des clients attendent', fait: 'À jour', erreur: 'À voir' },
+  };
   const STATUT_CMD_CLASSE = { payee: 'bleu', preparation: 'jaune', expediee: 'vert', livree: 'vert-plein', remboursee: 'gris', annulee: 'gris' };
   function tableCommandes(liste, dansBoutique) {
     if (!liste.length) return '<div class="vide"><p>Pas encore de commande.' + (dansBoutique ? ' Elles arrivent ici dès que les ventes sont ouvertes.' : '') + '</p></div>';
@@ -782,17 +787,80 @@
   }
 
   /* ── les messages des clients ── */
-  async function chargerMessages() {
+  /* ── Alma, le service client : les conversations, les faits de la commande, la réponse préparée, l'envoi ── */
+  const SAV_STATUT = { nouveau: ['À traiter', 'bleu'], lu: ['Lu', 'gris'], repondu: ['Répondu', 'vert'], clos: ['Classé', 'gris'] };
+  function ligneFil(f) {
+    const st = SAV_STATUT[f.statut] || [f.statut, 'gris'], ouvert = S.filOuvert === f.id;
+    return '<li class="fil ' + esc(f.statut) + (f.attend ? ' attend' : '') + (ouvert ? ' ouvert' : '') + '" data-fil="' + f.id + '">' +
+      '<button type="button" class="fil-tete" data-action="fil-ouvrir" data-id="' + f.id + '" aria-expanded="' + ouvert + '">' +
+      '<span class="fil-qui"><strong>' + esc(f.nom || f.email) + '</strong><span class="doux petit">' + esc(f.boutique) + (f.commande ? ' · ' + esc(f.commande) : '') + ' · ' + esc(quand(f.dernier_le)) + (f.nb > 1 ? ' · ' + f.nb + ' messages' : '') + '</span></span>' +
+      '<span class="fil-pills">' + (f.urgence === 'haute' && f.attend ? '<span class="pill rouge">Urgent</span>' : '') + (f.categorie_nom ? '<span class="pill contour">' + esc(f.categorie_nom) + '</span>' : (f.attend ? '<span class="pill contour">Alma lit…</span>' : '')) +
+      (f.par_alma ? '<span class="pill contour" title="Alma a répondu seule dans cette conversation">Alma a répondu</span>' : '') + '<span class="pill ' + st[1] + '">' + esc(f.attend && f.statut !== 'nouveau' ? 'À traiter' : st[0]) + '</span></span>' +
+      '<span class="fil-resume">' + esc(f.resume || f.extrait) + '</span></button>' +
+      (ouvert ? '<div class="fil-corps" id="fil-corps">' + (S.fil && S.fil.fil.id === f.id ? corpsFil(S.fil) : '<div class="chargement">Alma ouvre le dossier…</div>') + '</div>' : '') + '</li>';
+  }
+  function corpsFil(d) {
+    const f = d.fil, s = d.sav, b = s.brouillon;
+    let h = '<div class="fil-messages">' + d.messages.map((m) => '<div class="bulle ' + (m.sens === 'envoye' ? 'nous' : 'client') + '"><span class="doux petit">' + (m.sens === 'envoye' ? (m.par === 'alma' ? 'Alma (seule)' : 'Toi') : esc(f.nom || 'Client')) + ' · ' + esc(quand(m.created_at)) + (m.canal === 'email' && m.sens !== 'envoye' ? ' · par email' : '') + '</span><p>' + esc(m.texte) + '</p></div>').join('') + '</div>';
+    // les faits qu'Alma a sous les yeux
+    const cmds = d.faits.commandes || [];
+    h += '<div class="fil-faits"><p class="surtitre">Les faits</p>' + (cmds.length ? cmds.map((c) => '<div class="fait"><strong>' + esc(c.numero) + '</strong> <span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || 'gris') + '">' + esc(c.etat) + '</span>' + (c.test ? ' <span class="pill contour">test</span>' : '') + (c.en_retard ? ' <span class="pill rouge">en retard</span>' : '') +
+      '<br><span class="petit">' + esc(c.articles.join(', ')) + ' · ' + esc(c.montant) + ' · passée ' + esc(c.passee_le) + '</span>' +
+      (c.livraison_annoncee ? '<br><span class="petit doux">Livraison annoncée ' + esc(c.livraison_annoncee) + '</span>' : '') +
+      (c.suivi ? '<br><span class="petit">Suivi ' + esc(c.suivi.transporteur || '') + ' ' + (c.suivi.lien ? '<a href="' + esc(c.suivi.lien) + '" target="_blank" rel="noopener">' + esc(c.suivi.numero) + '</a>' : esc(c.suivi.numero)) + '</span>' : '') +
+      (c.retractation ? '<br><span class="petit rouge-texte">Rétractation reçue ' + esc(c.retractation.recue_le) + '</span>' : '') + '</div>').join('')
+      : '<p class="petit doux">Aucune commande avec cet email dans cette boutique.</p>') +
+      ((d.faits.autre_email || []).length ? '<p class="petit rouge-texte">La commande ' + esc(d.faits.autre_email.join(', ')) + ' existe, mais avec un autre email : Alma ne lui en dit rien.</p>' : '') +
+      ((d.faits.introuvables || []).length ? '<p class="petit doux">Numéro cité introuvable : ' + esc(d.faits.introuvables.join(', ')) + '.</p>' : '') + '</div>';
+    if (s.note_boite) h += '<p class="petit doux">' + esc(s.note_boite) + '</p>';
+    if (f.statut === 'clos') return h + '<div class="message-actions"><button type="button" class="btn petit" data-action="fil-statut" data-id="' + f.id + '" data-statut="nouveau">Rouvrir</button></div>';
+    // ce qu'Alma dit à Louis, puis la réponse à relire
+    if (s.resume || s.raison_louis || (s.a_faire || []).length) h += '<div class="fil-note"><p class="surtitre">Alma</p>' + (s.resume ? '<p>' + esc(s.resume) + '</p>' : '') + (s.raison_louis ? '<p class="petit ' + ((s.controle || []).length ? 'rouge-texte' : 'doux') + '">' + esc(s.raison_louis) + '</p>' : '') +
+      ((s.a_faire || []).length ? '<ul class="petit">' + s.a_faire.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</div>';
+    if (s.erreur) h += '<p class="petit rouge-texte">' + esc(s.erreur) + '</p>';
+    if (b) {
+      h += '<form class="fil-reponse" data-form="sav-envoyer" data-fil="' + f.id + '"><label class="champ"><span>Objet</span><input name="sujet" maxlength="120" value="' + esc(b.sujet || '') + '"></label>' +
+        '<label class="champ"><span>Réponse <em>relis, corrige, envoie</em></span><textarea name="texte" rows="9" maxlength="6000">' + esc(b.texte || '') + '</textarea></label>' +
+        '<p class="petit doux">Signée « ' + esc(String(d.signature || '').trim()) + ' », envoyée par la boîte de la tour au nom de la boutique. La réponse du client reviendra ici.</p>' +
+        '<div class="message-actions">' + (d.boite ? '<button type="submit" class="btn noir">Envoyer</button>' : '<button type="button" class="btn noir" data-action="fil-copier">Copier la réponse</button><a class="btn" data-action="fil-mailto" href="mailto:' + esc(f.email) + '">Ouvrir ma boîte mail</a>') +
+        '<button type="button" class="btn fantome" data-action="fil-statut" data-id="' + f.id + '" data-statut="clos">Classer sans répondre</button></div>' +
+        (d.boite ? '' : '<p class="petit rouge-texte">La boîte mail de la tour n\'est pas branchée : copie la réponse et envoie-la depuis ta boîte.</p>') + '</form>';
+    } else if (f.attend) h += '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>Alma prépare la réponse…</p></div>';
+    h += '<form class="fil-consigne" data-form="sav-consigne" data-fil="' + f.id + '"><label class="champ"><span>Une consigne pour Alma <em>facultatif</em></span><input name="consigne" maxlength="400" placeholder="Ex. propose-lui un renvoi à nos frais, ou réponds plus court"></label><button type="submit" class="btn petit">' + (b ? 'Refaire la réponse' : 'Préparer une réponse') + '</button>' +
+      (!b && !f.attend ? '<button type="button" class="btn fantome petit" data-action="fil-statut" data-id="' + f.id + '" data-statut="clos">Classer</button>' : '') + '</form>';
+    return h;
+  }
+  function rendreFils() {
+    const z = $('#messages');
+    if (!z || !S.sav) return;
+    const d = S.sav;
+    const tete = '<label class="interrupteur sav-auto"><input type="checkbox" data-sav-auto' + (d.auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Alma répond seule aux questions simples <span class="doux">(où est ma commande, question avant achat), quand tout est vérifié. Le reste t\'attend toujours.</span></span></label>' +
+      (d.boite ? '' : '<p class="petit rouge-texte">La boîte mail de la tour n\'est pas branchée (HQ_MAIL_USER et HQ_MAIL_PASS dans Vercel) : Alma prépare les réponses, tu les envoies depuis ta boîte.</p>');
+    if (!d.fils.length) { z.innerHTML = tete + '<div class="vide"><p>Aucun message pour l\'instant. Ce que tes clients écrivent depuis la page Contact de tes boutiques, ou en répondant à tes emails, arrive ici.</p></div>'; return; }
+    z.innerHTML = tete + '<ul class="fils">' + d.fils.map(ligneFil).join('') + '</ul>';
+  }
+  async function chargerMessages(silence) {
     const z = $('#messages');
     try {
-      const r = await lire('messages');
-      S.messages = r.messages;
-      if (!r.messages.length) { z.innerHTML = '<div class="vide"><p>Aucun message pour l\'instant.</p></div>'; return; }
-      z.innerHTML = '<ul class="messages">' + r.messages.map((m) => '<li class="message-client ' + esc(m.statut) + '"><div class="message-tete"><strong>' + esc(m.nom || m.email) + '</strong><span class="doux petit">' + esc(m.boutique) + ' · ' + esc(quand(m.created_at)) + (m.commande ? ' · commande ' + esc(m.commande) : '') + '</span><span class="pill ' + (m.statut === 'nouveau' ? 'bleu' : 'gris') + '">' + esc({ nouveau: 'Nouveau', lu: 'Lu', repondu: 'Répondu', clos: 'Clos' }[m.statut] || m.statut) + '</span></div>' +
-        (m.sujet ? '<p class="message-sujet">' + esc(m.sujet) + '</p>' : '') + '<p class="message-texte">' + esc(m.texte) + '</p>' +
-        '<div class="message-actions"><a class="btn" href="mailto:' + esc(m.email) + '?subject=' + encodeURIComponent('Re: ' + (m.sujet || 'votre message') + (m.commande ? ' (' + m.commande + ')' : '')) + '" data-action="repondre" data-id="' + m.id + '">Répondre</a>' + (m.statut !== 'clos' ? '<button class="btn fantome" data-action="message-clos" data-id="' + m.id + '">Classer</button>' : '') + '</div></li>').join('') + '</ul>';
-    } catch (e) { z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
+      S.sav = await lire('messages');
+      if (S.vue === 'messages' && !(S.saleFil && silence)) rendreFils();
+      // Alma trie au passage régulier (5 minutes) : tant qu'une conversation attend son tri, on regarde de nouveau
+      clearTimeout(S.veilleSav);
+      if (S.vue === 'messages' && S.sav.fils.some((f) => f.attend && !f.categorie)) S.veilleSav = setTimeout(() => chargerMessages(true), 20000);
+    } catch (e) { if (z && !silence) z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
   }
+  async function ouvrirFil(id) {
+    if (S.filOuvert === id) { S.filOuvert = null; S.fil = null; S.saleFil = false; rendreFils(); return; }
+    S.filOuvert = id; S.fil = null; S.saleFil = false; rendreFils();
+    try {
+      let d = await lire('fil', { id });
+      // pas encore triée : Alma s'y met tout de suite (sans attendre le passage régulier)
+      if (d.fil.attend && !d.sav.brouillon && !d.sav.categorie && S.d.moi.claude) { S.fil = d; rendreFils(); d = await agir('sav_preparer', { fil: id }); }
+      if (S.filOuvert !== id) return;
+      S.fil = d; majFil(d.fil); rendreFils();
+    } catch (e) { if (S.filOuvert === id) { const z = $('#fil-corps'); if (z) z.innerHTML = '<p class="petit rouge-texte">' + esc(e.message) + '</p>'; } }
+  }
+  function majFil(f) { if (S.sav) { const i = S.sav.fils.findIndex((x) => x.id === f.id); if (i >= 0) S.sav.fils[i] = f; } }
 
   /* ── les réglages du compte : le vendeur, Stripe, l'équipe ── */
   function vueReglages() {
@@ -856,6 +924,19 @@
       catch (x) { toast(x.message, 'ko'); }
       return;
     }
+    if (t === 'sav-envoyer' || t === 'sav-consigne') {
+      const fid = Number(f.dataset.fil), bt = $('button[type="submit"]', f);
+      bt.disabled = true;
+      try {
+        let d;
+        if (t === 'sav-envoyer') { d = await agir('sav_envoyer', { fil: fid, sujet: f.sujet.value, texte: f.texte.value }); toast('Réponse envoyée', 'ok'); }
+        else { bt.textContent = 'Alma écrit…'; d = await agir('sav_preparer', { fil: fid, consigne: f.consigne.value.trim() || null }); }
+        S.saleFil = false;
+        if (S.filOuvert === fid) { S.fil = d; majFil(d.fil); rendreFils(); }
+        charger().then(majCoquille).catch(() => null);
+      } catch (x) { toast(x.message, 'ko'); bt.disabled = false; if (t === 'sav-consigne') bt.textContent = 'Refaire la réponse'; }
+      return;
+    }
     if (t === 'uploadpost') {
       const bt = $('button[type="submit"]', f); bt.disabled = true;
       try { const r = await agir('cle_uploadpost', { cle: f.cle.value }); S.d.moi.uploadpost = true; S.d.moi.uploadpost_fin = r.uploadpost_fin; toast('upload-post branché : ' + r.profils.length + ' profil(s). Choisis celui de chaque boutique dans son onglet Réseaux.', 'ok'); rendreVue(); }
@@ -884,6 +965,7 @@
     }
   });
   document.addEventListener('input', (e) => {
+    if (e.target.closest('.fil-reponse, .fil-consigne')) S.saleFil = true;
     const p = e.target.closest('#panneau');
     if (p && e.target.closest('form, .photos, .formulaire') && !e.target.closest('[data-sans-sale]')) {
       marquerSale();
@@ -902,6 +984,13 @@
     if (e.target.matches('[data-videos-auto]')) {
       try { const r = await agir('videos_auto', { actif: e.target.checked }); S.d.moi.videos_auto = r.videos_auto; toast(r.videos_auto ? 'Kenza préparera les pubs sans attendre' : 'Kenza attendra ton accord', 'ok'); }
       catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-sav-auto]')) {
+      const t0 = e.target;
+      if (t0.checked && !(await confirmer('Laisser Alma répondre seule ?', 'Seulement aux questions simples (où est ma commande, question avant achat), quand sa réponse ne contient que des faits vérifiés : aucun remboursement, aucun geste, aucun lien étranger. Ses emails disent qu\'ils viennent d\'une IA. Trois réponses au plus par client et par jour ; tout le reste t\'attend.', 'Allumer'))) { t0.checked = false; return; }
+      try { const r = await agir('sav_auto', { actif: t0.checked }); if (S.sav) S.sav.auto = r.auto; toast(r.auto ? 'Alma répondra seule aux questions simples' : 'Alma prépare, tu envoies', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
       return;
     }
     const t = e.target;
@@ -967,6 +1056,18 @@
       marquerSale(); return;
     }
     if (act === 'fermer-tiroir') { const t = $('#tiroir'); if (t) t.hidden = true; return; }
+    if (act === 'fil-ouvrir') return ouvrirFil(Number(a.dataset.id));
+    if (act === 'fil-statut') {
+      try { await agir('message', { message: Number(a.dataset.id), statut: a.dataset.statut }); S.filOuvert = null; S.fil = null; S.saleFil = false; await chargerMessages(); charger().then(majCoquille).catch(() => null); toast(a.dataset.statut === 'clos' ? 'Conversation classée' : 'Conversation rouverte', 'ok'); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
+    if (act === 'fil-copier' || act === 'fil-mailto') {
+      const f = a.closest('form'), texte = f.texte.value + (S.fil ? S.fil.signature || '' : '');
+      if (act === 'fil-mailto') { a.href = 'mailto:' + S.fil.fil.email + '?subject=' + encodeURIComponent(f.sujet.value) + '&body=' + encodeURIComponent(texte); return; }
+      try { await navigator.clipboard.writeText(texte); toast('Réponse copiée', 'ok'); } catch (x) { toast('Copie impossible : sélectionne le texte.', 'ko'); }
+      return;
+    }
     if (act === 'message-clos' || act === 'repondre') { agir('message', { message: Number(a.dataset.id), statut: act === 'repondre' ? 'repondu' : 'clos' }).then(() => { if (act === 'message-clos') chargerMessages(); charger().then(majCoquille); }).catch((x) => toast(x.message, 'ko')); return; }
     if (act === 'stripe-retirer') { try { const r = await agir('cle_stripe_supprimer'); S.d.stripe = r.stripe; majCoquille(); rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
     if (act === 'cj-retirer') { try { await agir('cle_cj_supprimer'); S.d.moi.cj = false; rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }

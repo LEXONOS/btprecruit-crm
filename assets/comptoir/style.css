@@ -592,3 +592,36 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .rx-corps { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
 .rx-titre { margin: 0; font-weight: 600; }
 @media (max-width: 560px) { .rx-calendrier li { grid-template-columns: 1fr; gap: 2px; } .rx-nom { flex-basis: 100%; } }
+
+/* ── Alma, le service client : les conversations, les faits, la réponse à relire ── */
+.sav-auto { align-items: flex-start; padding: 0 0 14px; font-weight: 560; line-height: 1.4; border-bottom: 1px solid var(--ligne); margin-bottom: 4px; }
+.sav-auto .glissiere { flex: 0 0 38px; margin-top: 1px; }
+.sav-auto .doux { font-weight: 450; }
+.fils { list-style: none; margin: 0; padding: 0; display: grid; }
+.fil { border-bottom: 1px solid var(--ligne); }
+.fil:last-child { border-bottom: 0; }
+.fil-tete { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; width: 100%; padding: 13px 4px; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; border-radius: 8px; }
+.fil-tete:hover { background: var(--surface-2); }
+.fil-tete:focus-visible { outline: 2px solid var(--bleu); outline-offset: -2px; }
+.fil-qui { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; min-width: 0; }
+.fil.attend .fil-qui strong::before { content: ''; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--bleu); margin-right: 7px; vertical-align: 2px; }
+.fil-pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; }
+.fil-resume { grid-column: 1 / -1; color: var(--encre-2); font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fil.ouvert .fil-resume { white-space: normal; }
+.fil.clos .fil-tete { opacity: .6; }
+.fil-corps { display: grid; gap: 14px; padding: 4px 4px 18px; }
+.fil-messages { display: grid; gap: 8px; }
+.bulle { max-width: min(560px, 88%); padding: 9px 12px; border-radius: 12px; background: var(--surface-2); display: grid; gap: 3px; }
+.bulle p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.5; }
+.bulle.nous { justify-self: end; background: var(--bleu-pale); }
+.fil-faits, .fil-note { padding: 11px 13px; border: 1px solid var(--ligne); border-radius: 12px; display: grid; gap: 7px; }
+.fil-faits .surtitre, .fil-note .surtitre { margin-bottom: 0; }
+.fil-note p, .fil-faits p { margin: 0; }
+.fil-note ul { margin: 0; padding-left: 18px; }
+.fait { line-height: 1.5; }
+.fil-reponse { display: grid; gap: 10px; }
+.fil-reponse textarea { font: inherit; line-height: 1.5; }
+.fil-consigne { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.fil-consigne .champ { flex: 1 1 260px; }
+@media (max-width: 560px) { .fil-tete { grid-template-columns: minmax(0, 1fr); } .fil-pills { justify-content: flex-start; } .bulle { max-width: 100%; } }
+a.mini { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
