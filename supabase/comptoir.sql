@@ -179,3 +179,7 @@ alter table public.hq_boutiques add column if not exists rushes jsonb;
 update storage.buckets
    set allowed_mime_types = (select array_agg(distinct t) from unnest(coalesce(allowed_mime_types, array[]::text[]) || array['video/mp4', 'video/quicktime']) as t)
  where id = 'comptoir';
+
+-- Yann, les réseaux (décembre 2026, lib/comptoir/equipe/reseaux.js) : le réglage de la boutique (profil upload-post,
+-- réseaux, heure), les textes de chaque pub par réseau, les publications programmées et sorties, leurs chiffres
+alter table public.hq_boutiques add column if not exists reseaux jsonb;

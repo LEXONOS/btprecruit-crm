@@ -32,6 +32,8 @@ const CRO = require('../lib/comptoir/equipe/croissance');
 const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
 const RU = require('../lib/comptoir/equipe/rushes');
+const RX = require('../lib/comptoir/equipe/reseaux');
+const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
 const { open } = require('../lib/db');
 const { court, nettoie } = require('../lib/util');
@@ -56,6 +58,31 @@ function repondrePublic(res, code, obj) {
   res.end(obj === null ? '' : JSON.stringify(obj));
 }
 
+/* ── upload-post : les profils du compte et leurs comptes reliés, gardés à côté de la clé ── */
+async function majProfils(db, c, profil) {
+  const r = await RX.profils(c);
+  const up = Object.assign({}, (c.secrets || {}).uploadpost);
+  const avant = up.comptoir || {};
+  const pages = Object.assign({}, avant.pages || {});
+  // les Pages Facebook du profil demandé (quand il a un compte Facebook relié)
+  const p = r.profils.find((x) => x.username === profil);
+  if (p && p.comptes.facebook) pages[p.username] = await RX.pagesFacebook(c, p.username).catch(() => pages[p.username] || []);
+  Object.keys(pages).forEach((k) => { if (!r.profils.some((x) => x.username === k)) delete pages[k]; });
+  up.comptoir = { plan: r.plan, limite: r.limite, profils: r.profils, pages, maj_le: iso() };
+  await db.update('hq_createurs', { secrets: Object.assign({}, c.secrets || {}, { uploadpost: up }), updated_at: iso() }, { eq: { id: c.id } });
+  return db.one('hq_createurs', { eq: { id: c.id } });
+}
+// la page d'upload-post où relier ses comptes (48 heures), avec le retour au Comptoir
+async function lienConnexionReseaux(c, profil, retour) {
+  if (!/^[A-Za-z0-9_.-]{3,40}$/.test(profil)) throw new Error('profil inconnu');
+  const d = await UPP.appel(UPP.cle(c), 'POST', '/uploadposts/users/generate-jwt', {
+    username: profil, redirect_url: retour, platforms: RX.ORDRE, language: 'fr',
+    connect_title: 'Relie les comptes de ta boutique', connect_description: 'Le Comptoir publiera les pubs de la boutique sur les comptes que tu relies ici.', redirect_button_text: 'Revenir au Comptoir'
+  });
+  if (!d.access_url || !/^https:\/\//.test(d.access_url)) throw new Error('upload-post n\'a pas rendu de lien');
+  return d.access_url;
+}
+
 /* ── les boutiques du compte ── */
 async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
 async function vue(db, c, b) {
@@ -65,8 +92,11 @@ async function vue(db, c, b) {
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' } }).catch(() => 0);
   const nr = await db.count('hq_comptoir_retractations', { eq: { boutique_id: b.id, statut: 'recue' } }).catch(() => 0);
+  const urlBoutique = b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null;
+  const reseaux = RX.publique(b, c, urlBoutique);
+  reseaux.visites = reseaux.posts.length ? await RX.visites(db, b) : {};
   return K.publique(b, {
-    liens, url: b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null, en_ligne: !!b.publie_le && b.statut === 'en_ligne',
+    liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux,
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
@@ -140,7 +170,7 @@ async function lecture(req, res, db, q) {
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
     const trente = Date.now() - 30 * 86400000;
     return json(res, 200, {
-      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
+      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, uploadpost: RX.connecte(c), uploadpost_fin: ((c.secrets || {}).uploadpost || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
       poles: K.POLES,
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
       chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm, retractations: nr },
@@ -352,6 +382,41 @@ async function action(req, res, db, e) {
     await db.remove('hq_config', { eq: { key: 'comptoir:cj:' + c.id } }).catch(() => null);
     return json(res, 200, { ok: true, cj: false });
   }
+  // upload-post : la clé du compte (la même que celle du studio), ses profils et leurs comptes reliés
+  if (op === 'cle_uploadpost') {
+    const r = await UPP.essayerCle(e.cle);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    const secrets = Object.assign({}, c.secrets || {}, { uploadpost: Object.assign(SEC.chiffrer(r.cle, 'uploadpost:' + c.id), { plan: r.plan, limite: r.limite, profils: r.profils }) });
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'upload-post branché (Comptoir)', 'se termine par ' + r.cle.slice(-4)), updated_at: iso() }, { eq: { id: c.id } });
+    c = await db.one('hq_createurs', { eq: { id: c.id } });
+    c = await majProfils(db, c).catch(() => c);
+    return json(res, 200, { ok: true, uploadpost: true, uploadpost_fin: r.cle.slice(-4), profils: (((c.secrets || {}).uploadpost || {}).comptoir || {}).profils || [] });
+  }
+  if (op === 'cle_uploadpost_supprimer') {
+    const attente = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,reseaux', limit: 200 }).catch(() => []);
+    if (attente.some((x) => ((x.reseaux || {}).posts || []).some((p) => p.etat === 'programmee' || p.etat === 'envoi'))) return json(res, 409, { erreur: 'Des publications sont programmées : annule-les d\'abord (onglet Réseaux de la boutique).' });
+    const secrets = Object.assign({}, c.secrets || {}); delete secrets.uploadpost;
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'upload-post retiré (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, uploadpost: false });
+  }
+  if (op === 'reseaux_profils' || op === 'reseaux_creer_profil' || op === 'reseaux_connecter') {
+    if (!RX.connecte(c)) return json(res, 409, { erreur: 'Branche d\'abord upload-post (Réglages du Comptoir).' });
+    try {
+      if (op === 'reseaux_connecter') {
+        // la page d'upload-post où Louis relie lui-même ses comptes (la tour ne voit jamais ses mots de passe)
+        const hote = String(req.headers['x-forwarded-host'] || req.headers.host || '').replace(/[^a-z0-9.:-]/gi, '');
+        return json(res, 200, { ok: true, url: await lienConnexionReseaux(c, String(e.profil || ''), 'https://' + hote + '/comptoir') });
+      }
+      if (op === 'reseaux_creer_profil') {
+        const nom = String(e.nom || '').trim();
+        if (!/^[A-Za-z0-9_.-]{3,40}$/.test(nom)) return json(res, 400, { erreur: 'Nom de profil : 3 à 40 lettres, chiffres, points ou tirets, sans espace.' });
+        await UPP.appel(UPP.cle(c), 'POST', '/uploadposts/users', { username: nom });
+      }
+      c = await majProfils(db, c, String(e.profil || e.nom || ''));
+      const up = ((c.secrets || {}).uploadpost || {}).comptoir || {};
+      return json(res, 200, { ok: true, profils: up.profils || [], pages: up.pages || {}, forfait: { plan: up.plan || null, limite: up.limite != null ? up.limite : null } });
+    } catch (x) { return json(res, 409, { erreur: RX.lisible(x) }); }
+  }
   if (op === 'budget') {
     const n = Number(e.budget_jour);
     if (!(n >= 0.05 && n <= C.BUDGET_MAX)) return json(res, 400, { erreur: 'Le budget du jour va de 0,05 à ' + C.BUDGET_MAX + ' $.' });
@@ -457,6 +522,25 @@ async function action(req, res, db, e) {
     } catch (x) {
       if (x && x.code && /^fal/.test(x.code)) return json(res, 409, { erreur: x.message });
       return json(res, 409, { erreur: court(x.message, 300) });
+    }
+  }
+  // Yann, les réseaux : régler la boutique, écrire ou corriger les textes, programmer, annuler, suivre
+  if (/^reseaux_(regler|ecrire|corriger|programmer|annuler|avancer)$/.test(op)) {
+    try {
+      let extra = {};
+      if (op === 'reseaux_regler') {
+        b = await RX.regler(db, b, e.reglage);
+        // le profil choisi : ses Pages Facebook sont relues (une seule fois par changement)
+        const r = RX.reglageDe(b);
+        if (r.profil && RX.connecte(c) && (e.reglage || {}).profil !== undefined) c = await majProfils(db, c, r.profil).catch(() => c);
+      } else if (op === 'reseaux_ecrire') { const r = await RX.ecrire(db, c, b, { refaire: e.refaire === true, cle: e.cle ? String(e.cle) : null }); b = r.b; extra = { ecrites: r.ecrites, cout: r.cout }; }
+      else if (op === 'reseaux_corriger') b = await RX.corriger(db, b, String(e.cle || ''), String(e.reseau || ''), e.texte);
+      else if (op === 'reseaux_programmer') { const r = await RX.programmer(db, c, b, e); if (r.code !== 200) return json(res, r.code, { erreur: r.erreur }); b = r.b; extra = { programmees: r.crees.length }; }
+      else if (op === 'reseaux_annuler') b = await RX.annuler(db, b, String(e.post || ''));
+      else { const r = await RX.avancer(db, c, b, { url: PUB.url(await PUB.lireEtat(db), b) }); b = r.b; extra = { avance: r.avance }; }
+      return json(res, 200, Object.assign({ ok: true, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) }, extra));
+    } catch (x) {
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: x && x.cle ? x.message : court(x.message, 300) });
     }
   }
   // Les vraies vidéos du produit : les déposer (liens d'envoi, puis l'entrée dans la boutique et le dérushage à

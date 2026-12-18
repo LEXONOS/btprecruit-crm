@@ -261,9 +261,10 @@
     const resume = { id: b.id, slug: b.slug, nom: b.nom, statut: b.statut, statut_nom: b.statut_nom, produit_nom: b.produit_nom, prix: b.prix, avancement: b.avancement, couleurs: b.couleurs, ventes: b.ventes, image_url: b.image ? (b.liens || {})[b.image] : null, url: b.url };
     if (i >= 0) S.d.boutiques[i] = Object.assign({}, S.d.boutiques[i], resume); else S.d.boutiques.unshift(resume);
     majListe();
-    suivreVideos(); suivre3d(); suivreRushes();
+    suivreVideos(); suivre3d(); suivreRushes(); suivreReseaux();
     if (force || !avant || avant.id !== b.id) { majDetail(); return; }
     majTete(); majChaine(); majBandeau(); majAlertes();
+    if (((b.reseaux || {}).attente || 0) !== ((avant.reseaux || {}).attente || 0)) majOnglets();
     if (!S.sale && (b.updated_at !== avant.updated_at)) majPanneau();
     majApercu();
   }
@@ -294,20 +295,21 @@
     // les missions groupées par pôle, dans l'ordre de la chaîne (les « bientôt » à la fin)
     const groupes = [];
     b.chaine.forEach((e, k) => {
-      const cle = e.bientot ? 'bientot' : e.pole;
+      const cle = e.bientot ? 'bientot' : e.service ? 'service' : e.pole;
       const g = groupes[groupes.length - 1];
-      if (g && g.cle === cle) g.etapes.push([e, k]); else groupes.push({ cle, nom: e.bientot ? 'Bientôt dans l\'équipe' : (poles[e.pole] || e.pole), etapes: [[e, k]] });
+      if (g && g.cle === cle) g.etapes.push([e, k]); else groupes.push({ cle, nom: e.bientot ? 'Bientôt dans l\'équipe' : e.service ? 'Tous les jours' : (poles[e.pole] || e.pole), etapes: [[e, k]] });
     });
     const carte = ([e, k]) => {
       const a = S.d.equipe[e.agent] || { prenom: '?', couleur: '#999' };
       const courante = e.id === actuelle || (e.id === 'mise_en_ligne' && e.etat === 'en_cours');
       const etat = e.etat === 'attente' && courante && (S.pompe || b.statut === 'fabrication') ? 'attente' : e.etat;
-      const refaire = e.etat === 'fait' && !e.bientot && e.id !== 'mise_en_ligne' && (e.apres || b.statut !== 'fabrication');
+      const refaire = e.etat === 'fait' && !e.bientot && !e.service && e.id !== 'mise_en_ligne' && (e.apres || b.statut !== 'fabrication');
       return '<li class="etape ' + esc(etat) + (courante ? ' courante' : '') + '" style="--c:' + esc(a.couleur) + '"' + (courante ? ' data-courante' : '') + '>' +
         '<span class="avatar" aria-hidden="true">' + (e.etat === 'fait' ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>' : esc(a.prenom[0])) + '</span>' +
-        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
-        (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
-        (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') + '</li>';
+        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ({ attente: 'Prêt', en_cours: 'Publie', fait: 'Actif', erreur: 'Une publication arrêtée' }[e.etat] || e.etat) : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
+        (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot || e.service ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
+        (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') +
+        (e.service ? '<button class="mini" data-onglet="' + esc(e.id) + '" title="Ouvrir son onglet">Ouvrir</button>' : '') + '</li>';
     };
     const av = b.avancement || {}, ancien = $('.chaine', z), garde = ancien ? ancien.scrollLeft : 0;
     z.innerHTML = '<div class="chaine-tete"><span class="doux petit">' + (av.missions || 0) + ' missions faites sur ' + (av.total_missions || b.chaine.length) + ' · IA ' + usd(b.cout_usd || 0) + '</span><button type="button" class="btn petit" data-action="ouvrir-dossier">Le dossier de la marque</button></div>' +
@@ -461,11 +463,11 @@
   });
 
   /* ── les onglets d'édition ── */
-  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reglages', 'Vente'], ['commandes', 'Commandes']];
+  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['commandes', 'Commandes']];
   function majOnglets() {
     const z = $('.onglets');
     if (!z) return;
-    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + '</button>').join('');
+    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + (id === 'reseaux' && (S.b.reseaux || {}).attente ? ' <span class="compte" title="Publications programmées">' + S.b.reseaux.attente + '</span>' : '') + '</button>').join('');
   }
   function majPanneau() {
     const z = $('#panneau'), b = S.b;
@@ -476,6 +478,7 @@
     else if (S.onglet === 'marque') z.innerHTML = panneauMarque(b);
     else if (S.onglet === 'pub') { z.innerHTML = panneauPub(b); chargerAudience(b); }
     else if (S.onglet === 'videos') z.innerHTML = panneauVideos(b);
+    else if (S.onglet === 'reseaux') z.innerHTML = panneauReseaux(b);
     else if (S.onglet === 'textes') z.innerHTML = pret ? panneauTextes(b) : attenteEquipe('Basile écrit les textes après la marque et le SEO.');
     else if (S.onglet === 'produit') z.innerHTML = b.offre && b.offre.prix ? panneauProduit(b) : attenteEquipe('Nils lit le produit, puis Ava fixe l\'offre.');
     else if (S.onglet === 'design') z.innerHTML = b.da && b.da.direction ? panneauDesign(b) : attenteEquipe('Salomé pose la charte après la plateforme de marque et le nom.');
@@ -814,6 +817,9 @@
       '<section class="carte-blanche"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
       '<p class="petit doux">Sur cjdropshipping.com : Mon CJ, Authorization, API, puis copie la valeur de la colonne « API Key ». La tour ne commande rien chez CJ : elle cherche et demande des devis de port.</p>' +
       '<form data-form="cj" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…"></label><button class="btn noir" type="submit">Brancher</button>' + (m.cj ? '<button class="btn fantome" type="button" data-action="cj-retirer">Retirer</button>' : '') + '</form></section>' +
+      '<section class="carte-blanche"><div class="section-tete"><h2>Les réseaux sociaux (upload-post)</h2><p class="doux">' + (m.uploadpost ? 'Branché, clé se terminant par ' + esc(m.uploadpost_fin || '') + ' : Yann peut publier les pubs sur tes comptes, boutique par boutique (onglet Réseaux de chaque boutique).' : 'Yann publie les pubs de tes boutiques sur TikTok, Instagram, YouTube et Facebook par upload-post : tu y relies tes comptes une fois, la tour ne voit jamais leurs mots de passe.') + '</p></div>' +
+      '<p class="petit doux">Sur upload-post.com : crée un compte, ouvre « API Keys », copie ta clé et colle-la ici (c\'est la même clé que celle du studio vidéo). Leur offre gratuite suffit pour commencer : le nombre d\'envois par mois y est limité, et un envoi du Comptoir = une pub sur tous tes réseaux à la fois.</p>' +
+      '<form data-form="uploadpost" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé upload-post</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API upload-post"></label><button class="btn noir" type="submit">Brancher</button>' + (m.uploadpost ? '<button class="btn fantome" type="button" data-action="uploadpost-retirer">Retirer</button>' : '') + '</form></section>' +
       '<section class="carte-blanche"><div class="section-tete"><h2>Les boutiques en ligne</h2><p class="doux">Elles vivent sur ' + esc(S.d.hote || 'un projet Vercel public à part (créé à la première mise en ligne)') + ', une adresse par boutique (/b/nom/). Un domaine à toi se branche dans Vercel sur ce projet.</p></div></section></div>';
   }
   async function enregistrerVendeur(f) {
@@ -850,6 +856,27 @@
       catch (x) { toast(x.message, 'ko'); }
       return;
     }
+    if (t === 'uploadpost') {
+      const bt = $('button[type="submit"]', f); bt.disabled = true;
+      try { const r = await agir('cle_uploadpost', { cle: f.cle.value }); S.d.moi.uploadpost = true; S.d.moi.uploadpost_fin = r.uploadpost_fin; toast('upload-post branché : ' + r.profils.length + ' profil(s). Choisis celui de chaque boutique dans son onglet Réseaux.', 'ok'); rendreVue(); }
+      catch (x) { toast(x.message, 'ko'); bt.disabled = false; }
+      return;
+    }
+    if (t === 'rx-profil') {
+      const nom = f.nom.value.trim();
+      if (!nom || !S.b) return;
+      try { await agir('reseaux_creer_profil', { nom }); S.sale = false; await rxRegler({ profil: nom }, 'Profil créé : relie maintenant tes comptes'); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
+    if (t === 'rx-texte') {
+      if (!S.b) return;
+      const liste = (v) => String(v || '').split(/[,\n]/).map((x) => x.trim()).filter(Boolean);
+      const texte = f.dataset.reseau === 'youtube' ? { titre: f.titre.value, description: f.description.value, tags: liste(f.tags.value) } : { texte: f.texte.value, hashtags: liste(f.hashtags.value) };
+      try { const r = await agir('reseaux_corriger', { id: S.b.id, cle: f.dataset.cle, reseau: f.dataset.reseau, texte }); S.rxEdition = null; S.sale = false; appliquer(r.boutique); toast('Texte enregistré', 'ok'); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
     if (t === 'budget') {
       try { const r = await agir('budget', { budget_jour: Number(f.budget_jour.value) }); S.d.moi.budget_jour = r.budget_jour; toast('Budget du jour : ' + usd(r.budget_jour), 'ok'); rendreVue(); }
       catch (x) { toast(x.message, 'ko'); }
@@ -858,7 +885,7 @@
   });
   document.addEventListener('input', (e) => {
     const p = e.target.closest('#panneau');
-    if (p && e.target.closest('form, .photos, .formulaire')) {
+    if (p && e.target.closest('form, .photos, .formulaire') && !e.target.closest('[data-sans-sale]')) {
       marquerSale();
       const c = e.target.closest('.champ'), cpt = c && $('.compteur', c);
       if (cpt && e.target.maxLength > 0) cpt.textContent = e.target.value.length + '/' + e.target.maxLength;
@@ -878,6 +905,15 @@
       return;
     }
     const t = e.target;
+    if (t.matches('[data-rx-profil]')) return rxRegler({ profil: t.value || null }, t.value ? 'Profil choisi' : null);
+    if (t.matches('[data-rx-reseau]')) { const zone = t.closest('.rx-reseaux'); return rxRegler({ plateformes: $$('[data-rx-reseau]', zone).filter((x) => x.checked).map((x) => x.dataset.rxReseau) }); }
+    if (t.matches('[data-rx-page]')) { const o = t.selectedOptions[0]; return rxRegler({ page_facebook: t.value ? { id: t.value, nom: o ? o.dataset.nom : '' } : null }, t.value ? 'Page choisie' : null); }
+    if (t.matches('[data-rx-heure]')) return rxRegler({ heure: Number(t.value) }, 'Heure de publication : ' + t.value + ' h');
+    if (t.matches('[data-rx-ia]')) return rxRegler({ etiquette_ia: t.checked });
+    if (t.matches('[data-rx-auto]')) {
+      if (t.checked && !(await confirmer('Laisser Yann programmer tout seul ?', 'À chaque nouvelle série de pubs montée, Yann écrira ses textes et programmera une pub par jour sur tes réseaux, sans attendre ton clic. Tu pourras toujours annuler une publication avant son heure, et éteindre ce mode ici.', 'Allumer le mode automatique'))) { t.checked = false; return; }
+      return rxRegler({ auto: t.checked }, t.checked ? 'Mode automatique allumé' : 'Mode automatique éteint');
+    }
     if (t.matches('[data-droits-videos]')) { S.droitsVideos = t.checked; majPanneau(); return; }
     if (t.matches('[data-videos]')) { const f = Array.from(t.files || []); t.value = ''; deposerVideos(f); return; }
     if (t.matches('[data-fichiers]')) { ajouterFichiers(t.files); t.value = ''; return; }
@@ -934,6 +970,11 @@
     if (act === 'message-clos' || act === 'repondre') { agir('message', { message: Number(a.dataset.id), statut: act === 'repondre' ? 'repondu' : 'clos' }).then(() => { if (act === 'message-clos') chargerMessages(); charger().then(majCoquille); }).catch((x) => toast(x.message, 'ko')); return; }
     if (act === 'stripe-retirer') { try { const r = await agir('cle_stripe_supprimer'); S.d.stripe = r.stripe; majCoquille(); rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
     if (act === 'cj-retirer') { try { await agir('cle_cj_supprimer'); S.d.moi.cj = false; rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
+    if (act === 'uploadpost-retirer') {
+      if (!(await confirmer('Débrancher upload-post ?', 'Yann ne pourra plus publier sur tes réseaux, ni relever les chiffres des publications déjà sorties. Le studio vidéo utilise la même clé : il sera débranché aussi.', 'Débrancher', true))) return;
+      try { await agir('cle_uploadpost_supprimer'); S.d.moi.uploadpost = false; toast('upload-post débranché', 'ok'); rendreVue(); } catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
     if (act === 'fermer-dossier') { fermerDossier(); return; }
     if (act === 'imprimer-dossier') { const f = $('.dossier-voile iframe'); if (f && f.contentWindow) f.contentWindow.print(); return; }
     if (act === 'copier') { try { await navigator.clipboard.writeText(a.dataset.texte); toast('Copié', 'ok'); } catch (x) { toast('Copie impossible : sélectionne le texte.', 'ko'); } return; }
@@ -948,6 +989,43 @@
         a.disabled = true;
         const r = await agir('videos_tourner', { id: b.id });
         appliquer(r.boutique); toast('Kenza prépare les pubs', 'ok'); return;
+      }
+      if (act === 'rx-editer') { S.rxEdition = a.dataset.cle; majPanneau(); const f = $('form[data-form="rx-texte"] textarea, form[data-form="rx-texte"] input'); if (f) f.focus(); return; }
+      if (act === 'rx-fermer') { S.rxEdition = null; S.sale = false; majPanneau(); return; }
+      if (act === 'rx-heure') return rxRegler({ heure: Number(a.dataset.heure) }, 'Heure de publication : ' + a.dataset.heure + ' h');
+      if (act === 'rx-profils') { a.disabled = true; await agir('reseaux_profils', { profil: b.reseaux.reglage.profil || '' }); const r = await lire('boutique', { id: b.id }); S.sale = false; S.b = r.boutique; majPanneau(); toast('Profils et comptes relus', 'ok'); return; }
+      if (act === 'rx-connecter') {
+        a.disabled = true;
+        const r = await agir('reseaux_connecter', { profil: b.reseaux.reglage.profil });
+        a.disabled = false;
+        if (await confirmer('Relier tes comptes', 'La page d\'upload-post s\'ouvre dans un nouvel onglet : tu t\'y connectes toi-même à TikTok, Instagram, YouTube et Facebook (la tour ne voit aucun mot de passe). Reviens ensuite ici et clique « Actualiser ».', 'Ouvrir upload-post')) window.open(r.url, '_blank', 'noopener');
+        return;
+      }
+      if (act === 'rx-ecrire' || act === 'rx-reecrire') {
+        if (act === 'rx-reecrire' && !(await confirmer('Faire réécrire les textes de cette pub ?', 'Yann réécrit ses quatre textes (quelques centimes d\'IA). Tes retouches à la main sur cette pub seront remplacées.', 'Réécrire'))) return;
+        a.disabled = true; a.textContent = 'Yann écrit…';
+        const r = await agir('reseaux_ecrire', act === 'rx-reecrire' ? { id: b.id, refaire: true, cle: a.dataset.cle } : { id: b.id });
+        S.sale = false; appliquer(r.boutique); toast(r.ecrites ? 'Textes écrits' : 'Les textes étaient déjà là', 'ok'); return;
+      }
+      if (act === 'rx-programmer') {
+        const rx = b.reseaux, tz = rx.reglage.fuseau;
+        const liste = rx.proposition.map((x) => quandFuseau(x.prevu_le, tz) + ' : ' + ((rx.pubs.find((p) => p.cle === x.cle) || {}).nom || 'Pub ' + x.n)).join(' · ');
+        if (!(await confirmer('Programmer ' + rx.proposition.length + ' publication(s) ?', 'Elles partiront sur tes comptes (' + rx.reglage.plateformes.map((k) => RX_COURT[k]).join(', ') + '), heure de ' + villeFuseau(tz) + ' : ' + liste + '. Tu peux annuler chacune jusqu\'à son heure.', 'Programmer'))) return;
+        a.disabled = true;
+        const r = await agir('reseaux_programmer', { id: b.id, tout: true });
+        S.sale = false; appliquer(r.boutique); majOnglets(); toast(r.programmees + ' publication(s) programmée(s)', 'ok'); return;
+      }
+      if (act === 'rx-maintenant') {
+        const rx = b.reseaux, p = rx.pubs.find((x) => x.cle === a.dataset.cle);
+        if (!p || !(await confirmer('Publier « ' + p.nom + ' » maintenant ?', 'Elle part tout de suite sur ' + p.libres.map((k) => RX_COURT[k]).join(', ') + ', avec les textes affichés. Une publication sortie ne se rattrape que sur le réseau lui-même.', 'Publier maintenant'))) return;
+        a.disabled = true;
+        const r = await agir('reseaux_programmer', { id: b.id, posts: [{ cle: p.cle, maintenant: true }] });
+        S.sale = false; appliquer(r.boutique); toast('C\'est parti : la publication sort dans une à deux minutes', 'ok'); suivreReseaux(); return;
+      }
+      if (act === 'rx-annuler') {
+        if (!(await confirmer('Annuler cette publication ?', 'Elle ne partira pas. La pub redevient libre : tu pourras la reprogrammer.', 'Annuler la publication', true))) return;
+        const r = await agir('reseaux_annuler', { id: b.id, post: a.dataset.post });
+        S.sale = false; appliquer(r.boutique); majOnglets(); toast('Publication annulée', 'ok'); return;
       }
       if (act === 'rushes-supprimer') {
         if (!(await confirmer('Supprimer cette vidéo ?', 'Ses fichiers sont effacés. Les pubs déjà montées restent ; celles à venir ne pourront plus s\'en servir.', 'Supprimer'))) return;
@@ -1155,6 +1233,128 @@
       '<p class="accroche-ecran">' + esc(p.accroche || '') + '</p><ol class="repliques">' + p.repliques.map((r) => '<li><span class="banque-mini">' + (srcDe(r.plan) ? '<img src="' + esc(srcDe(r.plan)) + '" alt="" loading="lazy">' : '') + '</span><span>' + esc(r.texte) + (r.ecran ? ' <span class="pill contour">' + esc(r.ecran) + '</span>' : '') + '</span></li>').join('') + '</ol>' +
       '<p class="petit"><strong>Fin :</strong> ' + esc(p.cta) + '</p>' + (p.legende ? '<p class="petit doux">' + esc(p.legende) + ' ' + esc((p.hashtags || []).join(' ')) + '</p>' : '') + '</article>').join('');
     return h + '</div>';
+  }
+
+
+  /* ── Yann, les réseaux : où publier, les textes de chaque réseau, le calendrier, les publications et leurs chiffres ── */
+  const RX_ETAT = { programmee: 'Programmée', envoi: 'En route', publiee: 'Publiée', partielle: 'Publiée en partie', erreur: 'Arrêtée', annulee: 'Annulée' };
+  const RX_COULEUR = { programmee: 'bleu', envoi: 'bleu', publiee: 'vert', partielle: 'jaune', erreur: 'rouge', annulee: 'contour' };
+  const RX_COURT = { tiktok: 'TikTok', instagram: 'Instagram', youtube: 'YouTube', facebook: 'Facebook' };
+  const milliers = (n) => (n == null ? '' : String(Math.round(Number(n))).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
+  function quandFuseau(d, tz) {
+    try { return new Date(d).toLocaleString('fr-FR', { timeZone: tz, weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).replace(':', ' h '); }
+    catch (x) { return quand(d); }
+  }
+  const villeFuseau = (tz) => String(tz || '').split('/').pop().replace(/_/g, ' ');
+  function rxReglage(b) {
+    const rx = b.reseaux, r = rx.reglage, m = S.d.moi;
+    if (!rx.connecte) return '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3><p class="petit">Yann publie par <strong>upload-post</strong>, un service qui relie tes comptes TikTok, Instagram, YouTube et Facebook. Tu le branches une fois, dans les Réglages du Comptoir : la tour ne voit jamais les mots de passe de tes comptes.</p>' +
+      '<div class="video-actions"><a class="btn noir" href="#/reglages">Brancher upload-post</a></div><p class="petit doux">Sans lui, tout reste utilisable à la main : les textes de chaque réseau ci-dessous, et les MP4 de l\'onglet Vidéos.</p></div>';
+    const profil = rx.profils.find((p) => p.username === r.profil) || null;
+    const optionsProfil = '<option value="">Choisir…</option>' + rx.profils.map((p) => '<option value="' + esc(p.username) + '"' + (p.username === r.profil ? ' selected' : '') + '>' + esc(p.nom || p.username) + ' (' + Object.values(p.comptes).filter(Boolean).length + ' compte(s) relié(s))</option>').join('');
+    let h = '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3>' +
+      '<div class="rx-ligne"><label class="champ"><span>Profil upload-post de cette boutique</span><select data-rx-profil data-sans-sale>' + optionsProfil + '</select></label>' +
+      '<span class="video-actions"><button type="button" class="btn petit" data-action="rx-profils">Actualiser</button>' + (r.profil ? '<button type="button" class="btn petit" data-action="rx-connecter">Relier mes comptes</button>' : '') + '</span></div>' +
+      '<form data-form="rx-profil" data-sans-sale class="rx-ligne petit"><label class="champ"><span>Ou un nouveau profil (un par boutique, c\'est plus propre)</span><input name="nom" placeholder="' + esc(b.slug || 'ma-boutique') + '" pattern="[A-Za-z0-9_.\\-]{3,40}" maxlength="40"></label><button type="submit" class="btn petit">Créer le profil</button></form>';
+    if (profil) {
+      h += '<div class="rx-reseaux">' + Object.keys(rx.noms).map((k) => {
+        const cpt = profil.comptes[k], coche = r.plateformes.indexOf(k) >= 0;
+        return '<label class="rx-reseau' + (cpt ? '' : ' absent') + '"><input type="checkbox" data-sans-sale data-rx-reseau="' + k + '"' + (coche ? ' checked' : '') + (cpt ? '' : ' disabled') + '><span><strong>' + esc(rx.noms[k]) + '</strong><br><span class="doux petit">' + (cpt ? esc(cpt.pseudo || cpt.nom) + (cpt.reconnecter ? ' · <span class="rouge-texte">à reconnecter</span>' : '') : 'pas relié') + '</span></span></label>';
+      }).join('') + '</div>';
+      if (r.plateformes.indexOf('facebook') >= 0) h += '<label class="champ"><span>Page Facebook</span><select data-rx-page data-sans-sale><option value="">Choisir la Page…</option>' + rx.pages.map((p) => '<option value="' + esc(p.id) + '" data-nom="' + esc(p.nom) + '"' + (r.page_facebook && r.page_facebook.id === p.id ? ' selected' : '') + '>' + esc(p.nom) + (p.abonnes != null ? ' (' + milliers(p.abonnes) + ' abonnés)' : '') + '</option>').join('') + '</select><small>Meta ne publie que sur une Page, jamais sur un profil personnel.' + (rx.pages.length ? '' : ' Aucune Page trouvée : relie le compte Facebook qui gère la Page, puis « Actualiser ».') + '</small></label>';
+    } else if (rx.profils.length === 0) h += '<p class="petit doux">Aucun profil pour l\'instant : crée-en un, puis « Relier mes comptes ».</p>';
+    h += '<div class="rx-ligne"><label class="champ"><span>Heure de publication</span><select data-rx-heure data-sans-sale>' + Array.from({ length: 18 }, (_, k) => k + 6).map((x) => '<option value="' + x + '"' + (x === r.heure ? ' selected' : '') + '>' + x + ' h</option>').join('') + '</select><small>Heure de ' + esc(villeFuseau(r.fuseau)) + ', le pays de tes clients. Une pub par jour.</small></label></div>' +
+      (rx.meilleure_heure ? '<p class="petit">Chez toi, les publications de <strong>' + rx.meilleure_heure.heure + ' h</strong> font mieux (' + milliers(rx.meilleure_heure.vues) + ' vues en moyenne sur ' + rx.meilleure_heure.sorties + ' sorties). <button type="button" class="mini" data-action="rx-heure" data-heure="' + rx.meilleure_heure.heure + '">Passer à ' + rx.meilleure_heure.heure + ' h</button></p>' : '') +
+      '<label class="interrupteur"><input type="checkbox" data-sans-sale data-rx-ia' + (r.etiquette_ia ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Poser l\'étiquette « fait avec l\'IA » (la voix est une voix de synthèse : les réseaux le demandent)</span></label>' +
+      '<label class="interrupteur"><input type="checkbox" data-sans-sale data-rx-auto' + (r.auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Programmer chaque nouvelle série sans attendre mon clic</span></label>' +
+      (rx.forfait ? '<p class="petit doux">upload-post : forfait ' + esc(rx.forfait.plan || '?') + (rx.forfait.limite != null ? ', limite ' + esc(rx.forfait.limite) : '') + '. Un envoi par pub, tous réseaux ensemble.</p>' : '') + '</div>';
+    return h + (m.uploadpost ? '' : '');
+  }
+  function rxTexte(b, p, k) {
+    const rx = b.reseaux, t = p.textes[k], pret = p.pret[k], lim = rx.limites[k], cle = p.cle + ':' + k;
+    const entier = k === 'youtube' ? pret.titre + '\n\n' + pret.description : pret.texte;
+    if (S.rxEdition === cle) {
+      const champs = k === 'youtube'
+        ? '<label class="champ"><span>Titre</span><input name="titre" maxlength="' + lim.titre + '" value="' + esc(t.titre) + '"></label><label class="champ"><span>Description</span><textarea name="description" rows="3" maxlength="' + lim.description + '">' + esc(t.description) + '</textarea></label><label class="champ"><span>Mots-clés (séparés par des virgules)</span><input name="tags" value="' + esc((t.tags || []).join(', ')) + '"></label>'
+        : '<label class="champ"><span>Texte</span><textarea name="texte" rows="' + (k === 'instagram' ? 5 : 3) + '" maxlength="' + lim.texte + '">' + esc(t.texte) + '</textarea></label><label class="champ"><span>Mots-dièse (séparés par des virgules, ' + lim.tags[1] + ' au plus)</span><input name="hashtags" value="' + esc((t.hashtags || []).join(', ')) + '"></label>';
+      return '<form class="rx-texte edition" data-form="rx-texte" data-cle="' + esc(p.cle) + '" data-reseau="' + k + '"><strong>' + esc(RX_COURT[k]) + '</strong>' + champs + '<span class="video-actions"><button type="submit" class="btn noir petit">Enregistrer</button><button type="button" class="btn petit" data-action="rx-fermer">Annuler</button></span></form>';
+    }
+    return '<div class="rx-texte"><div class="rx-texte-tete"><strong>' + esc(RX_COURT[k]) + '</strong>' + (p.libres.indexOf(k) < 0 && rx.reglage.plateformes.indexOf(k) >= 0 ? '<span class="pill vert">sortie ou programmée</span>' : '') +
+      '<span class="video-actions"><button type="button" class="mini" data-action="copier" data-texte="' + esc(entier) + '">Copier</button><button type="button" class="mini" data-action="rx-editer" data-cle="' + esc(cle) + '">Modifier</button></span></div>' +
+      (k === 'youtube' ? '<p class="rx-titre">' + esc(pret.titre) + '</p><p class="rx-corps">' + esc(pret.description) + '</p>' : '<p class="rx-corps">' + esc(pret.texte) + '</p>') + '</div>';
+  }
+  function rxPub(b, p) {
+    const rx = b.reseaux, L = b.liens || {}, img = L[p.vignette], src = L[p.video];
+    const peut = rx.manque.length === 0 && p.libres.length > 0;
+    let h = '<article class="rx-pub"><div class="rx-pub-tete">' + (img ? '<img src="' + esc(img) + '" alt="" loading="lazy">' : '<span class="rx-sans-image"></span>') +
+      '<div><strong>' + esc(p.nom) + '</strong><br><span class="doux petit">' + esc(p.angle || '') + (p.duree ? ' · ' + String(p.duree).replace('.', ',') + ' s' : '') + '</span>' +
+      '<span class="video-actions">' + (src ? '<a class="mini" href="' + esc(src) + '" download="' + esc((b.slug || 'pub') + '-' + p.n + '.mp4') + '" target="_blank" rel="noopener">MP4</a>' : '') +
+      (p.textes ? '<button type="button" class="mini" data-action="rx-reecrire" data-cle="' + esc(p.cle) + '">Faire réécrire par Yann</button>' : '') +
+      (peut ? '<button type="button" class="mini fort" data-action="rx-maintenant" data-cle="' + esc(p.cle) + '">Publier maintenant</button>' : '') + '</span></div></div>';
+    if (!p.textes) return h + '<p class="petit doux">Pas encore de textes pour cette pub.</p></article>';
+    return h + '<div class="rx-textes">' + Object.keys(rx.noms).map((k) => rxTexte(b, p, k)).join('') + '</div></article>';
+  }
+  function rxPost(b, p) {
+    const rx = b.reseaux, tz = rx.reglage.fuseau, pub = rx.pubs.find((x) => x.cle === p.cle);
+    const lignes = p.reseaux.map((k) => {
+      const res = (p.resultats || {})[k], st = (p.stats || {})[k];
+      const chiffres = st ? [st.vues != null ? milliers(st.vues) + ' vues' : null, st.likes != null ? milliers(st.likes) + ' j\'aime' : null, st.commentaires != null ? milliers(st.commentaires) + ' com.' : null, st.partages != null ? milliers(st.partages) + ' partages' : null, st.enregistrements ? milliers(st.enregistrements) + ' enreg.' : null].filter(Boolean).join(' · ') : '';
+      return '<li><span class="rx-nom">' + esc(RX_COURT[k]) + '</span>' + (res ? (res.ok ? (res.lien ? '<a href="' + esc(res.lien) + '" target="_blank" rel="noopener">Voir la publication</a>' : '<span class="doux">publiée</span>') + (chiffres ? '<span class="rx-chiffres">' + esc(chiffres) + '</span>' : (p.publie_le ? '<span class="doux petit">chiffres une heure après la sortie</span>' : '')) : '<span class="rouge-texte">' + esc(res.message || 'refusée') + '</span>') : '<span class="doux">' + (p.etat === 'envoi' ? 'en route…' : p.etat === 'programmee' ? 'en attente' : '') + '</span>') + '</li>';
+    }).join('');
+    return '<article class="rx-post"><div class="rx-post-tete"><span class="pill ' + RX_COULEUR[p.etat] + '">' + esc(RX_ETAT[p.etat] || p.etat) + '</span><strong>' + esc(pub ? pub.nom : p.nom || 'Pub ' + p.pub) + '</strong><span class="doux petit">' + esc(quandFuseau(p.prevu_le, tz)) + ' (heure de ' + esc(villeFuseau(tz)) + ')' + (p.par === 'yann' ? ' · programmée par Yann' : '') + '</span>' +
+      (p.etat === 'programmee' ? '<button type="button" class="mini" data-action="rx-annuler" data-post="' + esc(p.id) + '">Annuler</button>' : '') + '</div>' +
+      (p.note ? '<p class="petit doux">' + esc(p.note) + '</p>' : '') + (p.etat === 'annulee' || (p.etat === 'erreur' && !Object.keys(p.resultats || {}).length) ? '<p class="petit ' + (p.etat === 'erreur' ? 'rouge-texte' : 'doux') + '">' + esc(p.erreur || '') + '</p>' : '<ul class="rx-resultats">' + lignes + '</ul>') + '</article>';
+  }
+  function panneauReseaux(b) {
+    const rx = b.reseaux;
+    if (!rx) return attenteEquipe('Yann arrive.');
+    const tz = rx.reglage.fuseau;
+    let h = '<div class="reseaux"><p class="surtitre">Les réseaux</p><p class="petit doux">Yann écrit le texte de chaque réseau, publie les pubs de Kenza à la bonne heure et relève leurs chiffres. Rien ne part sans ton clic, sauf si tu allumes le mode automatique.</p>';
+    if (!rx.pubs.length) return h + '<div class="vide"><p>Aucune pub montée pour l\'instant : prépare-les dans l\'onglet Vidéos, Yann prend le relais ensuite.</p></div>' + rxReglage(b) + '</div>';
+    if (rx.en_cours) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Yann</strong> publie : l\'envoi part chez upload-post, puis chaque réseau confirme (une à trois minutes).</p></div>';
+    h += rxReglage(b);
+    // le calendrier que Yann propose, et le clic de Louis
+    const sansTextes = rx.pubs.some((p) => !p.textes);
+    if (sansTextes) h += '<div class="rx-bloc"><h3 class="titre-bloc">Les textes</h3><p class="petit">Yann écrit un texte par réseau pour chaque pub (environ 0,05 $ d\'IA pour la série).</p><div class="video-actions"><button type="button" class="btn noir" data-action="rx-ecrire">Écrire les textes</button></div></div>';
+    if (rx.proposition.length) {
+      h += '<div class="rx-bloc"><h3 class="titre-bloc">Le calendrier proposé</h3><ol class="rx-calendrier">' + rx.proposition.map((x) => { const p = rx.pubs.find((y) => y.cle === x.cle); return '<li><strong>' + esc(quandFuseau(x.prevu_le, tz)) + '</strong><span>' + esc(p ? p.nom : 'Pub ' + x.n) + '</span><span class="doux petit">' + x.reseaux.map((k) => RX_COURT[k]).join(', ') + '</span></li>'; }).join('') + '</ol>' +
+        '<p class="petit doux">Heure de ' + esc(villeFuseau(tz)) + '. Une pub par jour, tous tes réseaux en même temps. Tu peux annuler chaque publication jusqu\'à son heure.</p>' +
+        (rx.manque.length ? '<p class="petit rouge-texte">' + esc(rx.manque[0]) + '</p>' : '<div class="video-actions"><button type="button" class="btn noir" data-action="rx-programmer">Programmer ' + (rx.proposition.length > 1 ? 'ces ' + rx.proposition.length + ' publications' : 'cette publication') + '</button></div>') + '</div>';
+    } else if (!rx.manque.length && !rx.attente) h += '<div class="rx-bloc"><p class="petit">Toutes les pubs montées sont sorties sur tes réseaux. Pour continuer à publier, demande une nouvelle série à Kenza : elle écrira avec les chiffres de celle-ci.</p><div class="video-actions"><button type="button" class="btn" data-action="refaire" data-etape="videos">Demander une nouvelle série</button></div></div>';
+    else if (rx.manque.length) h += '<p class="petit rouge-texte">' + esc(rx.manque[0]) + '</p>';
+    // les publications, des plus récentes aux plus anciennes
+    if (rx.posts.length) h += '<h3 class="titre-bloc">Les publications</h3><div class="rx-posts">' + rx.posts.map((p) => rxPost(b, p)).join('') + '</div>';
+    // le bilan : ce que les réseaux ont rendu, et ce qu'ils ont amené à la boutique
+    const bl = rx.bilan, vis = rx.visites || {};
+    if (bl.pubs.length) {
+      h += '<h3 class="titre-bloc">Le bilan</h3><div class="rx-bilan"><div><span class="rx-grand">' + milliers(bl.total.vues) + '</span><span class="doux petit">vues</span></div><div><span class="rx-grand">' + milliers(bl.total.likes) + '</span><span class="doux petit">j\'aime</span></div><div><span class="rx-grand">' + milliers(bl.total.commentaires) + '</span><span class="doux petit">commentaires</span></div><div><span class="rx-grand">' + milliers(bl.total.partages) + '</span><span class="doux petit">partages</span></div><div><span class="rx-grand">' + milliers(Object.values(vis).reduce((s, x) => s + x, 0)) + '</span><span class="doux petit">visites de la boutique (30 j)</span></div></div>' +
+        '<div class="rx-table-cadre"><table class="rx-table"><thead><tr><th>Réseau</th><th>Sorties</th><th>Vues</th><th>J\'aime</th><th>Visites amenées</th></tr></thead><tbody>' + Object.keys(rx.noms).filter((k) => bl.reseaux[k] || vis[k]).map((k) => { const x = bl.reseaux[k] || {}; return '<tr><td>' + esc(RX_COURT[k]) + '</td><td>' + (x.sorties || 0) + '</td><td>' + milliers(x.vues || 0) + '</td><td>' + milliers(x.likes || 0) + '</td><td>' + milliers(vis[k] || 0) + '</td></tr>'; }).join('') + '</tbody></table></div>' +
+        (bl.pubs.length > 1 ? '<p class="petit">La pub qui marche le mieux : <strong>' + esc(bl.pubs[0].nom || 'Pub ' + bl.pubs[0].pub) + '</strong> (' + milliers(bl.pubs[0].vues) + ' vues). Kenza en tiendra compte pour la série suivante.</p>' : '');
+    }
+    // les liens de bio, marqués pour compter les visites de chaque réseau
+    if (rx.bio) h += '<h3 class="titre-bloc">Le lien à mettre dans chaque bio (une fois)</h3><p class="petit doux">Sur TikTok, Instagram et YouTube, le lien d\'une légende ne se clique pas : c\'est celui de la bio qui amène les clients. Ces liens sont marqués, la boutique compte ainsi les visites de chaque réseau.</p><ul class="rx-bio">' + Object.keys(rx.noms).map((k) => '<li><span class="rx-nom">' + esc(RX_COURT[k]) + '</span><code>' + esc(rx.bio[k]) + '</code><button type="button" class="mini" data-action="copier" data-texte="' + esc(rx.bio[k]) + '">Copier</button></li>').join('') + '</ul>';
+    // les pubs et le texte de chaque réseau (aussi pour publier à la main)
+    h += '<h3 class="titre-bloc">Les pubs et leurs textes</h3>' + rx.pubs.map((p) => rxPub(b, p)).join('');
+    return h + '</div>';
+  }
+  async function rxRegler(patch, message) {
+    if (!S.b) return;
+    try { const r = await agir('reseaux_regler', { id: S.b.id, reglage: patch }); S.sale = false; appliquer(r.boutique); if (message) toast(message, 'ok'); }
+    catch (x) { toast(x.message, 'ko'); majPanneau(); }
+  }
+  async function suivreReseaux() {
+    const b = S.b;
+    if (!b || !(b.reseaux || {}).en_cours || S.pompeReseaux) return;
+    const id = b.id;
+    S.pompeReseaux = true;
+    try {
+      while (S.b && S.b.id === id && S.vue === 'boutiques' && (S.b.reseaux || {}).en_cours) {
+        await attendre(10000);
+        if (!S.b || S.b.id !== id) break;
+        const r = await agir('reseaux_avancer', { id }).catch(() => null);
+        if (r && r.boutique && S.b && S.b.id === id) appliquer(r.boutique);
+      }
+    } finally { S.pompeReseaux = false; }
   }
 
   /* ── les vraies vidéos du produit : déposées par Louis, dérushées par l'usine, regardées par Kenza ── */

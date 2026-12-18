@@ -545,3 +545,50 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .scene b { position: absolute; left: 6px; top: 6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: rgba(17, 24, 39, .82); color: #fff; font-size: 11.5px; line-height: 20px; text-align: center; }
 .scene.ecartee img { opacity: .38; filter: grayscale(1); }
 .scene figcaption { line-height: 1.35; }
+
+/* ── Yann, les réseaux : où publier, les textes de chaque réseau, le calendrier, les publications ── */
+.reseaux { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.reseaux .vide { padding: 18px 0; }
+.rx-bloc { display: grid; gap: 12px; padding: 14px; border: 1px solid var(--ligne); border-radius: 14px; background: var(--surface); }
+.rx-bloc .titre-bloc { margin-top: 0; }
+.rx-ligne { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.rx-ligne .champ { flex: 1 1 220px; min-width: 0; }
+.rx-reseaux { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; }
+.rx-reseau { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; border: 1px solid var(--ligne-2); border-radius: 11px; cursor: pointer; line-height: 1.3; }
+.rx-reseau input { margin-top: 3px; accent-color: var(--noir); }
+.rx-reseau:has(input:checked) { border-color: var(--noir); box-shadow: inset 0 0 0 1px var(--noir); }
+.rx-reseau.absent { opacity: .55; cursor: default; }
+.rx-calendrier { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rx-calendrier li { display: grid; grid-template-columns: minmax(150px, auto) 1fr auto; gap: 10px; align-items: baseline; padding: 8px 10px; border-radius: 9px; background: var(--surface-2); font-size: 13.5px; }
+.rx-posts { display: grid; gap: 8px; }
+.rx-post { padding: 11px 13px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--surface); display: grid; gap: 7px; }
+.rx-post-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; }
+.rx-post-tete .mini { margin-left: auto; }
+.rx-resultats, .rx-bio { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 13px; }
+.rx-resultats li, .rx-bio li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; }
+.rx-nom { flex: 0 0 76px; font-weight: 600; }
+.rx-chiffres { flex: 1 1 100%; font-size: 12.5px; color: var(--encre-2); font-variant-numeric: tabular-nums; }
+.reseaux .interrupteur { align-items: flex-start; padding: 0; font-weight: 500; line-height: 1.4; }
+.reseaux .interrupteur .glissiere { flex: 0 0 38px; margin-top: 1px; }
+.rx-bio code { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; font-family: 'Geist Mono', monospace; font-size: 11.5px; color: var(--encre-2); background: var(--surface-2); padding: 4px 7px; border-radius: 6px; }
+.rx-bilan { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; }
+.rx-bilan > div { display: grid; gap: 2px; padding: 11px 12px; border-radius: 12px; background: var(--surface-2); }
+.rx-grand { font-size: 21px; font-weight: 650; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.rx-table-cadre { overflow-x: auto; }
+.rx-table { width: 100%; border-collapse: collapse; font-size: 13px; white-space: nowrap; }
+.rx-table th { text-align: left; font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--doux); padding: 6px 8px; border-bottom: 1px solid var(--ligne); }
+.rx-table td { padding: 7px 8px; border-bottom: 1px solid var(--ligne); font-variant-numeric: tabular-nums; }
+.rx-pub { border: 1px solid var(--ligne); border-radius: 14px; background: var(--surface); padding: 12px; display: grid; gap: 10px; }
+.rx-pub-tete { display: flex; gap: 12px; align-items: flex-start; }
+.rx-pub-tete img, .rx-sans-image { width: 54px; aspect-ratio: 9 / 16; object-fit: cover; border-radius: 8px; background: var(--surface-2); flex: 0 0 auto; }
+.rx-pub-tete > div { display: grid; gap: 4px; min-width: 0; }
+.rx-pub-tete .video-actions { margin-top: 4px; }
+.mini.fort { background: var(--noir); border-color: var(--noir); color: var(--sur-noir); }
+.rx-textes { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 8px; }
+.rx-texte { display: grid; gap: 6px; align-content: start; padding: 10px 11px; border-radius: 11px; background: var(--surface-2); font-size: 13px; min-width: 0; }
+.rx-texte.edition { background: var(--surface); box-shadow: inset 0 0 0 1px var(--ligne-2); }
+.rx-texte-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.rx-texte-tete .video-actions { margin-left: auto; }
+.rx-corps { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.45; }
+.rx-titre { margin: 0; font-weight: 600; }
+@media (max-width: 560px) { .rx-calendrier li { grid-template-columns: 1fr; gap: 2px; } .rx-nom { flex-basis: 100%; } }

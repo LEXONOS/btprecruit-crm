@@ -42,6 +42,8 @@ const G = require('../lib/studio/github');
 const VID = require('../lib/comptoir/equipe/videos');
 const usine = require('../api/usine');
 const PUBV = require('../usine/pub');
+const UPP = require('../lib/createurs/publication');
+const RX = require('../lib/comptoir/equipe/reseaux');
 process.env.HQ_USINE_SECRET = 'u'.repeat(40);
 process.env.HQ_GITHUB_TOKEN = 'ghp_test_usine';
 const SEOM = require('../lib/comptoir/equipe/seo');
@@ -130,6 +132,13 @@ function sortieDe(outil, prompt) {
   if (outil === 'rapport') return { resume: 'La boutique est en ligne, la marge tient au scénario bon. Décision : monter le prix à 31,90 € ou vendre des lots.', etat: [{ pole: 'Marque', statut: 'pret', detail: 'Logo et charte prêts' }], decisions: [{ decision: 'Ouvrir les ventes', pourquoi: 'Tout est prêt', qui: 'louis' }], risques: [{ risque: 'Coût de pub', impact: 4, parade: 'Lots' }], plan: [{ semaine: 1, objectif: '20 ventes', actions: ['Lancer TikTok'] }], kpi: [{ nom: 'Coût par vente', cible: '< 21 €', frequence: 'chaque jour' }] };
   if (outil === 'radar') return { produits: [{ nom: 'Lampe de lecture à pince', niche: 'Lecteurs du soir en couple', description: 'Une lampe à pince', probleme: 'La lumière réveille', pourquoi: ['Douleur forte', 'Démontrable'], public: 'Lecteurs', preuves: ['10 M de vues #booktok (décembre 2026)'], demande: 4, tendance: 'hausse', concurrence: 3, demonstrable: 5, risque: 2, risques: ['Batterie'], prix_marche_bas: 15, prix_marche_haut: 45, prix_conseille: 31.5, cout_achat_eur: 4.7, port_eur: 2, entrepot: 'chine', saisonnalite: 'Noël', angle: 'Lire sans réveiller', strategie: 'Lots de 2 pour les couples', structure_site: ['Héros immersif', 'Avant après'], idees_pub: ['Le voisin qui dort'], mots_cles_en: 'clip book light', lien_fournisseur: 'https://fr.aliexpress.com/item/1005003.html', sources: [{ titre: 'TikTok', url: 'https://www.tiktok.com/tag/booktok' }] }, { nom: 'Gourde filtrante', niche: 'Randonneurs', probleme: 'Eau', pourquoi: ['Utile'], demande: 3, tendance: 'stable', concurrence: 5, demonstrable: 2, risque: 4, prix_conseille: 19.9, cout_achat_eur: 9, port_eur: -1, entrepot: 'chine', angle: 'Boire partout', mots_cles_en: 'filter bottle', lien_fournisseur: '' }, { nom: 'Produit sans coût', niche: 'x', probleme: 'x', pourquoi: [], demande: 3, tendance: 'stable', concurrence: 3, demonstrable: 3, risque: 3, prix_conseille: 20, cout_achat_eur: 0, entrepot: 'chine', angle: 'x', mots_cles_en: 'x' }], tendances: ['Booktok'], methode: 'TikTok et Amazon.' };
   if (outil === 'relecture') return { note: 8.5, corrections: [{ champ: 'accroche', avant: 'Votre voisin dort, vous lisez.', apres: 'Votre voisin dort. Vous lisez.', raison: 'rythme' }, { champ: 'puces.2', avant: 'Se pince partout', apres: 'Se pince sur le lit, le bureau, le livre', raison: 'concret' }, { champ: 'details.0.texte', avant: 'texte qui n\'existe pas', apres: 'x', raison: 'test' }], alertes: ['Vérifie le marquage CE de la batterie avant de vendre.'], bloquant: !!CLAUDE.bloque, raison_blocage: CLAUDE.bloque ? 'promesse de santé' : '' };
+  if (outil === 'legendes_reseaux') return { pubs: [1, 2, 3].map((n) => ({
+    n,
+    tiktok: { texte: n === 1 ? 'Lis la nuit sans réveiller personne 😴. Seulement 9,90 € ce soir ! Lien en bio.' : 'La lampe qui se pince sur ton livre. Lien en bio.', hashtags: ['#lecture', 'lampedelecture', 'fyp', 'booktok', 'livres', 'nuit', 'trop'] },
+    instagram: { texte: 'Tu lis au lit, l\'autre dort. La lampe Lumo se pince sur le livre et éclaire la page, pas la chambre. Va voir lumo.shop pour la commander. 40 heures de batterie, recharge en USB-C. Lien en bio.', hashtags: ['lecture', 'bookstagram', 'lampedelecture', 'livres'] },
+    youtube: { titre: 'Lampe de lecture à pince : lire au lit sans réveiller personne', description: 'La lampe Lumo se pince sur le livre. 40 heures de batterie, trois teintes, recharge USB-C.', tags: ['lampe de lecture', 'lecture', 'livres', 'lampe pince'] },
+    facebook: { texte: 'Pour celles et ceux qui lisent tard : une petite lampe qui se pince sur le livre et laisse l\'autre dormir.', hashtags: ['lecture'] }
+  })) };
   if (outil === 'scenes_vues') return { videos: [{ video: 1, scenes: [
     { n: 1, montre: 'La lampe pincée sur un livre, une main l\'allume', produit: true, genre: 'demonstration', texte: false, autre_marque: false, filigrane: false, visage: false, note: 8 },
     { n: 2, montre: 'La lampe, un prix incrusté en bas', produit: true, genre: 'detail', texte: true, autre_marque: false, filigrane: false, visage: false, note: 7 },
@@ -231,6 +240,40 @@ async function porteUsine(methode, corps, secret) {
   await usine(req, res);
   return { code, d: JSON.parse(txt || '{}') };
 }
+
+// upload-post : la clé, les profils et leurs comptes reliés, les Pages Facebook, l'envoi, le suivi, les chiffres
+const UPX = { envois: [], appels: [], refus: null, panne: false, statuts: {}, mesures: {}, connus: new Set() };
+UPP.forcer(async (url, o) => {
+  const t = (code, d) => ({ ok: code < 300, status: code, text: async () => JSON.stringify(d) });
+  const u = new URL(url), ch = u.pathname.replace(/^\/api/, '');
+  UPX.appels.push(o.method + ' ' + ch);
+  if (o.headers.Authorization === 'Apikey up-mauvaise-cle-0123456789') return t(401, { success: false, error: 'Invalid API key' });
+  if (ch === '/uploadposts/users/generate-jwt') return t(200, { success: true, access_url: 'https://app.upload-post.com/connect?jwt=abc', duration: '48h' });
+  if (ch === '/uploadposts/users' && o.method === 'GET') return t(200, { success: true, plan: 'free', limit: 10, profiles: [
+    { username: 'lumo', display_name: 'Lumo', social_accounts: { tiktok: { display_name: 'Lumo', handle: '@lumo.lampe' }, instagram: { display_name: 'Lumo', handle: 'lumo.lampe' }, youtube: { display_name: 'Lumo', handle: '@lumolampe' }, facebook: { display_name: 'Louis', handle: 'louis' } } },
+    { username: 'vide', display_name: 'Vide', social_accounts: { tiktok: '', instagram: null, youtube: null, facebook: null } }] });
+  if (ch === '/uploadposts/users' && o.method === 'POST') return t(201, { success: true });
+  if (ch === '/uploadposts/facebook/pages') return u.searchParams.get('profile') === 'lumo' ? t(200, { success: true, pages: [{ id: '109876543210987', name: 'Lumo, la lampe de lecture', picture: 'https://x.test/p.jpg', account_id: '1', followers: 128, likes: 120 }] }) : t(404, { success: false, error: 'No Facebook pages found' });
+  if (ch === '/upload') {
+    if (UPX.panne) throw new Error('fetch failed');
+    if (UPX.refus) return t(UPX.refus.code, UPX.refus.corps);
+    const f = o.body, champs = {};
+    for (const [k, v] of f.entries()) { if (champs[k] === undefined) champs[k] = v; else champs[k] = [].concat(champs[k], v); }
+    UPX.envois.push({ champs, cle: o.headers['Idempotency-Key'] });
+    UPX.connus.add(f.get('request_id'));
+    return t(200, { success: true, request_id: f.get('request_id') });
+  }
+  if (ch === '/uploadposts/status') {
+    const id = u.searchParams.get('request_id');
+    if (UPX.statuts[id]) return t(200, UPX.statuts[id]);
+    if (!UPX.connus.has(id)) return t(200, { request_id: id, status: 'not_found', message: 'No upload found' });
+    const envoi = UPX.envois.filter((x) => x.champs.request_id === id).pop();
+    return t(200, { request_id: id, status: 'completed', completed: 1, total: 1, results: [].concat(envoi.champs['platform[]']).map((p) => ({ platform: p, success: true, message: 'Published', post_url: 'https://' + p + '.test/post/' + id })) });
+  }
+  const ma = /^\/uploadposts\/post-analytics\/(.+)$/.exec(ch);
+  if (ma) return UPX.mesures[decodeURIComponent(ma[1])] ? t(200, UPX.mesures[decodeURIComponent(ma[1])]) : t(404, { success: false, error: 'not found' });
+  return t(404, { success: false, error: 'inconnu' });
+});
 
 // CJ Dropshipping : un jeton, une recherche, une variante en stock en Allemagne, le port depuis la Chine et l'Allemagne
 const CJX = { appels: [] };
@@ -1209,6 +1252,181 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       'le montage : un plan 3D se lit en entier et repart ailleurs à chaque fois ; une scène filmée ne sort jamais de sa fenêtre (trop courte, elle sera ralentie)');
   }
 
+  /* 8 septies. Yann, les réseaux : les textes de chaque réseau, le calendrier, la publication par upload-post, les chiffres */
+  {
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const videosAvant = b.videos, moiAvant = await db.one('hq_createurs', { eq: { id: b.createur_id } });
+    // trois pubs montées (un tournage fini), leurs fichiers dans le stockage
+    const serie = 'ab12cd34', pubsM = {};
+    [1, 2, 3].forEach((n) => {
+      const base = 'b/' + id + '/videos/' + serie + '-' + n + '-';
+      pubsM[n] = { n, ok: true, video: base + 'video.mp4', vignette: base + 'vignette.jpg', srt: base + 'sous-titres.srt', duree: 16 + n, taille: 2e6 };
+      STOCK.set(base + 'video.mp4', Buffer.alloc(3000, n)); STOCK.set(base + 'vignette.jpg', jpeg(270, 480, 'v' + n)); STOCK.set(base + 'sous-titres.srt', Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nLis la nuit sans réveiller personne.\n'));
+    });
+    const planR = { banque: [{ id: 'p1', source: 'photo', image: 0, mouvement: 'zoom_avant', idee: 'La lampe' }], sources: (videosAvant.plan || {}).sources || [], plans3d: [], musique: { prompt: 'calme' }, le: new Date().toISOString(),
+      pubs: [1, 2, 3].map((n) => ({ n, nom: ['Le soir au lit', 'Le train de nuit', 'Le cadeau'][n - 1], angle: 'Lire sans déranger', accroche: 'Il dort. Tu lis.', repliques: [{ texte: 'La lampe se pince sur le livre.', plan: 'p1' }, { texte: 'Elle éclaire la page, pas la chambre.', plan: 'p1' }, { texte: 'Quarante heures de batterie.', plan: 'p1' }], cta: 'Lien dans la bio', legende: 'La lampe qui se pince sur le livre.', hashtags: ['#lecture', '#livres'], voix: 'Jessica', mots: 18, duree: 11 })) };
+    await db.update('hq_boutiques', { videos: { plan: planR, tournage: { etat: 'pret', pubs: pubsM, fini_le: new Date().toISOString() } }, reseaux: null }, { eq: { id } });
+    const vueR = async () => (await api('GET', { op: 'boutique', id })).d.boutique.reseaux;
+    const etatR = async () => (await db.one('hq_boutiques', { eq: { id } })).reseaux;
+    const urlDe = (bx) => 'https://boutiques.test/b/' + bx.slug + '/';
+    // sans upload-post : tout se prépare, rien ne part
+    let rx = await vueR();
+    egal([rx.connecte, rx.pubs.map((x) => x.cle), rx.pubs.every((x) => x.textes === null), /upload-post/.test(rx.manque[0]), Object.keys(rx.noms)], [false, [serie + '-1', serie + '-2', serie + '-3'], true, true, ['tiktok', 'instagram', 'youtube', 'facebook']],
+      'Yann voit les trois pubs montées ; sans upload-post, il dit ce qui manque');
+    r = await api('POST', { op: 'reseaux_programmer', id, tout: true });
+    egal([r.code, /upload-post/.test(r.d.erreur), UPX.envois.length], [400, true, 0], 'rien ne se programme sans upload-post branché');
+    // la clé d'upload-post : refusée, puis acceptée, chiffrée, avec ses profils et les quatre réseaux
+    egal([(await api('POST', { op: 'cle_uploadpost', cle: 'up-mauvaise-cle-0123456789' })).code, (await api('POST', { op: 'cle_uploadpost', cle: 'trop-court' })).code], [400, 400], 'une clé refusée par upload-post, ou qui n\'en est pas une : refusée');
+    r = await api('POST', { op: 'cle_uploadpost', cle: 'up-bonne-cle-9876543210-abcdef' });
+    let moi = await db.one('hq_createurs', { eq: { id: b.createur_id } });
+    egal([r.code, r.d.uploadpost_fin, r.d.profils.map((x) => x.username), Object.keys(r.d.profils[0].comptes).filter((k) => r.d.profils[0].comptes[k]), JSON.stringify(moi.secrets).indexOf('up-bonne-cle') < 0, !!moi.secrets.uploadpost.ct],
+      [200, 'cdef', ['lumo', 'vide'], ['tiktok', 'instagram', 'youtube', 'facebook'], true, true], 'upload-post branché : la clé est chiffrée, les profils et leurs comptes reliés sont lus');
+    r = await api('POST', { op: 'reseaux_connecter', profil: 'lumo' });
+    egal([r.code, /^https:\/\/app\.upload-post\.com\//.test(r.d.url), (await api('POST', { op: 'reseaux_creer_profil', nom: 'pas bon !' })).code], [200, true, 400], 'le lien pour relier ses comptes chez upload-post (la tour ne voit aucun mot de passe) ; un nom de profil mal formé est refusé');
+    // le réglage de la boutique : profil, réseaux, Page Facebook, heure
+    r = await api('POST', { op: 'reseaux_regler', id, reglage: { profil: 'lumo', plateformes: ['tiktok', 'instagram', 'youtube', 'facebook', 'x'], heure: 19, fuseau: 'Pas/Un/Fuseau' } });
+    rx = r.d.boutique.reseaux;
+    egal([rx.reglage.profil, rx.reglage.plateformes, rx.reglage.fuseau, rx.reglage.auto, rx.reglage.etiquette_ia, rx.pages.map((x) => x.id), /Page Facebook/.test(rx.manque[0])],
+      ['lumo', ['tiktok', 'instagram', 'youtube', 'facebook'], 'Europe/Paris', false, true, ['109876543210987'], true], 'le réglage : un réseau inconnu et un fuseau faux tombent, les Pages Facebook du profil sont lues, il en faut une');
+    r = await api('POST', { op: 'reseaux_regler', id, reglage: { page_facebook: { id: '109876543210987', nom: 'Lumo, la lampe de lecture' } } });
+    egal([r.d.boutique.reseaux.manque, r.d.boutique.reseaux.reglage.page_facebook.id], [[], '109876543210987'], 'la Page choisie : plus rien ne manque');
+    // les textes : un par réseau, vérifiés par le code
+    const avantC = CLAUDE.appels.length;
+    r = await api('POST', { op: 'reseaux_ecrire', id });
+    rx = r.d.boutique.reseaux;
+    const t1 = rx.pubs[0].textes, pret1 = rx.pubs[0].pret, appelY = CLAUDE.appels[avantC];
+    egal([r.d.ecrites, CLAUDE.appels.length - avantC, appelY.outil, /La lampe se pince sur le livre/.test(appelY.prompt), rx.cout > 0], [3, 1, 'legendes_reseaux', true, true], 'Yann écrit les textes des trois pubs en un appel, avec ce que chaque pub dit');
+    egal([t1.tiktok.texte, t1.tiktok.hashtags, /lumo\.shop/.test(t1.instagram.texte), /40 heures de batterie/.test(t1.instagram.texte), t1.youtube.titre.length <= 90, t1.facebook.hashtags],
+      ['Lis la nuit sans réveiller personne. Lien en bio.', ['lecture', 'lampedelecture', 'booktok', 'livres', 'nuit'], false, true, true, ['lecture']],
+      'le code vérifie : pas d\'émoji, le faux prix et le lien tombent avec leur phrase, cinq mots-dièse au plus sur TikTok, « fyp » écarté');
+    egal([pret1.tiktok.texte.split('\n\n')[1], /utm_source=facebook&utm_medium=social&utm_campaign=pub-1/.test(pret1.facebook.texte), /utm_source=youtube/.test(pret1.youtube.description), /https?:/.test(pret1.instagram.texte), rx.bio.tiktok],
+      ['#lecture #lampedelecture #booktok #livres #nuit', true, true, false, 'https://boutiques.test/b/lumo/?utm_source=tiktok&utm_medium=social'.replace('https://boutiques.test', r.d.boutique.url.replace(/\/b\/lumo\/$/, ''))],
+      'ce qui partira : le lien marqué là où il se clique (Facebook, YouTube), jamais sur TikTok ni Instagram ; un lien de bio marqué par réseau');
+    egal([(await api('POST', { op: 'reseaux_ecrire', id })).d.ecrites, CLAUDE.appels.length - avantC], [0, 1], 'les textes déjà écrits ne se réécrivent pas tout seuls');
+    r = await api('POST', { op: 'reseaux_corriger', id, cle: serie + '-2', reseau: 'tiktok', texte: { texte: 'Ma version à moi. Promo à 5 € sur www.lumo.fr ! Lien en bio.', hashtags: ['#Livres', 'viral', 'lecture du soir'] } });
+    egal([r.d.boutique.reseaux.pubs[1].textes.tiktok, !!r.d.boutique.reseaux.pubs[1].textes.corrige_le, (await api('POST', { op: 'reseaux_corriger', id, cle: serie + '-2', reseau: 'snapchat', texte: {} })).code, (await api('POST', { op: 'reseaux_corriger', id, cle: 'zzzzzzzz-9', reseau: 'tiktok', texte: { texte: 'x' } })).code],
+      [{ texte: 'Ma version à moi. Lien en bio.', hashtags: ['Livres', 'lectureduSoir'.replace('S', 's')] }, true, 409, 409], 'Louis réécrit un texte : les mêmes vérifications s\'appliquent ; un réseau ou une pub inconnus sont refusés');
+    // le calendrier : une pub par jour, à 19 h à Paris
+    const hParis = (t) => Number(new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Paris', hour: '2-digit', hourCycle: 'h23' }).format(new Date(t)));
+    const prop = (await vueR()).proposition;
+    egal([prop.map((x) => x.n), prop.map((x) => hParis(x.prevu_le)), prop.every((x, k) => k === 0 || Math.round((Date.parse(x.prevu_le) - Date.parse(prop[k - 1].prevu_le)) / 3600000) === 24), Date.parse(prop[0].prevu_le) > Date.now(), prop[0].reseaux.length],
+      [[1, 2, 3], [19, 19, 19], true, true, 4], 'Yann propose : une pub par jour, à 19 h à Paris, sur les quatre réseaux');
+    egal([new Date(RX.instantLocal('Europe/Paris', 0, 19, Date.parse('2026-07-01T08:00:00Z'))).toISOString(), new Date(RX.instantLocal('America/Guadeloupe', 1, 19, Date.parse('2026-12-18T10:00:00Z'))).toISOString()], ['2026-07-01T17:00:00.000Z', '2026-12-19T23:00:00.000Z'], 'l\'heure locale tient compte de l\'heure d\'été et du fuseau (Paris, Guadeloupe)');
+    // programmer : le clic de Louis, jamais deux fois la même pub sur le même réseau
+    r = await api('POST', { op: 'reseaux_programmer', id, tout: true });
+    rx = r.d.boutique.reseaux;
+    egal([r.code, r.d.programmees, rx.posts.map((x) => x.etat), rx.attente, rx.pubs.map((x) => x.libres.length), UPX.envois.length, (await api('POST', { op: 'reseaux_programmer', id, tout: true })).code],
+      [200, 3, ['programmee', 'programmee', 'programmee'], 3, [0, 0, 0], 0, 400], 'Louis programme la série : trois publications en attente, rien n\'est encore parti, un second clic ne double rien');
+    const yann = (await require('../lib/comptoir/ville').etat(db)).agents.find((a) => a.name === 'Yann');
+    egal([yann.kind, yann.status, r.d.boutique.chaine.find((x) => x.id === 'reseaux').etat, r.d.boutique.chaine.find((x) => x.id === 'reseaux').note], ['comptoir', 'waiting', 'fait', '3 programmées'], 'Yann a son bureau dans la ville (il attend l\'heure), et sa ligne dans la chaîne');
+    // annuler, puis reprogrammer la pub 3 tout de suite sur deux réseaux seulement
+    let posts = (await etatR()).posts;
+    const p3 = posts.find((x) => x.pub === 3);
+    r = await api('POST', { op: 'reseaux_annuler', id, post: p3.id });
+    egal([(await etatR()).posts.find((x) => x.id === p3.id).etat, r.d.boutique.reseaux.posts.some((x) => x.id === p3.id), r.d.boutique.reseaux.posts.map((x) => x.pub), r.d.boutique.reseaux.pubs[2].libres.length, (await api('POST', { op: 'reseaux_annuler', id, post: p3.id })).code], ['annulee', false, [1, 2], 4, 409],
+      'une publication en attente s\'annule (elle sort de la liste, la plus proche reste en tête) ; une fois annulée, elle ne s\'annule plus');
+    egal([(await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-3', prevu_le: new Date(Date.now() - 3600000).toISOString() }] })).code, (await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-3', prevu_le: new Date(Date.now() + 90 * 86400000).toISOString() }] })).code, (await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: 'zzzzzzzz-1', maintenant: true }] })).code],
+      [400, 400, 400], 'une date passée, une date à plus de 60 jours, une pub inconnue : refusées');
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-3', maintenant: true, reseaux: ['tiktok', 'instagram', 'linkedin'] }] });
+    const p3b = r.d.boutique.reseaux.posts.find((x) => x.pub === 3 && x.etat === 'programmee');
+    egal([r.code, p3b.reseaux, r.d.boutique.reseaux.pubs[2].libres], [200, ['tiktok', 'instagram'], ['youtube', 'facebook']], 'la pub 3 repart tout de suite, sur TikTok et Instagram seulement');
+    // l'heure venue : la tour envoie, une seule fois, avec le texte de chaque réseau et les déclarations demandées
+    const mettreHeure = async (postId, quand) => { const ru = await etatR(); ru.posts.find((x) => x.id === postId).prevu_le = new Date(quand).toISOString(); await db.update('hq_boutiques', { reseaux: ru }, { eq: { id } }); };
+    const p1 = posts.find((x) => x.pub === 1), p2 = posts.find((x) => x.pub === 2);
+    egal([await RX.tick(db, Date.now() + 120000, urlDe), UPX.envois.length], [0, 0], 'avant l\'heure, rien ne part');
+    await mettreHeure(p1.id, Date.now() - 5000);
+    moi = await db.one('hq_createurs', { eq: { id: b.createur_id } });
+    const deux = await Promise.all([RX.envoyer(db, moi, await db.one('hq_boutiques', { eq: { id } }), p1.id, { url: urlDe(b) }), RX.envoyer(db, moi, await db.one('hq_boutiques', { eq: { id } }), p1.id, { url: urlDe(b) })]);
+    const e1 = UPX.envois[0].champs;
+    egal([deux.map((x) => x.parti).sort(), UPX.envois.length, e1.user, e1['platform[]'], /^https:\/\/stockage\.test\/b\/\d+\/videos\/ab12cd34-1-video\.mp4$/.test(e1.video), e1.async_upload, UPX.envois[0].cle === e1.request_id, e1.request_id],
+      [[false, true], 1, 'lumo', ['tiktok', 'instagram', 'youtube', 'facebook'], true, 'true', true, 'cpt-' + id + '-' + p1.id + '-1'], 'deux passages en même temps : la publication ne part qu\'une fois, par un lien signé, avec sa clé d\'idempotence');
+    egal([e1.tiktok_title, e1.brand_organic_toggle, e1.is_aigc, e1.instagram_description.split('\n\n').length, e1.media_type, e1.is_ai_generated, e1.youtube_title, [].concat(e1['tags[]']).length, e1.containsSyntheticMedia, e1.selfDeclaredMadeForKids, e1.facebook_page_id, e1.facebook_media_type, /utm_source=facebook/.test(e1.facebook_description), e1.privacy_level],
+      ['Lis la nuit sans réveiller personne. Lien en bio.\n\n#lecture #lampedelecture #booktok #livres #nuit', 'true', 'true', 2, 'REELS', 'true', 'Lampe de lecture à pince : lire au lit sans réveiller personne', 4, 'true', 'false', '109876543210987', 'REELS', true, undefined],
+      'l\'envoi : un texte par réseau, « contenu de ma marque » sur TikTok, l\'étiquette IA partout, la Page Facebook, des Reels ; la confidentialité TikTok reste celle du compte');
+    egal([(await etatR()).posts.find((x) => x.id === p1.id).etat, (await vueR()).en_cours], ['envoi', true], 'la publication est en route');
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    let pp = (await etatR()).posts.find((x) => x.id === p1.id);
+    egal([pp.etat, Object.keys(pp.resultats), pp.resultats.tiktok.lien, !!pp.publie_le, pp.erreur], ['publiee', ['tiktok', 'instagram', 'youtube', 'facebook'], 'https://tiktok.test/post/' + pp.requete, true, null], 'upload-post confirme : publiée, avec le lien de chaque réseau');
+    // la pub 3 (tout de suite) : TikTok passe, Instagram refuse ; Instagram redevient libre, et se reprogramme seul
+    await mettreHeure(p3b.id, Date.now() - 1000);
+    UPX.statuts['cpt-' + id + '-' + p3b.id + '-1'] = { status: 'completed', results: [{ platform: 'tiktok', success: true, post_url: 'https://tiktok.test/post/p3' }, { platform: 'instagram', success: false, message: 'Media duration too long' }] };
+    await RX.tick(db, Date.now() + 120000, urlDe); await RX.tick(db, Date.now() + 120000, urlDe);
+    pp = (await etatR()).posts.find((x) => x.id === p3b.id);
+    rx = await vueR();
+    egal([pp.etat, pp.resultats.tiktok.ok, pp.resultats.instagram.ok, /Instagram : Media duration too long/.test(pp.erreur), rx.pubs[2].libres, UPX.envois[1].champs['platform[]']], ['partielle', true, false, true, ['instagram', 'youtube', 'facebook'], ['tiktok', 'instagram']],
+      'un réseau refuse : la publication est partielle, la raison est gardée, le réseau refusé redevient libre');
+    // upload-post refuse net (compte TikTok privé) : arrêtée avec une raison lisible ; rien n'est renvoyé en boucle
+    await mettreHeure(p2.id, Date.now() - 1000);
+    UPX.refus = { code: 400, corps: { success: false, error_code: 'tiktok_privacy_unavailable', error: 'PUBLIC_TO_EVERYONE is not available for this account' } };
+    await RX.tick(db, Date.now() + 120000, urlDe); await RX.tick(db, Date.now() + 120000, urlDe);
+    UPX.refus = null;
+    pp = (await etatR()).posts.find((x) => x.id === p2.id);
+    egal([pp.etat, /compte TikTok est privé/.test(pp.erreur), UPX.envois.length, r.d.boutique.chaine.length], ['erreur', true, 2, 25], 'un refus net d\'upload-post : la publication s\'arrête, la raison est dite en clair, rien ne repart tout seul');
+    egal([(await require('../lib/comptoir/ville').etat(db)).agents.find((a) => a.name === 'Yann').status, (await api('GET', { op: 'boutique', id })).d.boutique.chaine.find((x) => x.id === 'reseaux').etat], ['error', 'erreur'], 'la ville et la chaîne montrent la publication ratée');
+    // une panne de réseau pendant l'envoi : on ne sait pas si upload-post l'a reçu. La tour vérifie, puis renvoie avec la même pub.
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['youtube'] }] });
+    const p2b = r.d.boutique.reseaux.posts.find((x) => x.pub === 2 && x.etat === 'programmee');
+    await mettreHeure(p2b.id, Date.now() - 1000);
+    UPX.panne = true;
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    UPX.panne = false;
+    pp = (await etatR()).posts.find((x) => x.id === p2b.id);
+    egal([pp.etat, /Envoi incertain/.test(pp.note), UPX.envois.length], ['envoi', true, 2], 'une panne de réseau : l\'envoi est incertain, la publication reste en route');
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    egal((await etatR()).posts.find((x) => x.id === p2b.id).etat, 'envoi', 'upload-post ne la connaît pas encore : on attend trois minutes avant de conclure');
+    let ru = await etatR(); ru.posts.find((x) => x.id === p2b.id).envoye_le = new Date(Date.now() - 4 * 60000).toISOString(); await db.update('hq_boutiques', { reseaux: ru }, { eq: { id } });
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    pp = (await etatR()).posts.find((x) => x.id === p2b.id);
+    egal([pp.etat, pp.essais, pp.requete, UPX.envois.length, UPX.envois[2].champs['platform[]'], pp.resultats.youtube.lien], ['publiee', 2, 'cpt-' + id + '-' + p2b.id + '-2', 3, 'youtube', 'https://youtube.test/post/cpt-' + id + '-' + p2b.id + '-2'],
+      'trois minutes plus tard, toujours inconnue : la tour renvoie une fois (deuxième essai), et la publication sort');
+    // les chiffres : relevés une heure après, gardés par réseau ; les visites viennent du compteur de la boutique
+    ru = await etatR(); ru.posts.find((x) => x.id === p1.id).publie_le = new Date(Date.now() - 2 * 3600000).toISOString(); await db.update('hq_boutiques', { reseaux: ru }, { eq: { id } });
+    UPX.mesures['cpt-' + id + '-' + p1.id + '-1'] = { success: true, platforms: { tiktok: { success: true, post_url: 'https://tiktok.test/post/x', post_metrics: { views: 12400, likes: 830, comments: 41, shares: 120 } }, instagram: { success: true, post_metrics: { reach: 2100, views: 3200, likes: 210, comments: 12, shares: 30, saves: 64 } }, youtube: { success: true, post_metrics: { views: 950, likes: 40, comments: 2, favorites: 0 } }, facebook: { success: false, post_metrics_error: 'not available' } } };
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    pp = (await etatR()).posts.find((x) => x.id === p1.id);
+    await db.upsert('hq_comptoir_stats', { boutique_id: id, jour: new Date().toISOString().slice(0, 10), compteurs: Object.assign({}, ((await db.one('hq_comptoir_stats', { eq: { boutique_id: id, jour: new Date().toISOString().slice(0, 10) } })) || {}).compteurs || {}, { 'src:tiktok': 37, 'src:instagram': 9 }) }, { onConflict: 'boutique_id,jour' });
+    rx = await vueR();
+    egal([pp.releves, pp.stats.tiktok.vues, pp.stats.instagram.enregistrements, pp.stats.youtube.vues, pp.stats.facebook, rx.bilan.total.vues, rx.bilan.pubs[0].pub, rx.bilan.reseaux.tiktok.vues, rx.visites],
+      [1, 12400, 64, 950, undefined, 12400 + 3200 + 950, 1, 12400, { tiktok: 37, instagram: 9 }], 'les chiffres : vues, j\'aime, partages par réseau (un réseau sans chiffre reste vide), le bilan par pub, et les visites amenées à la boutique');
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    egal((await etatR()).posts.find((x) => x.id === p1.id).releves, 1, 'le relevé suivant attend son heure (six heures après la sortie)');
+    // le retour du terrain : à la série suivante, Kenza lit ce que les réseaux ont rendu
+    const avantK = CLAUDE.appels.length;
+    await VID.plan(db, await db.one('hq_createurs', { eq: { id: b.createur_id } }), await db.one('hq_boutiques', { eq: { id } })).catch(() => null);   // (seul le prompt compte ici)
+    const promptK = CLAUDE.appels[avantK].prompt;
+    egal([/chiffres réels, relevés par Yann/.test(promptK), /"pub":"Le soir au lit"/.test(promptK), /"vues":16550/.test(promptK), /"accroche":"Il dort\. Tu lis\."/.test(promptK)], [true, true, true, true], 'Kenza écrit la série suivante avec les chiffres réels de la précédente (la pub, son accroche, ses vues)');
+    egal([RX.lireMesures({ plays: '15', like_count: 3 }), RX.lireMesures({})], [{ vues: 15, likes: 3, commentaires: null, partages: null, enregistrements: null }, { vues: null, likes: null, commentaires: null, partages: null, enregistrements: null }], 'les chiffres sont lus quel que soit le nom que le réseau leur donne');
+    // une vidéo remplacée par une nouvelle série : sa publication programmée s'annule à l'heure, avec la raison
+    r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-3', maintenant: true, reseaux: ['youtube'] }] });
+    const p3c = r.d.boutique.reseaux.posts.find((x) => x.pub === 3 && x.etat === 'programmee');
+    await mettreHeure(p3c.id, Date.now() - 1000);
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const sansPub3 = JSON.parse(JSON.stringify(b.videos)); delete sansPub3.tournage.pubs[3];
+    await db.update('hq_boutiques', { videos: sansPub3 }, { eq: { id } });
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    pp = (await etatR()).posts.find((x) => x.id === p3c.id);
+    egal([pp.etat, /remplacée par une nouvelle série/.test(pp.erreur), UPX.envois.length], ['annulee', true, 3], 'une pub dont la vidéo a été remplacée ne part pas : annulée, avec la raison');
+    // le mode automatique, allumé par Louis : Yann programme la série tout seul (jamais sans ce réglage)
+    await db.update('hq_boutiques', { videos: b.videos, reseaux: Object.assign({}, await etatR(), { posts: [] }) }, { eq: { id } });
+    egal([await RX.tick(db, Date.now() + 120000, urlDe), (await etatR()).posts.length], [0, 0], 'sans le mode automatique, Yann ne programme rien de lui-même');
+    await api('POST', { op: 'reseaux_regler', id, reglage: { auto: true, heure: 21 } });
+    await RX.tick(db, Date.now() + 120000, urlDe);
+    ru = await etatR();
+    egal([ru.posts.length, ru.posts.every((x) => x.etat === 'programmee' && x.par === 'yann'), ru.posts.map((x) => hParis(x.prevu_le)), UPX.envois.length], [3, true, [21, 21, 21], 3], 'le mode automatique allumé : Yann programme les trois pubs à l\'heure réglée (21 h), rien ne part avant');
+    // débrancher upload-post : pas tant que des publications attendent
+    egal((await api('POST', { op: 'cle_uploadpost_supprimer' })).code, 409, 'upload-post ne se débranche pas tant que des publications sont programmées');
+    for (const x of ru.posts) await api('POST', { op: 'reseaux_annuler', id, post: x.id });
+    await api('POST', { op: 'reseaux_regler', id, reglage: { auto: false } });
+    r = await api('POST', { op: 'cle_uploadpost_supprimer' });
+    egal([r.code, (await vueR()).connecte, !!(await db.one('hq_createurs', { eq: { id: b.createur_id } })).secrets.uploadpost], [200, false, false], 'les publications annulées, upload-post se débranche');
+    // on remet la boutique comme avant ce chapitre
+    [1, 2, 3].forEach((n) => ['video.mp4', 'vignette.jpg', 'sous-titres.srt'].forEach((f) => STOCK.delete('b/' + id + '/videos/' + serie + '-' + n + '-' + f)));
+    await db.update('hq_boutiques', { videos: videosAvant }, { eq: { id } });
+    await db.update('hq_createurs', { secrets: moiAvant.secrets }, { eq: { id: b.createur_id } });
+  }
+
   /* 8 bis. l'audience, sans cookie : la boutique compte ses vues, ses paniers et ses paiements commencés */
   await client({ op: 'vu', boutique: 'lumo', ev: 'vue', page: 'accueil', src: 'www.google.com' }, '91.1.1.1');
   await client({ op: 'vu', boutique: 'lumo', ev: 'vue', page: 'guides/' + b.guides[0].slug, src: 'tiktok_ads' }, '91.1.1.2');
@@ -1223,7 +1441,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   /* 8 ter. la ville de la tour : le Comptoir a son bâtiment et ses vingt-quatre agents */
   const VI = require('../lib/comptoir/ville');
   const vi = await VI.etat(db);
-  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name)], ['comptoir', 24, ['Yann', 'Alma']], 'le Comptoir dans la ville : 24 agents, les deux à venir en fantômes');
+  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name)], ['comptoir', 24, ['Alma']], 'le Comptoir dans la ville : 24 agents, celle qui arrive bientôt en fantôme');
   egal([vi.resume.en_ligne, vi.agents.find((a) => a.id === 'cpt_margaux').parent_id, vi.agents.find((a) => a.id === 'cpt_basile').parent_id], [1, 'pdg', 'cpt_sofia'], 'les chiffres réels, la hiérarchie par pôle');
   b = await db.one('hq_boutiques', { eq: { id } });
   b.chaine.pub_social = { etat: 'en_cours', depuis: new Date().toISOString() };
