@@ -89,14 +89,14 @@
   function rendre() {
     const app = $('#app');
     if (!S.etat || !S.etat.connecte) { app.innerHTML = vueConnexion(); return; }
-    if (!S.etat.ouvert) { app.innerHTML = '<div class="plein-centre"><div class="carte-seule"><div class="logo">Comptoir</div><p>Le Comptoir n\'est pas ouvert sur ce compte. Demande à Louis.</p><button class="btn" data-action="deconnexion">Changer de compte</button></div></div>'; return; }
+    if (!S.etat.ouvert) { app.innerHTML = '<div class="plein-centre"><div class="carte-seule"><div class="logo"><span class="logo-signe" aria-hidden="true"></span>Le Comptoir</div><p>Le Comptoir n\'est pas ouvert sur ce compte. Demande à Louis.</p><button class="btn" data-action="deconnexion">Changer de compte</button></div></div>'; return; }
     app.innerHTML = coquille();
     route();
   }
 
   /* ── la porte ── */
   function vueConnexion() {
-    return '<div class="plein-centre"><form class="carte-seule" data-form="connexion" novalidate><div class="logo">Comptoir</div>' +
+    return '<div class="plein-centre"><form class="carte-seule" data-form="connexion" novalidate><div class="logo"><span class="logo-signe" aria-hidden="true"></span>Le Comptoir</div>' +
       '<p class="doux">La machine à boutiques de la tour. Connecte-toi avec ton compte du studio.</p>' +
       '<label class="champ"><span>Identifiant</span><input name="identifiant" autocomplete="username" required></label>' +
       '<label class="champ"><span>Mot de passe</span><input name="mdp" type="password" autocomplete="current-password" required></label>' +
@@ -1393,7 +1393,7 @@
     if (!b || !b.connu) return '<span class="pouls-point gris" aria-hidden="true"></span><span class="pouls-texte"><strong>La chaîne</strong><small>pas encore de passage</small></span>';
     const etat = b.arretee ? 'rouge' : b.en_panne ? 'jaune' : 'vert';
     const titre = b.arretee ? 'La chaîne est arrêtée' : b.en_panne ? (b.en_panne > 1 ? b.en_panne + ' services en panne' : 'Un service en panne') : 'La chaîne tourne';
-    return '<span class="pouls-point ' + etat + '" aria-hidden="true"></span><span class="pouls-texte"><strong>' + titre + '</strong><small>' + (b.age_min < 1 ? 'à l\'instant' : 'il y a ' + b.age_min + ' min') + ' · ' + b.services + ' services</small></span>';
+    return '<span class="pouls-point ' + etat + '" aria-hidden="true"></span><span class="pouls-texte"><strong>' + titre + '</strong><small>' + (b.age_min < 1 ? 'à l\'instant' : 'il y a ' + b.age_min + ' min') + ', ' + b.services + ' services</small></span>';
   }
   const TITRES = { accueil: ['Accueil', ''], catalogue: ['Catalogue', 'Les produits que tu peux vendre'], sites: ['Sites', 'Tes boutiques en ligne'], radar: ['Radar', 'Les idées d\'Inès'], commandes: ['Commandes', ''], messages: ['Service client', ''], pilotage: ['Chiffres', ''], reglages: ['Réglages', ''], boutiques: ['Sites', ''] };
   function majTitre() {
@@ -1412,7 +1412,7 @@
   };
   function vueAccueil() {
     S.tbVu = false;
-    return '<div class="tb" id="tb"><div class="tb-attente" aria-busy="true"><div class="squelette s-titre"></div><div class="squelette s-bloc"></div><div class="tb-tuiles"><div class="squelette s-tuile"></div><div class="squelette s-tuile"></div><div class="squelette s-tuile"></div><div class="squelette s-tuile"></div></div><div class="squelette s-bloc"></div></div></div>';
+    return '<div class="tb" id="tb"><div class="tb-attente" aria-busy="true"><div class="s-hero"><div class="squelette s-titre"></div><div class="squelette s-reglette"></div><div class="s-cartes"><div class="squelette"></div><div class="squelette"></div><div class="squelette"></div></div></div><div class="squelette s-bloc"></div><div class="squelette s-bloc"></div></div></div>';
   }
   async function chargerTableau() {
     try { const t = await lire('tableau'); S.tb = t; if (S.vue === 'accueil') rendreTableau(); }
@@ -1440,7 +1440,8 @@
     }
     if (e.id === 'produit') {
       return '<p>Parcours le catalogue du fournisseur : chaque produit montre ses vraies photos, ce qu\'il te coûte rendu en France, le prix auquel le vendre et ce qu\'il te reste. Sur une fiche, « Créer le site » lance l\'équipe : la marque, le logo, les pages, les textes, les mentions légales.</p>' +
-        '<div class="rangee"><a class="btn noir" href="#/catalogue">Ouvrir le catalogue</a><a class="btn fantome" href="#/nouvelle">J\'ai déjà un produit</a></div>';
+        '<p>Pas d\'idée de produit ? Inès cherche ce qui se vend en ce moment et t\'en propose, chacun avec sa niche, son coût, sa marge et son score.</p>' +
+        '<div class="rangee"><a class="btn noir" href="#/catalogue">Ouvrir le catalogue</a><a class="btn" href="#/radar">Demander des idées à Inès</a><a class="btn fantome" href="#/nouvelle">J\'ai déjà un produit</a></div>';
     }
     if (e.id === 'vendre') {
       return '<p>Deux choses pour encaisser : ton identité de vendeur (elle signe les mentions légales, les CGV et les factures) et ta clé Stripe (le paiement par carte).</p>' +
@@ -1456,11 +1457,11 @@
     if (faites === es.length) return '';
     const premiere = es.find((x) => !x.fait);
     const ouverte = es.find((x) => x.id === S.tbEtape) || premiere;
-    return '<section class="carte demarrage" aria-labelledby="dm-titre"><div class="dm-liste"><div class="dm-tete"><h2 id="dm-titre">Pour démarrer</h2><span class="dm-compte mono">' + faites + ' / ' + es.length + '</span></div>' +
-      '<div class="dm-barre" aria-hidden="true"><i style="width:' + Math.round((faites / es.length) * 100) + '%"></i></div><ol>' +
+    return '<section class="carte demarrage" id="demarrage" aria-labelledby="dm-titre"><div class="dm-liste"><div class="dm-tete"><h2 id="dm-titre">Pour démarrer</h2><span class="dm-compte">' + faites + ' / ' + es.length + '</span></div>' +
+      '<ol>' +
       es.map((e, k) => '<li><button type="button" class="dm-etape' + (e.fait ? ' fait' : '') + (e.id === ouverte.id ? ' ouverte' : '') + '" data-action="tb-etape" data-id="' + e.id + '"' + (e.id === ouverte.id ? ' aria-current="step"' : '') + '>' +
         '<span class="dm-rond">' + (e.fait ? ic('coche') : (k + 1)) + '</span><span class="dm-nom"><strong>' + DEMARRAGE[e.id][0] + '</strong><small>' + (e.fait ? 'Fait' : e.etat === 'refusee' ? 'Clé refusée : à recoller' : e.etat === 'credit' ? 'Plus de crédit' : DEMARRAGE[e.id][1]) + '</small></span></button></li>').join('') +
-      '</ol></div><div class="dm-panneau"><p class="surtitre">Étape ' + (es.indexOf(ouverte) + 1) + (ouverte.fait ? ' · faite' : '') + '</p><h3>' + DEMARRAGE[ouverte.id][0] + '</h3>' + panneauDemarrage(ouverte) + '</div></section>';
+      '</ol></div><div class="dm-panneau"><p class="dm-rang">Étape ' + (es.indexOf(ouverte) + 1) + ' sur ' + es.length + (ouverte.fait ? ', faite' : '') + '</p><h3>' + DEMARRAGE[ouverte.id][0] + '</h3>' + panneauDemarrage(ouverte) + '</div></section>';
   }
   function blocCircuit() {
     const c = S.tb.circuit, b = S.tb.battement;
@@ -1470,20 +1471,12 @@
     return '<section class="carte circuit' + (vivant ? ' vivant' : '') + '" aria-labelledby="ci-titre"><div class="carte-tete"><div><h2 id="ci-titre">Comment une vente se passe</h2><p class="doux">Tu ne touches jamais le produit : le client paie sur ton site, la commande part chez le fournisseur, qui livre le client.</p></div></div>' +
       '<div class="noeuds">' +
       n('produits', 'catalogue', 'Le produit', nombre(c.produits.gardes), c.produits.gardes > 1 ? 'gardés' : 'gardé', 'Tu le choisis dans le catalogue', '#/catalogue') +
-      n('sites', 'sites', 'Le site', nombre(c.sites.en_ligne), 'en ligne' + (c.sites.fabrication ? ' · ' + c.sites.fabrication + ' en fabrication' : ''), 'L\'équipe le fabrique et le publie', '#/sites') +
+      n('sites', 'sites', 'Le site', nombre(c.sites.en_ligne), 'en ligne' + (c.sites.fabrication ? ', ' + c.sites.fabrication + ' en fabrication' : ''), 'L\'équipe le fabrique et le publie', '#/sites') +
       n('paiements', 'carte', 'Le paiement', nombre(c.paiements.commandes), c.paiements.commandes > 1 ? 'commandes en 30 j' : 'commande en 30 j', c.paiements.essai ? 'Clé Stripe d\'essai : rien de réel' : 'Le client paie par carte', '#/commandes') +
       n('fournisseur', 'boite', 'Le fournisseur', nombre(c.fournisseur.a_passer), 'à commander', c.fournisseur.branche ? 'Sami passe la commande chez CJ' : 'CJ n\'est pas branché', '#/commandes', c.fournisseur.a_passer > 0) +
       n('livraison', 'camion', 'La livraison', nombre(c.livraison.en_route), c.livraison.en_route > 1 ? 'colis en route' : 'colis en route', 'Le client reçoit son suivi par email', '#/commandes') +
       n('service', 'messages', 'Le service client', nombre(c.service.messages), 'à traiter', 'Alma prépare les réponses', '#/messages', c.service.messages > 0) +
       '</div></section>';
-  }
-  // une courbe miniature : trente jours, le dernier point marqué
-  function sparkline(vals) {
-    const w = 120, h = 34, m = 4, max = Math.max.apply(null, vals.concat(0));
-    if (!vals.length) return '';
-    const x = (k) => m + (k * (w - 2 * m)) / Math.max(1, vals.length - 1), y = (v) => (max > 0 ? h - m - (v / max) * (h - 2 * m) : h - m);
-    const d = vals.map((v, k) => (k ? 'L' : 'M') + x(k).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
-    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><path d="' + d + '"/><circle cx="' + x(vals.length - 1).toFixed(1) + '" cy="' + y(vals[vals.length - 1]).toFixed(1) + '" r="3.5"/></svg>';
   }
   function ecart(a, b, bonSiHaut) {
     if (!(b > 0)) return a > 0 ? '<span class="ecart neutre">nouveau</span>' : '<span class="ecart neutre">pas encore de vente</span>';
@@ -1492,39 +1485,55 @@
     const bon = (p > 0) === (bonSiHaut !== false);
     return '<span class="ecart ' + (bon ? 'bon' : 'mauvais') + '"><span aria-hidden="true">' + (p > 0 ? '▲' : '▼') + '</span> ' + Math.abs(p) + ' %<span class="sr"> ' + (p > 0 ? 'de plus' : 'de moins') + '</span></span><span class="ecart-ref">que les 30 j d\'avant</span>';
   }
-  function blocTuiles() {
-    const ch = S.tb.chiffres, t = ch.total, av = ch.avant, s = ch.serie;
-    const tuile = (label, valeur, pied, courbe, vers, genre) => '<div class="tuile"><span class="tuile-label">' + label + '</span><strong class="tuile-valeur"' + (vers > 0 ? ' data-vers="' + vers + '" data-genre="' + genre + '"' : '') + '>' + valeur + '</strong><div class="tuile-pied">' + pied + '</div>' + (courbe || '') + '</div>';
-    return '<section class="tb-tuiles" aria-label="Les trente derniers jours">' +
-      tuile('Ventes, 30 jours', prixCourt(t.ca), ecart(t.ca, av.ca), sparkline(s.map((j) => j.ca)), t.ca, 'eur') +
-      tuile('Commandes', nombre(t.commandes), ecart(t.commandes, av.commandes), sparkline(s.map((j) => j.commandes)), t.commandes, 'n') +
-      tuile('Marge avant pub', prixCourt(t.marge), (t.taux_marge != null ? '<span class="ecart neutre">' + String(t.taux_marge).replace('.', ',') + ' % des ventes</span>' : ecart(t.marge, av.marge)), sparkline(s.map((j) => j.marge)), t.marge, 'eur') +
-      tuile('Visites', nombre(t.vues), '<span class="ecart neutre">' + (t.conversion != null ? String(t.conversion).replace('.', ',') + ' % achètent' : 'pas encore de visite') + '</span>', '', t.vues, 'n') + '</section>';
-  }
+  const MESURES = { ca: ['Ventes', 'Ce que les clients ont payé.', true], marge: ['Marge', 'Ce qu\'il te reste après le fournisseur et le paiement, avant la pub.', true], commandes: ['Commandes', 'Le nombre de commandes payées.', false] };
   function blocCourbe() {
-    const s = S.tb.chiffres.serie;
-    const table = '<table class="sr"><caption>Ventes par jour, trente derniers jours</caption><thead><tr><th>Jour</th><th>Ventes</th><th>Commandes</th></tr></thead><tbody>' + s.map((j) => '<tr><td>' + esc(j.jour) + '</td><td>' + eur(j.ca) + '</td><td>' + j.commandes + '</td></tr>').join('') + '</tbody></table>';
-    return '<section class="carte courbe" aria-labelledby="cb-titre"><div class="carte-tete"><div><h2 id="cb-titre">Ventes par jour</h2><p class="doux">Trente derniers jours, ce que les clients ont payé.</p></div><a class="lien-fin" href="#/pilotage">Tous les chiffres' + ic('droite') + '</a></div>' +
-      '<div class="courbe-zone" id="tb-courbe"></div>' + table + '</section>';
+    const s = S.tb.chiffres.serie, m = MESURES[S.tbMesure] ? S.tbMesure : 'ca';
+    const table = '<div class="sr"><table><caption>Trente derniers jours, par jour</caption><thead><tr><th>Jour</th><th>Ventes</th><th>Marge</th><th>Commandes</th></tr></thead><tbody>' + s.map((j) => '<tr><td>' + esc(j.jour) + '</td><td>' + eur(j.ca) + '</td><td>' + eur(j.marge) + '</td><td>' + j.commandes + '</td></tr>').join('') + '</tbody></table></div>';
+    return '<section class="carte courbe" aria-labelledby="cb-titre"><div class="carte-tete"><div><h2 id="cb-titre">' + MESURES[m][0] + ' par jour</h2><p class="doux" id="cb-sous">Trente derniers jours. ' + MESURES[m][1] + '</p></div>' +
+      '<div class="segments" role="group" aria-label="Ce que la courbe montre">' + Object.keys(MESURES).map((k) => '<button type="button" class="seg' + (k === m ? ' actif' : '') + '" aria-pressed="' + (k === m) + '" data-action="tb-mesure" data-mesure="' + k + '">' + MESURES[k][0] + '</button>').join('') + '</div></div>' +
+      '<div class="courbe-zone" id="tb-courbe"></div>' + table + '<p class="courbe-pied"><a class="lien-fin" href="#/pilotage">Tous les chiffres' + ic('droite') + '</a></p></section>';
+  }
+  // une courbe lisse qui ne dépasse jamais ses points (interpolation monotone) : pas de creux inventé sous zéro
+  function traceLisse(pts) {
+    const n = pts.length, f = (v) => v.toFixed(1);
+    if (n < 3) return pts.map((q, k) => (k ? 'L' : 'M') + f(q[0]) + ' ' + f(q[1])).join(' ');
+    const dx = [], m = [], t = [];
+    for (let k = 0; k < n - 1; k++) { dx[k] = pts[k + 1][0] - pts[k][0]; m[k] = (pts[k + 1][1] - pts[k][1]) / dx[k]; }
+    t[0] = m[0]; t[n - 1] = m[n - 2];
+    for (let k = 1; k < n - 1; k++) t[k] = m[k - 1] * m[k] <= 0 ? 0 : (m[k - 1] + m[k]) / 2;
+    for (let k = 0; k < n - 1; k++) {
+      if (m[k] === 0) { t[k] = 0; t[k + 1] = 0; continue; }
+      const a = t[k] / m[k], b = t[k + 1] / m[k], q = a * a + b * b;
+      if (q > 9) { const r = 3 / Math.sqrt(q); t[k] = r * a * m[k]; t[k + 1] = r * b * m[k]; }
+    }
+    let d = 'M' + f(pts[0][0]) + ' ' + f(pts[0][1]);
+    for (let k = 0; k < n - 1; k++) d += ' C' + f(pts[k][0] + dx[k] / 3) + ' ' + f(pts[k][1] + (t[k] * dx[k]) / 3) + ' ' + f(pts[k + 1][0] - dx[k] / 3) + ' ' + f(pts[k + 1][1] - (t[k + 1] * dx[k]) / 3) + ' ' + f(pts[k + 1][0]) + ' ' + f(pts[k + 1][1]);
+    return d;
   }
   function dessinerCourbe(premiere) {
     const z = $('#tb-courbe');
     if (!z || !S.tb) return;
-    const s = S.tb.chiffres.serie, W = Math.max(320, Math.round(z.clientWidth || 640)), H = 220, g = 46, d = 12, h = 14, b = 26;
-    const max = Math.max.apply(null, s.map((j) => j.ca).concat(0));
-    // des graduations rondes : 0, puis trois pas
-    const pas = (() => { if (!(max > 0)) return 10; const brut = max / 3, p = Math.pow(10, Math.floor(Math.log10(brut))); const k = brut / p; return (k <= 1 ? 1 : k <= 2 ? 2 : k <= 5 ? 5 : 10) * p; })();
-    const haut = Math.max(pas * 3, Math.ceil(max / pas) * pas);
-    const x = (k) => g + (k * (W - g - d)) / Math.max(1, s.length - 1), y = (v) => h + (H - h - b) * (1 - v / haut);
-    const ligne = s.map((j, k) => (k ? 'L' : 'M') + x(k).toFixed(1) + ' ' + y(j.ca).toFixed(1)).join(' ');
+    const mes = MESURES[S.tbMesure] ? S.tbMesure : 'ca', enEuros = MESURES[mes][2];
+    const s = S.tb.chiffres.serie, vals = s.map((j) => Number(j[mes]) || 0);
+    const W = Math.max(320, Math.round(z.clientWidth || 640)), H = 240, g = 50, d = 14, h = 16, b = 28;
+    const max = Math.max.apply(null, vals.concat(0)), min = Math.min.apply(null, vals.concat(0));
+    // des graduations rondes : trois pas au-dessus de zéro (et ce qu'il faut en dessous, pour un jour de marge négative)
+    const pas = (() => { const etendue = Math.max(max, -min); if (!(etendue > 0)) return enEuros ? 10 : 1; const brut = etendue / 4, q = Math.pow(10, Math.floor(Math.log10(brut))); const k = brut / q; const r = (k <= 1 ? 1 : k <= 2 ? 2 : k <= 2.5 && enEuros ? 2.5 : k <= 5 ? 5 : 10) * q; return enEuros ? r : Math.max(1, Math.round(r)); })();
+    const haut = max > 0 ? Math.ceil(max / pas) * pas : pas * 3, bas = min < 0 ? Math.floor(min / pas) * pas : 0;
+    const x = (k) => g + (k * (W - g - d)) / Math.max(1, s.length - 1), y = (v) => h + (H - h - b) * (1 - (v - bas) / (haut - bas));
+    const ligne = traceLisse(vals.map((v, k) => [x(k), y(v)]));
+    const texte = (v) => (enEuros ? (Number.isInteger(v) ? nombre(v) : String(v).replace('.', ',')) + (v ? ' €' : '') : nombre(v));
     let grille = '';
-    for (let v = 0; v <= haut + 0.001; v += pas) grille += '<line class="cb-grille" x1="' + g + '" x2="' + (W - d) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="cb-axe" x="' + (g - 8) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + nombre(v) + (v ? ' €' : '') + '</text>';
+    for (let v = bas; v <= haut + 0.001; v += pas) grille += '<line class="cb-grille' + (Math.abs(v) < 0.001 ? ' zero' : '') + '" x1="' + g + '" x2="' + (W - d) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="cb-axe" x="' + (g - 10) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + texte(v) + '</text>';
     const dates = [0, Math.floor((s.length - 1) / 2), s.length - 1].map((k) => '<text class="cb-axe" x="' + x(k).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (k === 0 ? 'start' : k === s.length - 1 ? 'end' : 'middle') + '">' + esc(new Date(s[k].jour + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })) + '</text>').join('');
-    z.innerHTML = '<svg' + (premiere === true ? ' class="trace"' : '') + ' viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Ventes par jour sur trente jours, ' + eur(S.tb.chiffres.total.ca) + ' au total">' + grille + dates +
-      (max > 0 ? '<path class="cb-aire" d="' + ligne + ' L' + x(s.length - 1).toFixed(1) + ' ' + y(0).toFixed(1) + ' L' + x(0).toFixed(1) + ' ' + y(0).toFixed(1) + ' Z"/>' : '') + '<path class="cb-ligne" pathLength="1" d="' + ligne + '"/>' +
-      '<line class="cb-fil" id="cb-fil" y1="' + h + '" y2="' + (H - b) + '" hidden/><circle class="cb-point" id="cb-point" r="4.5" hidden/></svg>' +
-      '<div class="cb-bulle" id="cb-bulle" hidden></div>' + (max > 0 ? '' : '<p class="cb-vide doux">Pas encore de vente sur la période. La courbe se remplira à la première commande.</p>');
-    z._geo = { s, x, y, W, g, d };
+    const total = vals.reduce((a, v) => a + v, 0), plein = max > 0 || min < 0;
+    z.innerHTML = '<svg' + (premiere === true ? ' class="trace"' : '') + ' viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="' + MESURES[mes][0] + ' par jour sur trente jours, ' + (enEuros ? eur(total) : nombre(total)) + ' au total">' +
+      '<defs><linearGradient id="cb-deg" x1="0" x2="0" y1="0" y2="1"><stop class="cb-deg-haut" offset="0"/><stop class="cb-deg-bas" offset="1"/></linearGradient></defs>' + grille + dates +
+      (plein ? '<path class="cb-aire" d="' + ligne + ' L' + x(s.length - 1).toFixed(1) + ' ' + y(0).toFixed(1) + ' L' + x(0).toFixed(1) + ' ' + y(0).toFixed(1) + ' Z"/>' : '') + '<path class="cb-ligne" pathLength="1" d="' + ligne + '"/>' +
+      (plein ? '<circle class="cb-dernier" cx="' + x(s.length - 1).toFixed(1) + '" cy="' + y(vals[vals.length - 1]).toFixed(1) + '" r="4"/>' : '') +
+      '<line class="cb-fil" id="cb-fil" y1="' + h + '" y2="' + (H - b) + '" hidden/><circle class="cb-point" id="cb-point" r="5" hidden/></svg>' +
+      '<div class="cb-bulle" id="cb-bulle" hidden></div>' + (plein ? '' : '<p class="cb-vide doux">Pas encore de vente sur la période. La courbe se remplira à la première commande.</p>');
+    z._geo = { s, vals, x, y, W, H, g, d, mes, enEuros };
   }
   function survolCourbe(e) {
     const z = $('#tb-courbe');
@@ -1534,19 +1543,63 @@
     if (!e || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { if (fil) { fil.setAttribute('hidden', ''); pt.setAttribute('hidden', ''); bu.hidden = true; } return; }
     const px = (e.clientX - r.left) * (G.W / r.width);
     const k = Math.max(0, Math.min(G.s.length - 1, Math.round(((px - G.g) / (G.W - G.g - G.d)) * (G.s.length - 1))));
-    const j = G.s[k], cx = G.x(k), cy = G.y(j.ca);
+    const j = G.s[k], cx = G.x(k), cy = G.y(G.vals[k]);
     fil.setAttribute('x1', cx); fil.setAttribute('x2', cx); fil.removeAttribute('hidden');
     pt.setAttribute('cx', cx); pt.setAttribute('cy', cy); pt.removeAttribute('hidden');
-    bu.innerHTML = '<span class="doux">' + esc(new Date(j.jour + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })) + '</span><strong>' + eur(j.ca) + '</strong><span class="doux">' + j.commandes + (j.commandes > 1 ? ' commandes' : ' commande') + '</span>';
+    const autres = G.mes === 'commandes' ? eur(j.ca) + ' de ventes' : j.commandes + (j.commandes > 1 ? ' commandes' : ' commande') + (G.mes === 'marge' ? ', ' + eur(j.ca) + ' de ventes' : '');
+    bu.innerHTML = '<span>' + esc(new Date(j.jour + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })) + '</span><strong>' + (G.enEuros ? eur(G.vals[k]) : nombre(G.vals[k]) + (G.vals[k] > 1 ? ' commandes' : ' commande')) + '</strong><span>' + autres + '</span>';
     bu.hidden = false;
     const gauche = (cx / G.W) * r.width;
     bu.style.left = Math.max(6, Math.min(r.width - bu.offsetWidth - 6, gauche - bu.offsetWidth / 2)) + 'px';
-    bu.style.top = Math.max(0, (cy / 220) * r.height - bu.offsetHeight - 12) + 'px';
+    bu.style.top = Math.max(0, (cy / G.H) * r.height - bu.offsetHeight - 14) + 'px';
+  }
+  // l'anneau : n étapes faites sur le total
+  function anneau(fait, total, taille) {
+    const t = taille || 64, r = t / 2 - 6, pct = total ? Math.round((fait / total) * 100) : 0;
+    return '<svg class="anneau" viewBox="0 0 ' + t + ' ' + t + '" width="' + t + '" height="' + t + '" role="img" aria-label="' + fait + ' sur ' + total + '"><circle class="an-fond" cx="' + t / 2 + '" cy="' + t / 2 + '" r="' + r + '"/>' +
+      (pct > 0 ? '<circle class="an-val" cx="' + t / 2 + '" cy="' + t / 2 + '" r="' + r + '" pathLength="100" stroke-dasharray="' + pct + ' 100" transform="rotate(-90 ' + t / 2 + ' ' + t / 2 + ')"/>' : '') + '<text x="' + t / 2 + '" y="' + (t / 2 + 5) + '" text-anchor="middle">' + fait + '/' + total + '</text></svg>';
+  }
+  const TEINTES = ['peche', 'lilas', 'menthe'];
+  function carteSiteHero(b, k) {
+    const fab = b.statut === 'fabrication', pct = fab && b.avancement.total ? Math.round((b.avancement.faites / b.avancement.total) * 100) : 0;
+    const etat = fab ? b.avancement.faites + ' missions faites sur ' + b.avancement.total : b.statut === 'en_ligne' ? (b.ventes ? 'En ligne, ventes ouvertes' : 'En ligne, ventes fermées') : b.statut_nom;
+    return '<a class="hs hs-' + TEINTES[k % TEINTES.length] + '" href="#/b/' + b.id + '"><span class="hs-tete"><strong class="ellipse">' + esc(b.nom || 'Nouveau site') + '</strong>' +
+      (b.image_url ? '<img class="hs-photo" src="' + esc(b.image_url) + '" alt="" loading="lazy">' : '<span class="hs-rond">' + ic('sites') + '</span>') + '</span>' +
+      '<span class="hs-produit">' + esc(b.produit_nom || 'L\'équipe lit le produit') + '</span><span class="hs-etat">' + esc(etat) + '</span>' +
+      (fab ? '<span class="hs-pied"><span class="hs-barre" aria-hidden="true"><i style="width:' + pct + '%"></i></span><strong>' + pct + ' %</strong></span>'
+        : '<span class="hs-pied pile"><strong>' + prixCourt(b.ca || 0) + '</strong><span class="hs-note">' + nombre(b.commandes || 0) + (b.commandes > 1 ? ' commandes' : ' commande') + ' en 30 jours</span></span>') + '</a>';
+  }
+  function blocHero() {
+    const tb = S.tb, ch = tb.chiffres, t = ch.total, av = ch.avant, es = tb.demarrage.etapes;
+    const faites = es.filter((x) => x.fait).length, reste = es.length - faites, urgents = (tb.alertes || []).filter((a) => a.niveau === 'urgent').length;
+    const h = new Date().getHours();
+    const phrase = reste ? (reste > 1 ? 'Encore ' + reste + ' étapes avant ta première vente.' : 'Plus qu\'une étape avant ta première vente.') : urgents ? (urgents > 1 ? urgents + ' points demandent ton attention.' : 'Un point demande ton attention.') : 'Tout tourne.';
+    // la semaine : les sept derniers jours, aujourd'hui marqué
+    const sem = ch.serie.slice(-7), maxS = Math.max.apply(null, sem.map((j) => j.ca).concat(0));
+    const barres = sem.map((j, k) => {
+      const d = new Date(j.jour + 'T12:00:00'), auj = k === sem.length - 1;
+      const nom = d.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+      return '<li class="' + (auj ? 'auj' : '') + '" style="--h:' + (maxS > 0 ? Math.max(5, Math.round((j.ca / maxS) * 100)) : 5) + '%;--k:' + k + '" tabindex="0" aria-label="' + esc(nom) + ' : ' + eur(j.ca) + '"><span class="hb-val">' + eur(j.ca) + '</span><i></i><span class="hb-jour" aria-hidden="true">' + esc(d.toLocaleDateString('fr-FR', { weekday: 'narrow' }).toUpperCase()) + '</span></li>';
+    }).join('');
+    const stat = (valeur, nom, note) => '<div><dd>' + valeur + '</dd><dt>' + nom + (note ? '<small>' + note + '</small>' : '') + '</dt></div>';
+    const ventes = '<section class="hv" aria-labelledby="hv-titre"><div class="hv-gauche"><h2 class="hv-label" id="hv-titre">Ventes, 30 jours</h2><strong class="hv-valeur"' + (t.ca > 0 ? ' data-vers="' + t.ca + '" data-genre="eur"' : '') + '>' + prixCourt(t.ca) + '</strong><p class="hv-ecart">' + ecart(t.ca, av.ca) + '</p></div>' +
+      '<div class="hb-zone"><p class="hb-titre">Les sept derniers jours</p><ul class="hb" aria-label="Ventes des sept derniers jours">' + barres + '</ul></div>' +
+      '<dl class="hv-stats">' + stat(nombre(t.commandes), t.commandes > 1 ? 'commandes' : 'commande', t.panier_moyen ? 'panier moyen ' + eur(t.panier_moyen) : '') + stat(prixCourt(t.marge), 'de marge avant pub', t.taux_marge != null ? String(t.taux_marge).replace('.', ',') + ' % des ventes' : '') +
+      stat(nombre(t.vues), t.vues > 1 ? 'visites' : 'visite', t.conversion != null ? String(t.conversion).replace('.', ',') + ' % achètent' : '') + '</dl></section>';
+    // à droite : le démarrage tant qu'il reste des étapes, puis les sites
+    const ss = (tb.sites || []).slice(0, reste ? 2 : 3), prochaine = es.find((x) => !x.fait);
+    const demarrage = reste ? '<button type="button" class="hs hs-ciel hs-demarrage" data-action="tb-aller-demarrage"><span class="hs-tete"><strong>Pour démarrer</strong>' + anneau(faites, es.length, 52) + '</span>' +
+      '<span class="hs-produit">Étape ' + (es.indexOf(prochaine) + 1) + ' : ' + DEMARRAGE[prochaine.id][0].charAt(0).toLowerCase() + DEMARRAGE[prochaine.id][0].slice(1) + '</span><span class="hs-etat">' + (prochaine.etat === 'refusee' ? 'Clé refusée : à recoller' : prochaine.etat === 'credit' ? 'Plus de crédit sur la clé' : DEMARRAGE[prochaine.id][1]) + '</span><span class="hs-pied"><span class="hs-aller">Continuer</span></span></button>' : '';
+    const nouveau = ss.length + (reste ? 1 : 0) < 3 ? '<a class="hs hs-nouveau" href="#/catalogue"><span class="hs-plus">' + ic('plus') + '</span><strong>' + (ss.length ? 'Nouveau site' : 'Ton premier site') + '</strong><span>' + (ss.length ? 'Il part d\'un produit du catalogue.' : 'Choisis un produit dans le catalogue : l\'équipe fabrique le site autour.') + '</span></a>' : '';
+    return '<section class="hero" aria-label="Où tu en es"><header class="hero-tete"><div><h1><span>' + (h >= 18 || h < 5 ? 'Bonsoir' : 'Bonjour') + '</span> ' + esc(tb.moi.prenom || '') + '</h1><p>' + phrase + '</p></div>' +
+      '<time class="hero-date">' + esc(new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })) + '</time></header>' +
+      '<div class="hero-grille">' + ventes + '<div class="hero-cartes">' + demarrage + ss.map(carteSiteHero).join('') + nouveau + '</div></div></section>';
   }
   function blocAFaire() {
-    const al = S.tb.alertes || [];
+    const al = S.tb.alertes || [], prochaine = S.tb.demarrage.etapes.find((x) => !x.fait);
     return '<section class="carte afaire" aria-labelledby="af-titre"><div class="carte-tete"><h2 id="af-titre">À faire</h2>' + (S.tb.alertes_total > al.length ? '<a class="lien-fin" href="#/pilotage">Tout voir (' + S.tb.alertes_total + ')' + ic('droite') + '</a>' : '') + '</div>' +
       (al.length ? '<ul>' + al.map((a) => { const nv = PI_NIVEAU[a.niveau] || PI_NIVEAU.info; return '<li><span class="pill ' + nv[0] + '">' + nv[1] + '</span><div class="af-texte"><strong>' + esc(a.titre) + '</strong>' + (a.detail ? '<span class="doux petit">' + esc(a.detail) + '</span>' : '') + '</div>' + (a.lien ? '<a class="btn petit" href="' + esc(a.lien) + '">Ouvrir</a>' : '') + '</li>'; }).join('') + '</ul>'
+        : prochaine ? '<ul><li><span class="pill bleu">À faire</span><div class="af-texte"><strong>' + DEMARRAGE[prochaine.id][0] + '</strong><span class="doux petit">C\'est l\'étape ' + (S.tb.demarrage.etapes.indexOf(prochaine) + 1) + ' du démarrage. Le reste s\'affichera ici quand tes sites tourneront.</span></div><button type="button" class="btn petit" data-action="tb-aller-demarrage">Ouvrir</button></li></ul>'
         : '<div class="afaire-vide"><span class="rond-ok">' + ic('coche') + '</span><p><strong>Rien ne t\'attend.</strong><span class="doux">Ce qui demande ton clic s\'affichera ici.</span></p></div>') + '</section>';
   }
   function carteSite(b, compacte) {
@@ -1556,13 +1609,8 @@
     return '<article class="site' + (compacte ? ' compacte' : '') + '"><a class="site-couverture" href="#/b/' + b.id + '" style="background:' + esc(fond) + '" aria-label="Ouvrir ' + esc(b.nom) + '">' + (b.image_url ? '<img src="' + esc(b.image_url) + '" alt="" loading="lazy">' : '<span class="site-sans">' + ic('sites') + '</span>') +
       '<span class="site-etat"><span class="pill ' + (STATUT_CLASSE[b.statut] || '') + '">' + esc(b.statut_nom) + '</span>' + (b.statut === 'en_ligne' ? '<span class="pill ' + (b.ventes ? 'vert-plein' : 'contour') + '">' + (b.ventes ? 'Ventes ouvertes' : 'Ventes fermées') + '</span>' : '') + '</span></a>' + prog +
       '<div class="site-corps"><div class="site-nom"><a href="#/b/' + b.id + '"><strong>' + esc(b.nom || 'Nouveau site') + '</strong></a>' + gamme + '</div><p class="doux ellipse">' + esc(b.produit_nom || 'L\'équipe lit le produit…') + '</p>' +
-      (compacte ? '' : '<dl class="site-chiffres"><div><dt>Ventes 30 j</dt><dd>' + prixCourt(b.ca || 0) + '</dd></div><div><dt>Commandes</dt><dd>' + nombre(b.commandes || 0) + '</dd></div><div><dt>Visites</dt><dd>' + nombre(b.vues || 0) + '</dd></div></dl>') +
+      (compacte ? '' : '<dl class="site-chiffres"><div><dt>Ventes 30 j</dt><dd>' + (b.ca != null ? prixCourt(b.ca) : '…') + '</dd></div><div><dt>Commandes</dt><dd>' + (b.commandes != null ? nombre(b.commandes) : '…') + '</dd></div><div><dt>Visites</dt><dd>' + (b.vues != null ? nombre(b.vues) : '…') + '</dd></div></dl>') +
       '<div class="site-pied"><a class="btn petit" href="#/b/' + b.id + '">Ouvrir</a>' + (b.url ? (compacte ? '<a class="btn petit fantome icone" href="' + esc(b.url) + '" target="_blank" rel="noopener" title="Voir le site en ligne" aria-label="Voir le site en ligne">' + ic('dehors') + '</a>' : '<a class="btn petit fantome" href="' + esc(b.url) + '" target="_blank" rel="noopener">Voir le site' + ic('dehors') + '</a>') : '') + (b.prix ? '<span class="mono site-prix">' + eur(b.prix) + '</span>' : '') + '</div></div></article>';
-  }
-  function blocSitesAccueil() {
-    const ss = (S.tb.sites || []).slice(0, 3);
-    return '<section class="carte" aria-labelledby="ms-titre"><div class="carte-tete"><h2 id="ms-titre">Mes sites</h2><a class="lien-fin" href="#/sites">' + (S.tb.circuit.sites.total > 3 ? 'Les ' + S.tb.circuit.sites.total + ' sites' : 'Tous les sites') + ic('droite') + '</a></div>' +
-      (ss.length ? '<div class="sites-rangee">' + ss.map((b) => carteSite(b, true)).join('') + '</div>' : '<div class="vide-carte"><p><strong>Aucun site pour l\'instant.</strong><span class="doux">Le premier part d\'un produit du catalogue.</span></p><a class="btn noir" href="#/catalogue">Ouvrir le catalogue</a></div>') + '</section>';
   }
   function blocActivite() {
     const ac = S.tb.activite || [], eq = S.d.equipe || {};
@@ -1571,17 +1619,13 @@
       (ac.length ? '<ol>' + ac.slice(0, 9).map((a) => {
         const ag = a.agent ? eq[a.agent] : null;
         return '<li class="' + esc(a.type) + '"><span class="avatar" style="--c:' + esc((ag || {}).couleur || '#5D6C82') + '">' + (ag ? esc(ag.prenom.charAt(0)) : ic(icone[a.type] || 'carte')) + '</span><a href="' + esc(a.lien) + '"><span class="ac-ligne"><strong>' + (ag ? esc(ag.prenom) : 'Paiement') + '</strong> ' + esc(a.titre) + (a.type === 'en_cours' ? '<span class="pulse" aria-label="en cours"></span>' : a.type === 'arret' ? ' <span class="pill rouge">Arrêtée</span>' : '') + '</span>' +
-          '<span class="doux petit ellipse">' + esc([a.site, a.detail].filter(Boolean).join(' · ')) + '</span></a><time class="doux petit" datetime="' + esc(a.le) + '">' + ilya(a.le) + '</time></li>';
+          '<span class="doux petit ellipse">' + esc([a.site, a.detail].filter(Boolean).join(' : ')) + '</span></a><time class="doux petit" datetime="' + esc(a.le) + '">' + ilya(a.le) + '</time></li>';
       }).join('') + '</ol>' : '<p class="doux vide-ligne">L\'équipe n\'a encore rien fait. Elle se met au travail dès qu\'un site est lancé.</p>') + '</section>';
   }
   function rendreTableau() {
     const z = $('#tb');
     if (!z || !S.tb) return;
-    const es = S.tb.demarrage.etapes, reste = es.filter((x) => !x.fait).length, urgents = (S.tb.alertes || []).filter((a) => a.niveau === 'urgent').length;
-    const h = new Date().getHours();
-    const phrase = reste ? (reste > 1 ? 'Encore ' + reste + ' étapes avant ta première vente.' : 'Plus qu\'une étape avant ta première vente.') : urgents ? (urgents > 1 ? urgents + ' points demandent ton attention.' : 'Un point demande ton attention.') : 'Tout tourne.';
-    z.innerHTML = '<header class="tb-tete"><div><h1>' + (h >= 18 || h < 5 ? 'Bonsoir' : 'Bonjour') + ' ' + esc(S.tb.moi.prenom || '') + '</h1><p class="doux">' + phrase + '</p></div><time class="tb-date mono doux">' + esc(new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })) + '</time></header>' +
-      blocDemarrage() + blocCircuit() + blocTuiles() + '<div class="tb-deux"><div class="tb-col">' + blocCourbe() + blocSitesAccueil() + '</div><div class="tb-col">' + blocAFaire() + blocActivite() + '</div></div>';
+    z.innerHTML = blocHero() + blocDemarrage() + blocCircuit() + '<div class="tb-deux">' + blocCourbe() + blocAFaire() + '</div>' + blocActivite();
     const premiere = !S.tbVu;
     S.tbVu = true;
     z.classList.toggle('entree', premiere);
@@ -1644,7 +1688,7 @@
     const selection = f.vue === 'selection';
     const actifs = [f.gamme, f.rayon, f.pays, f.tri, f.ce ? '1' : ''].filter(Boolean).length;
     return '<div class="cat-ligne"><form class="cat-recherche" data-form="cat-recherche" role="search"><label class="sr" for="cat-q">Chercher un produit</label>' + ic('chercher') + '<input id="cat-q" name="q" type="search" value="' + esc(f.q) + '" placeholder="' + (d.traduction ? 'Chercher un produit : cave à vin, gamelle, lampe…' : 'Chercher un produit (en anglais) : wine cooler, pet bowl…') + '" autocomplete="off"' + (selection ? ' disabled' : '') + '></form>' +
-      '<div class="segments" role="tablist" aria-label="Ce qui est montré">' + CAT_VUES.map((v) => '<button type="button" role="tab" class="seg' + (f.vue === v[0] ? ' actif' : '') + '" aria-selected="' + (f.vue === v[0]) + '" data-action="cat-vue" data-vue="' + v[0] + '">' + v[1] + (v[0] === 'selection' && d.selection ? ' <span class="compte discret">' + d.selection + '</span>' : '') + '</button>').join('') + '</div></div>' +
+      '<div class="segments" role="tablist" aria-label="Ce qui est montré">' + CAT_VUES.map((v) => '<button type="button" role="tab" class="seg' + (f.vue === v[0] ? ' actif' : '') + '" aria-selected="' + (f.vue === v[0]) + '" data-action="cat-vue" data-vue="' + v[0] + '">' + v[1] + (v[0] === 'selection' && d.selection ? ' <span class="compte discret">' + d.selection + '</span>' : '') + '</button>').join('') + '</div><a class="btn fantome cat-idees" href="#/radar" title="Inès cherche ce qui se vend en ce moment et te propose des produits, avec leur niche et leurs chiffres">' + ic('radar') + 'Pas d\'idée ? Demande à Inès</a></div>' +
       (selection ? '' : '<div class="cat-univers" role="group" aria-label="Univers">' + puce('', 'Tous les univers') + (d.univers || []).map((u) => puce(u.cle, u.nom)).join('') + '</div>' +
       '<details class="cat-plus"' + (etroit() && !S.cat.filtresOuverts ? '' : ' open') + '><summary>' + ic('filtres') + 'Filtres' + (actifs ? '<span class="compte">' + actifs + '</span>' : '') + '</summary><div class="cat-filtres"><div class="segments gammes" role="group" aria-label="Gamme">' + [['', 'Toutes les gammes']].concat(Object.keys(d.gammes || {}).map((k) => [k, d.gammes[k].nom])).map((g) => '<button type="button" class="seg' + (f.gamme === g[0] ? ' actif' : '') + '" aria-pressed="' + (f.gamme === g[0]) + '" data-action="cat-gamme" data-gamme="' + g[0] + '"' + (g[0] ? ' title="' + esc(d.gammes[g[0]].aide) + '"' : '') + '>' + esc(g[1]) + '</button>').join('') + '</div>' +
       ((d.rayons || []).length ? '<label class="filtre"><span>Rayon</span><select data-cat="rayon">' + opt('', 'Tout l\'univers', !f.rayon) + d.rayons.map((r) => '<optgroup label="' + esc(r.nom) + '">' + r.feuilles.map((x) => opt(x.id, x.nom, f.rayon === x.id)).join('') + '</optgroup>').join('') + '</select></label>' : '') +
@@ -1662,7 +1706,7 @@
       '<div class="prod-corps"><h3 class="prod-nom" data-nom title="' + esc(p.nom) + '">' + esc(nom) + '</h3>' +
       (e ? '<dl class="prod-chiffres"><div><dt>Coût rendu</dt><dd>' + (e.port_estime ? '≈ ' : '') + eur(e.rendu) + '</dd></div><div><dt>À vendre</dt><dd>' + prixCourt(e.prix) + '</dd></div><div class="marge"><dt>Marge</dt><dd>' + eur(e.marge) + '</dd></div></dl>' +
         '<p class="prod-pied"><span class="point ' + v[0] + '" aria-hidden="true"></span><span>' + v[1] + '</span></p>' : '<p class="doux petit">Prix à relire sur la fiche.</p>') +
-      (p.listes != null ? '<p class="prod-meta doux" title="Nombre de boutiques qui ont ajouté ce produit chez le fournisseur, et pièces en stock">' + (p.listes > 0 ? nombre(p.listes) + (p.listes > 1 ? ' boutiques' : ' boutique') : 'Pas encore vendu ailleurs') + (p.stock ? ' · ' + nombre(p.stock) + ' en stock' : '') + '</p>' : '') + '</div></article>';
+      (p.listes != null ? '<p class="prod-meta doux" title="Nombre de boutiques qui ont ajouté ce produit chez le fournisseur, et pièces en stock">' + (p.listes > 0 ? nombre(p.listes) + (p.listes > 1 ? ' boutiques' : ' boutique') : 'Pas encore vendu ailleurs') + (p.stock ? ', ' + nombre(p.stock) + ' en stock' : '') + '</p>' : '') + '</div></article>';
   }
   function rendreCatalogue(erreur) {
     const d = S.cat.d, f = S.cat.f, tete = $('#cat-tete'), corps = $('#cat-corps');
@@ -1670,7 +1714,7 @@
     corps.classList.remove('charge');
     if (!d.branche && f.vue !== 'selection') {
       tete.innerHTML = '';
-      corps.innerHTML = '<section class="carte cat-brancher"><div><p class="surtitre">Le catalogue</p><h1>De vrais produits, de vraies photos, de vrais prix</h1><p class="doux">Le catalogue est celui de ton fournisseur, CJ Dropshipping : des centaines de milliers de produits, stockés en Chine et, pour une partie, dans ses entrepôts d\'Europe, qu\'il envoie directement à tes clients. Dès que ta clé est branchée, tu les parcours ici, chacun avec ce qu\'il te coûte, le prix auquel le vendre et ce qu\'il te reste.</p>' +
+      corps.innerHTML = '<section class="carte cat-brancher"><div><h1>De vrais produits, de vraies photos, de vrais prix</h1><p class="doux">Le catalogue est celui de ton fournisseur, CJ Dropshipping : des centaines de milliers de produits, stockés en Chine et, pour une partie, dans ses entrepôts d\'Europe, qu\'il envoie directement à tes clients. Dès que ta clé est branchée, tu les parcours ici, chacun avec ce qu\'il te coûte, le prix auquel le vendre et ce qu\'il te reste.</p>' +
         PAS_CJ +
         '<form data-form="tb-cle-cj" class="cle-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…" required></label><button class="btn noir" type="submit">Brancher le fournisseur</button></form>' +
         '<p class="petit doux">Rien n\'est commandé ni payé par cette clé tant que tu ne l\'as pas décidé : elle sert d\'abord à lire le catalogue et les frais de port.</p></div>' +
@@ -1682,7 +1726,7 @@
     const resume = f.vue === 'selection' ? (ps.length ? ps.length + (ps.length > 1 ? ' produits gardés' : ' produit gardé') : '') : (d.total ? nombre(d.total) + (d.total >= 6000 ? ' produits et plus' : d.total > 1 ? ' produits' : ' produit') : '') + (d.q_en ? ' pour « ' + esc(d.q_en) + ' »' : '');
     const taux = d.taux ? '1 $ = ' + String(d.taux.usd).replace('.', ',') + ' €' + (d.taux.source === 'BCE' ? ' (BCE)' : '') : '';
     corps.innerHTML = (erreur ? '<div class="alerte rouge">' + esc(erreur) + ' <button class="btn petit" data-action="cat-recharger">Réessayer</button></div>' : '') +
-      '<div class="cat-resume"><span>' + resume + '</span><span class="doux petit">' + [taux, d.assujetti ? 'chiffres hors TVA' : 'en franchise de TVA : la TVA d\'import est un coût', 'port estimé tant que la fiche n\'est pas ouverte'].filter(Boolean).join(' · ') + '</span></div>' +
+      '<div class="cat-resume"><span>' + resume + '</span><span class="doux petit">' + [taux, d.assujetti ? 'Chiffres hors TVA' : 'En franchise de TVA, la TVA d\'import est un coût', 'Le port est estimé tant que la fiche n\'est pas ouverte'].filter(Boolean).join('. ') + '.' + '</span></div>' +
       (ps.length ? '<div class="cat-grille">' + ps.map((x, k) => carteCatalogue(x, k)).join('') + '</div>' +
         (d.pages > 1 ? '<nav class="cat-pages" aria-label="Pages"><button class="btn petit" data-action="cat-page" data-page="' + (d.page - 1) + '"' + (d.page <= 1 ? ' disabled' : '') + '>' + ic('gauche') + 'Précédente</button><span class="mono doux">Page ' + d.page + ' sur ' + d.pages + '</span><button class="btn petit" data-action="cat-page" data-page="' + (d.page + 1) + '"' + (d.page >= d.pages ? ' disabled' : '') + '>Suivante' + ic('droite') + '</button></nav>' : '')
         : erreur ? '' : '<div class="vide-carte grand"><p><strong>' + (f.vue === 'selection' ? 'Ta sélection est vide.' : 'Aucun produit pour ces critères.') + '</strong><span class="doux">' + (f.vue === 'selection' ? 'Sur une fiche ou une carte, le signet garde un produit ici pour décider plus tard.' : (d.traduction ? 'Élargis la gamme ou l\'entrepôt, ou essaie un autre mot.' : 'Le catalogue du fournisseur est en anglais : cherche « wine cooler » plutôt que « cave à vin », ou allume « Noms en français ».')) + '</span></p>' + (f.vue === 'selection' ? '<button class="btn noir" data-action="cat-vue" data-vue="">Parcourir le catalogue</button>' : '<button class="btn" data-action="cat-vider">Enlever les filtres</button>') + '</div>');
@@ -1725,7 +1769,7 @@
     const p = produitDuCatalogue(pid);
     S.cat.fiche = null; S.cat.ficheVue = 0;
     z.hidden = false;
-    z.innerHTML = '<div class="tiroir-tete"><div><p class="surtitre">Fiche du fournisseur</p><h2>' + esc(p ? (p.nom_fr || p.nom) : 'Produit') + '</h2></div><button class="btn fantome icone" data-action="cat-fermer" aria-label="Fermer la fiche">' + ic('fermer') + '</button></div><div class="tiroir-corps"><div class="squelette s-image"></div><div class="squelette s-ligne"></div><div class="squelette s-bloc"></div></div>';
+    z.innerHTML = '<div class="tiroir-tete"><div><p class="fiche-rayon">Fiche du fournisseur</p><h2>' + esc(p ? (p.nom_fr || p.nom) : 'Produit') + '</h2></div><button class="btn fantome icone" data-action="cat-fermer" aria-label="Fermer la fiche">' + ic('fermer') + '</button></div><div class="tiroir-corps"><div class="squelette s-image"></div><div class="squelette s-ligne"></div><div class="squelette s-bloc"></div></div>';
     const n = S.cat.nf = (S.cat.nf || 0) + 1;
     try {
       const r = await lire('catalogue_fiche', Object.assign({ pid }, p && p.ce != null ? { ce: p.ce ? '1' : '0' } : {}));
@@ -1742,7 +1786,7 @@
     if (!z || !f) return;
     const e = f.eco, v = PUB_VERDICT[e.pub] || PUB_VERDICT.difficile, k = Math.min(S.cat.ficheVue || 0, f.images.length - 1);
     const ligne = (l, val, note) => '<div><dt>' + l + '</dt><dd>' + val + (note ? '<small class="doux">' + note + '</small>' : '') + '</dd></div>';
-    z.innerHTML = '<div class="tiroir-tete"><div><p class="surtitre">Fiche du fournisseur' + (f.rayon ? ' · ' + esc(f.rayon.split(' › ').pop()) : '') + '</p><h2>' + esc(f.nom_fr || f.nom) + '</h2>' + (f.nom_fr ? '<p class="doux petit">' + esc(f.nom) + '</p>' : '') + '</div><button class="btn fantome icone" data-action="cat-fermer" aria-label="Fermer la fiche">' + ic('fermer') + '</button></div>' +
+    z.innerHTML = '<div class="tiroir-tete"><div><p class="fiche-rayon">Fiche du fournisseur' + (f.rayon ? ', rayon ' + esc(f.rayon.split(' › ').pop()) : '') + '</p><h2>' + esc(f.nom_fr || f.nom) + '</h2>' + (f.nom_fr ? '<p class="doux petit">' + esc(f.nom) + '</p>' : '') + '</div><button class="btn fantome icone" data-action="cat-fermer" aria-label="Fermer la fiche">' + ic('fermer') + '</button></div>' +
       '<div class="tiroir-corps">' +
       '<div class="fiche-galerie"><div class="fiche-grande"><img src="' + esc(f.images[k] || '') + '" alt="' + esc(f.nom_fr || f.nom) + '" referrerpolicy="no-referrer"></div>' + (f.images.length > 1 ? '<div class="fiche-vignettes">' + f.images.map((u, i) => '<button type="button" class="' + (i === k ? 'active' : '') + '" data-action="cat-photo" data-k="' + i + '" aria-label="Photo ' + (i + 1) + '"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></button>').join('') + '</div>' : '') + '</div>' +
       '<section class="fiche-chiffres"><div class="fiche-ch-tete"><h3>Ce que ça rapporte</h3><span class="pill ' + v[0] + '">' + v[1] + '</span></div>' +
@@ -1787,7 +1831,7 @@
     const bs = S.d.boutiques;
     const parB = new Map(((S.tb && S.tb.sites) || []).map((x) => [x.id, x]));
     const nouveau = '<a class="site nouveau" href="#/catalogue"><span class="site-plus">' + ic('plus') + '</span><strong>Nouveau site</strong><span class="doux">Choisis un produit dans le catalogue</span></a>';
-    return '<div class="page large"><div class="page-tete rangee-tete"><div><h1>Sites</h1><p class="doux">Chaque site vend un produit, sous sa propre marque. L\'équipe le fabrique, le publie et le tient à jour.</p></div><div class="rangee"><a class="btn fantome" href="#/nouvelle">J\'ai déjà un produit</a><a class="btn noir" href="#/catalogue">' + ic('plus') + 'Nouveau site</a></div></div>' +
+    return '<div class="page large"><div class="page-tete rangee-tete"><div><h1>Sites</h1><p class="doux">Chaque site vend un produit, sous sa propre marque. L\'équipe le fabrique, le publie et le tient à jour.</p></div><div class="rangee"><a class="btn" href="#/nouvelle">J\'ai déjà un produit</a></div></div>' +
       '<div class="sites-grille">' + bs.map((b) => carteSite(Object.assign({}, b, parB.get(b.id) ? { ca: parB.get(b.id).ca, vues: parB.get(b.id).vues, commandes: parB.get(b.id).commandes, gamme: parB.get(b.id).gamme } : {}))).join('') + nouveau + '</div></div>';
   }
 
@@ -2827,6 +2871,8 @@
     if (act === 'menu-fermer') return fermerMenu();
     if (act === 'tb-etape') { S.tbEtape = a.dataset.id; rendreTableau(); const pn = $('.dm-panneau'); if (pn && matchMedia('(max-width: 860px)').matches) pn.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
     if (act === 'tb-recharger') return chargerTableau();
+    if (act === 'tb-mesure') { S.tbMesure = a.dataset.mesure; const c = a.closest('.courbe'); if (c) { c.outerHTML = blocCourbe(); dessinerCourbe(true); } return; }
+    if (act === 'tb-aller-demarrage') { const dm = $('#demarrage'); if (dm) { dm.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'center' }); const champ = $('.dm-panneau input, .dm-panneau a.btn, .dm-panneau button', dm); if (champ) setTimeout(() => champ.focus({ preventScroll: true }), 350); } return; }
     if (!/^cat-/.test(act)) return;
     const f = filtresCat();
     if (act === 'cat-univers') { f.univers = a.dataset.cle || ''; f.rayon = ''; return chargerCatalogue(); }
