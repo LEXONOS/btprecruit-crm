@@ -1,9 +1,11 @@
-# L'essai des usines du Comptoir : à chaque changement de l'usine 3D ou de l'usine des pubs, GitHub les fait tourner
-# pour de vrai sur un produit d'essai (une gourde modelée ici, usine/essai/produit.py), sans la tour, sans fal, sans rien
-# dépenser : les mêmes machines, les mêmes paquets et les mêmes commandes que les vraies tâches (comptoir-3d.yml,
-# comptoir-pub.yml). Le studio 3D rend les vues de contrôle, les packshots, le modèle de la fiche et la rotation ; l'usine
-# des pubs monte deux pubs avec ces plans ; le contrôle (usine/essai/verifier.js) vérifie formats, durées et niveau
-# sonore. Les fichiers produits restent sept jours dans les artefacts de la tâche, pour les regarder.
+# L'essai des usines du Comptoir : à chaque changement d'une usine (le studio 3D, le dérushage, les pubs), GitHub les
+# fait tourner pour de vrai sur un produit d'essai (une gourde modelée ici, usine/essai/produit.py) et une vidéo d'essai
+# (verticale, HDR, comme un téléphone, usine/essai/clip.js), sans la tour, sans fal, sans rien dépenser : les mêmes
+# machines, les mêmes paquets et les mêmes commandes que les vraies tâches (comptoir-3d.yml, comptoir-rushes.yml,
+# comptoir-pub.yml). Le studio 3D rend les vues de contrôle, les packshots, le modèle de la fiche et la rotation ; le
+# dérushage met la vidéo au propre et repère ses scènes ; l'usine des pubs monte deux pubs avec ces plans ; le contrôle
+# (usine/essai/verifier.js) vérifie formats, durées, couleurs et niveau sonore. Les fichiers produits restent sept jours
+# dans les artefacts de la tâche, pour les regarder.
 name: Essai des usines du Comptoir
 
 on:
@@ -14,6 +16,7 @@ on:
       - "usine/rendu3d.py"
       - "usine/requirements-3d.txt"
       - "usine/pub.js"
+      - "usine/rushes.js"
       - "usine/polices_pub.py"
       - "usine/commun.js"
       - "usine/essai/**"
@@ -88,9 +91,51 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
+  rushes:
+    name: Dérushage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            usine
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # exactement l'installation de comptoir-rushes.yml
+      - name: Outils (ffmpeg)
+        run: |
+          for essai in 1 2 3; do
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null && break
+            [[ "$essai" == 3 ]] && { echo "paquets introuvables après 3 essais"; exit 1; }
+            echo "liste des paquets incomplète, nouvel essai dans 20 s"; sleep 20
+          done
+          ffmpeg -hide_banner -filters | grep -E " (zscale|tonemap|blurdetect) " || echo "filtres manquants : le HDR sera converti sans mise en tons"
+
+      - name: Dérusher la vidéo d'essai
+        working-directory: usine
+        run: |
+          node essai/clip.js --sortie "$RUNNER_TEMP/essai.mov"
+          debut=$(date +%s)
+          node rushes.js --local "$RUNNER_TEMP/essai.mov" --sortie "$RUNNER_TEMP/derushage"
+          echo "Vidéo de 14 s dérushée en $(( $(date +%s) - debut )) s" >> "$GITHUB_STEP_SUMMARY"
+          rm -f "$RUNNER_TEMP"/derushage/case-*.jpg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: essai-rushes
+          path: ${{ runner.temp }}/derushage
+          retention-days: 7
+          if-no-files-found: error
+
   pubs:
     name: Pubs vidéo
-    needs: studio-3d
+    needs: [studio-3d, rushes]
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -125,7 +170,7 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          pattern: essai-3d-*
+          pattern: essai-*
           path: ${{ runner.temp }}/artefacts
 
       - name: Monter les deux pubs d'essai
@@ -134,14 +179,26 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rendus"
           mv "$RUNNER_TEMP/artefacts/essai-3d-fixe" "$RUNNER_TEMP/rendus/fixe"
           mv "$RUNNER_TEMP/artefacts/essai-3d-tour" "$RUNNER_TEMP/rendus/tour"
-          node essai/commande.js --rendus "$RUNNER_TEMP/rendus" --sortie "$RUNNER_TEMP/essai-pubs"
+          mv "$RUNNER_TEMP/artefacts/essai-rushes" "$RUNNER_TEMP/derushage"
+          node essai/commande.js --rendus "$RUNNER_TEMP/rendus" --rushes "$RUNNER_TEMP/derushage" --sortie "$RUNNER_TEMP/essai-pubs"
           debut=$(date +%s)
           node pub.js --local "$RUNNER_TEMP/essai-pubs/commande.json" --sortie "$RUNNER_TEMP/pubs"
           echo "Deux pubs montées en $(( $(date +%s) - debut )) s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Contrôler
         working-directory: usine
-        run: node essai/verifier.js --rendus "$RUNNER_TEMP/rendus" --pubs "$RUNNER_TEMP/pubs" --complet
+        run: node essai/verifier.js --rendus "$RUNNER_TEMP/rendus" --rushes "$RUNNER_TEMP/derushage" --pubs "$RUNNER_TEMP/pubs" --complet
+
+      # la planche : dans les artefacts, et dans le journal de la tâche (pour la relire sans rien télécharger)
+      - name: Planche
+        if: always()
+        working-directory: usine
+        run: |
+          node essai/planche.js --rendus "$RUNNER_TEMP/rendus" --pubs "$RUNNER_TEMP/pubs" --sortie "$RUNNER_TEMP/pubs/planche.jpg" --journal || true
+          if [ -f "$RUNNER_TEMP/derushage/planche.jpg" ]; then
+            ffmpeg -y -loglevel error -i "$RUNNER_TEMP/derushage/planche.jpg" -vf scale=1100:-2 -q:v 8 "$RUNNER_TEMP/pubs/planche-derushage.jpg"
+            echo "DERUSHAGE-DEBUT"; base64 -w 160 "$RUNNER_TEMP/pubs/planche-derushage.jpg"; echo "DERUSHAGE-FIN"
+          fi
 
       - uses: actions/upload-artifact@v4
         if: always()

@@ -1,7 +1,7 @@
 // Le contrôle de l'essai des usines : ce que le studio 3D et l'usine des pubs viennent de produire est-il ce que la
 // tour attend ? Les fichiers, leurs dimensions, leur durée, le son et son niveau. Écrit un résumé lisible (le résumé de
 // la tâche GitHub) et sort en erreur au premier écart.
-//   node essai/verifier.js --rendus dossier-3d [--pubs dossier-pubs] [--complet]
+//   node essai/verifier.js --rendus dossier-3d [--rushes dossier-derushage] [--pubs dossier-pubs] [--complet]
 'use strict';
 const fs = require('fs');
 const path = require('path');
@@ -16,7 +16,7 @@ async function sonde(f) {
   const j = JSON.parse(await lancer('ffprobe', ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', f]));
   const v = (j.streams || []).find((s) => s.codec_type === 'video'), a = (j.streams || []).find((s) => s.codec_type === 'audio');
   const [n, d] = String((v || {}).r_frame_rate || '0/1').split('/').map(Number);
-  return { l: v ? v.width : 0, h: v ? v.height : 0, ips: d ? n / d : 0, codec: v ? v.codec_name : null, pix: v ? v.pix_fmt : null, audio: a ? a.codec_name : null, duree: Number((j.format || {}).duration) || 0, taille: Number((j.format || {}).size) || 0 };
+  return { l: v ? v.width : 0, h: v ? v.height : 0, ips: d ? n / d : 0, codec: v ? v.codec_name : null, pix: v ? v.pix_fmt : null, trc: v ? v.color_transfer || null : null, audio: a ? a.codec_name : null, duree: Number((j.format || {}).duration) || 0, taille: Number((j.format || {}).size) || 0 };
 }
 // le niveau sonore intégré (LUFS), mesuré comme les plateformes le mesurent
 async function lufs(f) {
@@ -67,6 +67,20 @@ async function rendus3d(dir, complet) {
   }
 }
 
+// Le dérushage de la vidéo d'essai (verticale, HDR, 60 i/s, trois scènes dont une longue prise de 9 s)
+async function rushes(dir) {
+  const cr = JSON.parse(fs.readFileSync(path.join(dir, 'compte-rendu.json'), 'utf8'));
+  const s = await sonde(path.join(dir, 'video.mp4'));
+  note(s.l === 1080 && s.h === 1920 && s.codec === 'h264' && s.pix === 'yuv420p' && Math.abs(s.ips - 30) < 0.01, 'vidéo mise au propre', s.l + ' x ' + s.h + ', ' + s.ips + ' i/s, ' + s.codec + ' ' + s.pix);
+  note(s.trc === 'bt709', 'couleurs standard (BT.709)', (cr.meta.hdr ? 'filmée en HDR, ' : '') + 'sortie en ' + s.trc + (cr.meta.hdr_approx ? ' (sans mise en tons : zscale absent)' : ''));
+  note(!s.audio, 'son retiré', s.audio || 'aucun');
+  const bornes = cr.scenes.map((x) => x.t0 + '-' + x.t1).join(' ');
+  note(cr.scenes.length === 4 && Math.abs(cr.scenes[1].t0 - 3) < 0.15 && Math.abs(cr.scenes[2].t0 - 5.4) < 0.15, 'scènes repérées (coupes à 3 s et 5,4 s, la longue prise en deux fenêtres)', bornes);
+  note(cr.scenes.every((x) => fs.existsSync(path.join(dir, 's-' + String(x.n).padStart(2, '0') + '.jpg')) && x.flou != null && x.lumiere != null), 'une vignette par scène, avec sa netteté et sa lumière', cr.scenes.map((x) => x.flou + '/' + x.lumiere).join(' '));
+  const p = await sonde(path.join(dir, 'planche.jpg'));
+  note(p.l > 1000 && p.h > 600, 'planche numérotée', p.l + ' x ' + p.h);
+}
+
 async function pubs(dir) {
   const videos = fs.readdirSync(dir).filter((f) => /^pub-\d+-.*\.mp4$/.test(f)).sort();
   note(videos.length === 2, 'deux pubs montées', videos.join(', '));
@@ -86,6 +100,7 @@ async function pubs(dir) {
 
 async function principal() {
   if (arg('rendus')) await rendus3d(path.resolve(arg('rendus')), drapeau('complet'));
+  if (arg('rushes')) await rushes(path.resolve(arg('rushes')));
   if (arg('pubs')) await pubs(path.resolve(arg('pubs')));
   const md = '### Essai des usines du Comptoir\n\n| conforme | quoi | détail |\n|---|---|---|\n' + lignes.join('\n') + '\n\n' + (ecarts.length ? ecarts.length + ' écart(s).' : 'Tout est conforme.') + '\n';
   console.log(md);
