@@ -62,6 +62,11 @@ async function partieFixe(dir, glb, usdzUrl, couleurs, rapide) {
 }
 async function partiePlan(dir, glb, partie, couleurs, rapide) {
   await blender(glb, dir, partie, couleurs, rapide);
+  // une machine lente : le plan a tenu son budget en baissant ses échantillons (rendu3d.py), on le dit dans le journal
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(dir, 'journal-' + partie + '.json'), 'utf8')), p = (j.plans || {})[partie];
+    if (p) journal('plan « ' + partie + ' » : ' + p.images + ' images en ' + Math.round(p.duree) + ' s' + (p.echantillons[1] < p.echantillons[0] ? ', allégé en route (' + p.echantillons[0] + ' puis ' + p.echantillons[1] + ' échantillons : machine lente)' : ''));
+  } catch (e) { /* pas de journal : rien à dire */ }
   const images = path.join(dir, 'plan-' + partie);
   const mp4 = path.join(dir, 'plan.mp4'), vignette = path.join(dir, 'vignette.jpg');
   await encoder(images, mp4);
