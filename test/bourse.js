@@ -408,6 +408,17 @@ async function avancer(c, heures) {
   const fiche = await W.ficheAgent('bsr_garance');
   vrai(fiche && fiche.bourse && /stop|risque|Garance|positions|Aucune|surveiller/i.test(JSON.stringify(fiche.agent)), 'la fiche de Garance se lit');
 
+  /* 13 bis. la courbe se lit en pages sans demander une colonne « id » qu'elle n'a pas (bug vu en production le 18/12) */
+  {
+    const vrai_fetch = global.fetch, urls = [];
+    global.fetch = async (u) => { urls.push(String(u)); return { ok: true, status: 200, text: async () => '[]', headers: new Map() }; };
+    try {
+      const pg = require('../lib/db').pgrest('https://exemple.supabase.co', 'sb_secret_test');
+      await pg.select('hq_bourse_courbe', { eq: { createur_id: 1 }, order: 'le.asc', select: 'le,capital,caisse,mode,ombre', limit: 40000 });
+      await pg.select('hq_bourse_veille', { in: { genre: ['actu'] } });
+    } finally { global.fetch = vrai_fetch; }
+    vrai(urls.length === 2 && urls.every((u) => !/order=[^&]*\bid\.asc/.test(u)) && /order=le\.asc/.test(urls[0]) && /order=cle\.asc/.test(urls[1]), 'la courbe et la veille se lisent en pages, ordonnées par leurs propres colonnes');
+  }
   /* 14. la bibliothèque, la veille, le stratège IA et son ombre, le sprint, l'audace, les rythmes */
   const SAV = require('../lib/bourse/savoir');
   const V = require('../lib/bourse/veille');
