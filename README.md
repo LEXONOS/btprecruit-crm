@@ -13,7 +13,7 @@ Derrière une porte : le mot de passe de Louis.
   moyenne, carnet d'ordres, dérivés, actualités, risque, coûts, discipline, ne pas se mentir, ce que disent les études),
   chacun avec sa règle, ses sources et qui l'applique. 33 sont appliqués en code par les bureaux, Garance et Zélie ; le
   stratège IA les reçoit tous à chaque appel (mis en cache : relire la bibliothèque coûte presque rien).
-- **La veille** (`lib/bourse/veille.js`, table `hq_bourse_veille`) : les titres de CoinDesk, The Block, Blockworks,
+- **La veille** (`lib/bourse/veille.js`, table `hq_bourse_veille`) : les titres de CoinDesk, The Block, DL News, Wu Blockchain, The Defiant (sans sa rubrique IA),
   Cointelegraph et Decrypt (rattachés aux paires, lus pour leur ton, « grave » pour un piratage, un procès, un retrait de
   la cote), les annonces de Binance, les dérivés de Binance Futures (financement, positions ouvertes sur 24 h,
   long/short, acheteurs pressés), l'indice de peur et d'avidité, les chiffres américains à fort impact. Chaque source à
