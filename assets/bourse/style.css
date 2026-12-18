@@ -352,3 +352,5 @@ h1, h2, h3, p { margin: 0; }
   .memoire > div:nth-child(odd) { border-left: 0; }
   .memoire > div:nth-child(n+3) { border-top: 1px solid var(--trait); padding-top: 8px; margin-top: 6px; }
 }
+/* la clé publique de la tour, à copier sur Binance */
+.cle-publique { display: block; width: 100%; margin: 8px 0; padding: 8px 10px; resize: none; font: 500 11px/1.45 var(--mono); color: var(--encre); background: var(--panneau-2); border: 1px solid var(--trait-2); border-radius: 4px; word-break: break-all; }

@@ -62,7 +62,7 @@ function prix(p, t) { const b = heureDe(p, t), f = ((t - DEBUT) % H) / H; return
 const fmt = (b, d) => [b.t, String(b.o), String(b.h), String(b.l), String(b.c), String(b.v), b.t + d - 1, String(b.qv), 0, String(b.tb)];
 
 /* ── Binance simulé : données publiques, et le compte (signatures HMAC vérifiées) ── */
-const CLES = {};          // clé API -> { secret, retrait }
+const CLES = {};          // clé API -> { publique (Ed25519) ou secret (HMAC), retrait }
 const SOLDES = { EUR: { libre: 50, bloque: 0 } };
 const ORDRES = new Map();
 const APPELS = [];
@@ -97,9 +97,9 @@ global.fetch = async function (url, o) {
   const k = (o && o.headers && o.headers['X-MBX-APIKEY']) || '';
   const cle = CLES[k];
   if (!cle) return rep(401, { code: -2015, msg: 'Invalid API-key, IP, or permissions for action.' });
-  const brut = u.search.slice(1), sig = q.get('signature');
-  const attendu = crypto.createHmac('sha256', cle.secret).update(brut.replace(/&signature=[0-9a-f]+$/, '')).digest('hex');
-  if (sig !== attendu) return rep(400, { code: -1022, msg: 'Signature for this request is not valid.' });
+  const charge = u.search.slice(1).replace(/&signature=[^&]*$/, ''), sig = q.get('signature') || '';
+  const juste = cle.publique ? crypto.verify(null, Buffer.from(charge), cle.publique, Buffer.from(sig, 'base64')) : sig === crypto.createHmac('sha256', cle.secret).update(charge).digest('hex');
+  if (!juste) return rep(400, { code: -1022, msg: 'Signature for this request is not valid.' });
   if (!(Math.abs(Number(q.get('timestamp')) - t) < 10000)) return rep(400, { code: -1021, msg: 'Timestamp outside recvWindow.' });
   APPELS.push(m + ' ' + u.pathname + (q.get('type') ? ' ' + q.get('type') : '') + (q.get('side') ? ' ' + q.get('side') : ''));
   if (u.pathname === '/sapi/v1/account/apiRestrictions') return rep(200, { enableReading: true, enableSpotAndMarginTrading: true, enableWithdrawals: !!cle.retrait, enableInternalTransfer: false, enableMargin: false, enableFutures: false, ipRestrict: false });
@@ -284,19 +284,31 @@ async function avancer(c, heures) {
   r = await api('POST', { op: 'apport', montant: 5 });
   egal([r.d.salle.resume.mise], [15], 'un apport compte dans la mise, pas comme un gain');
 
-  /* 8. la clé Binance : celle qui peut retirer est refusée, la bonne est chiffrée */
+  /* 8. la clé Binance : la tour fabrique la paire Ed25519, Binance n'en reçoit que la clé publique ; une clé qui peut
+        retirer est refusée (Ed25519 comme HMAC) ; la clé privée et la clé API restent chiffrées */
   const cleR = 'R'.repeat(20) + crypto.randomBytes(16).toString('hex'), secR = crypto.randomBytes(32).toString('hex');
   CLES[cleR] = { secret: secR, retrait: true };
   r = await api('POST', { op: 'cle_binance', cle: cleR, secret: secR });
-  vrai(r.code === 400 && /retirer/.test(r.d.erreur), 'une clé qui peut retirer de l\'argent est refusée');
-  const cle = 'K'.repeat(20) + crypto.randomBytes(16).toString('hex'), secret = crypto.randomBytes(32).toString('hex');
-  CLES[cle] = { secret, retrait: false };
-  r = await api('POST', { op: 'cle_binance', cle, secret });
-  egal(r.code, 200, 'la bonne clé est branchée');
+  vrai(r.code === 400 && /retirer/.test(r.d.erreur), 'une clé HMAC qui peut retirer de l\'argent est refusée');
+  r = await api('POST', { op: 'cle_binance', cle: 'K'.repeat(64) });
+  vrai(r.code === 400 && /Génère/.test(r.d.erreur), 'sans paire générée, une clé seule ne suffit pas');
+  r = await api('POST', { op: 'cle_generer' });
+  egal(r.code, 200, 'la tour fabrique sa paire');
+  const publique = r.d.publique;
+  vrai(/BEGIN PUBLIC KEY/.test(publique) && r.d.salle.reel.attente.publique === publique, 'la page reçoit la clé publique à coller sur Binance');
+  vrai(!/PRIVATE/.test(JSON.stringify(r.d)), 'jamais la clé privée');
+  // Louis déclare la clé publique sur Binance, d'abord avec les retraits cochés (refusée), puis sans
+  const cleE = 'E'.repeat(20) + crypto.randomBytes(16).toString('hex');
+  CLES[cleE] = { publique: crypto.createPublicKey(publique), retrait: true };
+  r = await api('POST', { op: 'cle_binance', cle: cleE });
+  vrai(r.code === 400 && /retirer/.test(r.d.erreur), 'la même clé avec les retraits permis est refusée');
+  CLES[cleE].retrait = false;
+  r = await api('POST', { op: 'cle_binance', cle: cleE });
+  egal(r.code, 200, 'la clé Ed25519 est branchée (les requêtes signées par la tour passent)');
   const brut = JSON.stringify(await db.one('hq_createurs', { eq: { id: louis.id } }));
-  vrai(brut.indexOf(secret) < 0 && brut.indexOf(cle) < 0, 'ni la clé ni le secret ne sont en clair dans la base');
-  vrai(JSON.stringify(r.d).indexOf(secret) < 0 && JSON.stringify(r.d).indexOf(cle) < 0, 'la page ne reçoit jamais la clé');
-  egal(r.d.salle.reel.fin, cle.slice(-4), 'la page voit seulement la fin de la clé');
+  vrai(brut.indexOf(cleE) < 0 && !/PRIVATE KEY/.test(brut), 'ni la clé API ni la clé privée ne sont en clair dans la base');
+  vrai(JSON.stringify(r.d).indexOf(cleE) < 0 && !/PRIVATE/.test(JSON.stringify(r.d)), 'la page ne reçoit jamais la clé');
+  egal([r.d.salle.reel.fin, r.d.salle.reel.type, r.d.salle.reel.attente], [cleE.slice(-4), 'ed25519', null], 'la page voit seulement la fin de la clé, et la paire n\'est plus en attente');
 
   /* 9. le passage au réel */
   r = await api('POST', { op: 'mode', mode: 'reel', capital: 10 });
