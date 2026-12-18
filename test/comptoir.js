@@ -61,6 +61,19 @@ function egal(a, b, m) { assert.deepStrictEqual(a, b, m); OK++; }
 /* ── les services simulés ── */
 // le stockage des photos
 const STOCK = new Map();
+// Le format exact où Recraft V4.1 rend ses fichiers chez fal, relevé sur une vraie boutique le 18/12/2026 : une étiquette
+// de provenance C2PA dans <metadata> (son préfixe est déclaré sur la racine), un fond blanc tracé en courbes, des tracés
+// en rgb() avec translate(0,0), les creux peints en blanc, des éclats gris d'un pixel. S'y ajoute un script, qu'un
+// fichier venu d'ailleurs pourrait porter.
+const C2PA = '<metadata><c2pa:manifest>' + 'AAAM+Gp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3ED'.repeat(40) + '</c2pa:manifest></metadata>\n\n';
+const TRACES_RECRAFT = '<path transform="translate(0,0)" fill="rgb(194,65,12)" d="M 700 600 C 900 500 1200 500 1400 600 C 1500 800 1500 1200 1400 1400 C 1200 1500 900 1500 700 1400 C 600 1200 600 800 700 600 z"/>\n' +
+  '<path transform="translate(0,0)" fill="rgb(255,255,255)" d="M 900 900 L 1150 900 L 1150 1150 L 900 1150 z"/>\n' +
+  '<path transform="translate(0,0)" fill="rgb(121,118,116)" d="M 1313 1272 C 1301 1273 1245 1272 1230 1271 C 1236 1271 1305 1271 1313 1272 z"/>\n';
+const RECRAFT = '<svg xmlns="http://www.w3.org/2000/svg" xmlns:c2pa="http://c2pa.org/manifest" viewBox="0 0 2048 2048" width="2048" height="2048">' + C2PA +
+  '<path transform="translate(0,0)" fill="rgb(255,255,255)" d="M 0 0 C 675.84 0 1351.68 0 2048 0 C 2048 675.84 2048 1351.68 2048 2048 C 1372.16 2048 696.32 2048 0 2048 C 0 1372.16 0 696.32 0 0 z"/>\n' + TRACES_RECRAFT + '<script>alert(1)</script></svg>';
+// Le fichier « symbole » tel que l'ancien assemblage (gabarit 1) le rangeait : la racine refaite, l'étiquette recopiée
+// sans la déclaration de son préfixe. Le navigateur refuse ce fichier, et tous ceux qui le contiennent.
+const SYMBOLE_GABARIT_1 = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2048 2048" role="img" aria-label="Lumo"><title>Lumo</title>' + C2PA + TRACES_RECRAFT + '</svg>';
 IM.forcer({ deposer: async (c, buf) => { STOCK.set(c, buf); }, lire: async (c) => { if (!STOCK.has(c)) throw new Error('stockage : lecture 404'); return STOCK.get(c); }, supprimer: async (x) => x.forEach((c) => STOCK.delete(c)) });
 // une fausse image PNG de la taille voulue (l'en-tête suffit : rien ne la décode)
 function png(w, h, graine) {
@@ -244,7 +257,7 @@ FAL.forcer(async (url, o) => {
     if (/nano-banana/.test(modele)) return repJson(200, { images: [{ url: 'https://v3.fal.media/files/test/rendu-' + k + '.jpg', width: 1600, height: 2000 }] });
     return repJson(404, { detail: 'modèle inconnu' });
   }
-  if (/\.svg$/.test(url)) { const t = '<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><path fill="rgb(255,255,255)" d="M0 0H1024V1024H0Z"/><circle cx="512" cy="512" r="300" fill="#c2410c"/><script>alert(1)</script></svg>'; return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode(t).buffer }; }
+  if (/\.svg$/.test(url)) { const t = RECRAFT; return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode(t).buffer }; }
   if (/\.jpg$/.test(url)) { const b = jpeg(1600, 2000, url); return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
   return repJson(404, {});
 });
@@ -666,17 +679,42 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // les polices de la charte arrivent dans la vitrine, à une graisse que la police sait faire
   const daP = DAm.composer({ direction: 'atelier', polices: { titre: 'youngserif', texte: 'inter' } });
   vrai(/--f-titre:"Young Serif"/.test(DAm.variables(daP)) && /--t-poids:400/.test(DAm.variables(daP)) && DAm.polices(daP).map((x) => x.fichier).join() === 'youngserif.woff2,inter.woff2', 'les polices choisies par Salomé, chargées et réglées');
-  // le SVG d'un logo : rien qui s'exécute, rien qui va chercher ailleurs, le fond plein retiré
-  const OUT = require('../lib/comptoir/outils');
-  const sv = OUT.assainir('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#fff" d="M0 0H100V100H0Z"/><script>x()</script><a href="https://x"><path onclick="x()" d="M1 1"/></a><image href="https://e/x.png"/><circle r="4" fill="url(https://e/p)"/></svg>');
-  vrai(!/script|onclick|href=|<image|https:/.test(sv) && /<path d="M1 1"\/>/.test(sv) && !/M0 0H100/.test(sv), 'le logo assaini');
+  // le SVG d'un symbole : rien qui s'exécute, rien qui va chercher ailleurs, rien qui porte un préfixe, le fond plein retiré
+  const OUT = require('../lib/comptoir/outils'), SVGX = require('../lib/comptoir/svg');
+  const sv = OUT.assainir('<?xml version="1.0"?><!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100"><path fill="#fff" d="M0 0H100V100H0Z"/><script>x()</script><a href="https://x" xlink:href="https://y"><path onclick="x()" fill="#c2410c" d="M20 20H80V80H20Z"/></a><image href="https://e/x.png"/><circle cx="50" cy="50" r="10" fill="url(https://e/p)" style="stroke:red;background:url(https://e/q)"/><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject><text>Lumo</text></svg>');
+  vrai(!/script|onclick|href|<image|https:|foreignObject|<text|xlink|DOCTYPE|<div/.test(sv) && /<path fill="#c2410c" d="M20 20H80V80H20Z"\/>/.test(sv) && !/M0 0H100/.test(sv) && /<circle cx="50" cy="50" r="10" stroke="red"\/>/.test(sv) && SVGX.valider(sv), 'le symbole assaini : seul le dessin reste, relu par l\'analyseur strict');
+  egal([SVGX.boiteTrace('M 10 10 C 10 0 30 0 30 10 z'), SVGX.boiteTrace('m 5 5 l 10 0 l 0 10 z'), SVGX.boiteTrace('M 0 0 A 10 10 0 0 1 20 0').map((x) => Math.round(x * 100) / 100), SVGX.boiteTrace('M0 0h10v10', SVGX.matrice('translate(10 20) scale(2)')), SVGX.boiteTrace('M 0 0 L x')],
+    [[10, 2.5, 30, 10], [5, 5, 15, 15], [0, -10, 20, 0], [10, 20, 30, 40], null], 'la boîte d\'un tracé : le sommet d\'une courbe, les commandes relatives, un arc, une transformation ; un tracé illisible n\'en a pas');
+  let illisible = '';
+  try { SVGX.symbole('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path d="M0 0H5V5Z"></svg>'); } catch (e) { illisible = e.message; }
+  let vide = '';
+  try { SVGX.symbole('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><path fill="#fff" d="M0 0H10V10H0Z"/><path fill="#ffffff" d="M2 2H6V6H2Z"/></svg>'); } catch (e) { vide = e.message; }
+  egal([/^SVG illisible/.test(illisible), vide], [true, 'le symbole est vide'], 'un fichier mal formé ou sans dessin est refusé, avec sa raison');
   // la bibliothèque qui dessine les lettres se charge une fois, avant de dessiner : sans elle, on le dit au lieu de dessiner
   let sansLettres = '';
   try { OUT.composer({ nom: 'Lumo', typo: 'fraunces', poids: 620 }); } catch (e) { sansLettres = e.message; }
   vrai(/n'est pas chargée/.test(sansLettres), 'avant pret(), aucun logo ne se dessine et l\'erreur le dit');
   await OUT.pret();
-  const vs = OUT.composer({ nom: 'Lumo', typo: 'fraunces', poids: 620, casse: 'normal', encre: '#241f1a', accent: '#c2410c', symbole: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>' });
-  vrai(['mot', 'monogramme', 'horizontal', 'vertical', 'symbole'].every((k) => /^<svg[^>]+viewBox="[\d. ]+"/.test(vs[k])) && ['mot', 'monogramme', 'horizontal', 'vertical'].every((k) => /<path/.test(vs[k])) && /<circle/.test(vs.symbole) && !/<text/.test(vs.mot), 'le mot du logo dessiné en contours (aucune police à charger), en cinq versions');
+  const trait = { nom: 'Lumo', typo: 'fraunces', poids: 620, casse: 'normal', encre: '#241f1a', accent: '#c2410c', fond: '#f6f1e8', surAccent: '#ffffff' };
+  const vs = OUT.composer(Object.assign({}, trait, { symbole: RECRAFT }));
+  const VERSIONS_SYMBOLE = ['horizontal', 'horizontal_inverse', 'monogramme', 'mot', 'mot_inverse', 'symbole', 'symbole_inverse', 'vertical'];
+  egal(Object.keys(vs).sort(), VERSIONS_SYMBOLE, 'un logo à symbole : horizontal, vertical, mot, symbole, icône, et les versions inversées');
+  // le défaut de production (18/12/2026) : l'étiquette de provenance de Recraft, recopiée sans la déclaration de son
+  // préfixe, rendait le logo assemblé illisible. Le fichier de Recraft est valide ; l'ancien assemblage ne l'était pas.
+  let ancienDefaut = '';
+  try { SVGX.valider(SYMBOLE_GABARIT_1); } catch (e) { ancienDefaut = e.message; }
+  vrai(SVGX.valider(RECRAFT.replace('<script>alert(1)</script>', '')) && /unbound namespace prefix/.test(ancienDefaut), 'l\'analyseur strict voit le défaut que le navigateur voyait : un préfixe sans déclaration');
+  vrai(VERSIONS_SYMBOLE.every((k) => SVGX.valider(vs[k]) && !/c2pa|metadata|script|alert/.test(vs[k])), 'chaque version du logo est relue par l\'analyseur strict : ni étiquette, ni script, ni préfixe');
+  const bs = OUT.boite(vs.symbole);
+  vrai(bs[2] > 880 && bs[2] < 1010 && bs[3] > 960 && bs[3] < 1100 && bs[0] > 550 && bs[1] > 450, 'le symbole est resserré sur son dessin (la toile de 2048 ne compte plus)');
+  vrai(/<mask id="tr1"[^>]*>.*fill="#000" d="M 900 900 L 1150 900/.test(vs.horizontal) && /<g mask="url\(#tr1\)">/.test(vs.horizontal) && !/255,255,255/.test(vs.horizontal), 'le creux peint en blanc devient un vrai trou : le logo vit sur toutes les couleurs');
+  vrai(!/121,118,116/.test(vs.symbole) && !/M 0 0 C 675/.test(vs.symbole), 'le fond tracé en courbes et les éclats de vectorisation tombent');
+  vrai(!/194,65,12|#241f1a/i.test(vs.horizontal_inverse.replace(/<mask.*?<\/mask>/, '')) && (vs.horizontal_inverse.match(/fill="#f6f1e8"/g) || []).length === 2 && /fill="#f6f1e8"/.test(vs.mot_inverse) && /fill="#241f1a"/.test(vs.mot), 'les versions inversées : symbole et mot dans la seule couleur du fond');
+  vrai(/<rect width="512" height="512" rx="112.6" fill="#c2410c"\/>/.test(vs.monogramme) && /fill="#ffffff" d="M 700 600/.test(vs.monogramme) && !/194,65,12/.test(vs.monogramme), 'l\'icône : le symbole de la piste, dans la couleur lisible sur l\'accent');
+  egal(JSON.stringify(OUT.composer(Object.assign({}, trait, { symbole: SYMBOLE_GABARIT_1 }))), JSON.stringify(vs), 'un symbole rangé par l\'ancien assemblage se relit : il redonne exactement les mêmes fichiers');
+  const vm = OUT.composer(trait), vmin = OUT.composer(Object.assign({}, trait, { casse: 'lowercase' }));
+  egal([Object.keys(vm).sort(), ['mot', 'mot_inverse', 'monogramme'].every((k) => SVGX.valider(vm[k]) && /<path/.test(vm[k]) && !/<text/.test(vm[k])), vm.monogramme === vmin.monogramme], [['monogramme', 'mot', 'mot_inverse'], true, false],
+    'un logo typographique : le mot dessiné en contours (aucune police à charger), son inverse, et l\'initiale en icône, dans la casse du mot');
   // le serveur de la tour (Vercel) refuse require() d'un module ES : le logo se dessine quand même, dans les conditions du serveur
   {
     const { spawnSync } = require('child_process');
@@ -709,6 +747,17 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       }
     });
     egal(Array.from(pieges), [], 'aucun module ES pur demandé par require() dans lib/ et api/ : le serveur le refuserait');
+  }
+  // La coque de l'application ne partage son nom de classe avec aucun composant. La salle s'est appelée .scene, le nom
+  // des plans d'une vidéo : « .scene img » s'appliquait alors à toutes les images de l'application (logos rognés,
+  // icônes géantes), et les plans vidéo prenaient la marge et la hauteur de la salle.
+  {
+    const fsx = require('fs'), px = require('path');
+    const css = fsx.readFileSync(px.join(__dirname, '../assets/comptoir/style.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''), js = fsx.readFileSync(px.join(__dirname, '../assets/comptoir/app.js'), 'utf8');
+    const coque = (js.match(/<div class="([a-z-]+)"><header class="barre">/) || [])[1];
+    const selecteurs = (css.match(/[^{}]+(?=\{)/g) || []).map((x) => x.trim()).filter((x) => new RegExp('\\.' + coque + '(?![\\w-])').test(x));
+    egal([coque, selecteurs.length > 0, selecteurs.filter((x) => x !== '.' + coque), (js.match(new RegExp('class="' + coque + '[" ]', 'g')) || []).length], ['salle', true, [], 1],
+      'la classe de la coque ne sert qu\'à la coque : aucune règle de composant ne s\'y accroche');
   }
 
   /* 2. la vitrine : toutes les pages, sans tiret long, sans trou, et rien ne passe sans être échappé */
@@ -962,6 +1011,39 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(FALX.appels[0].corps.colors.length === 1 && FALX.appels[0].corps.colors[0].r === b.da.palette.accent.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16))[0] && /no text/.test(FALX.appels[0].corps.prompt), 'aux couleurs de la charte, sans texte');
   const svgLogo = STOCK.get(lgs[0].fichiers.horizontal).toString();
   vrai(/<svg/.test(svgLogo) && !/script/.test(svgLogo) && /<path/.test(svgLogo) && STOCK.has(lgs[0].fichiers.monogramme), 'le logo horizontal est rangé, assaini, le monogramme aussi');
+  const tousLogos = lgs.flatMap((x) => Object.values(x.fichiers));
+  vrai(tousLogos.length === 19 && tousLogos.every((ch) => SVGX.valider(STOCK.get(ch).toString()) && !/c2pa|metadata/.test(STOCK.get(ch).toString())) && b.identite.gabarit === 2, 'les 19 fichiers des trois logos sont relus par l\'analyseur strict avant d\'être rangés (gabarit 2)');
+  vrai(/^b\/\d+\/marque\/[0-9a-f]{10}-source\.txt$/.test(lgs[0].source) && /c2pa:manifest/.test(STOCK.get(lgs[0].source).toString()) && tousLogos.indexOf(lgs[0].source) < 0 && lgs[2].source === null, 'le fichier de Recraft est gardé tel quel, à part, avec son étiquette de provenance : ni affiché, ni publié');
+  // Une boutique d'avant (gabarit 1) : ses fichiers à symbole sont illisibles pour le navigateur et son fichier source
+  // n'existe pas. À l'ouverture, ses logos sont redessinés depuis le symbole déjà payé : rien n'est redemandé à fal.
+  {
+    const avantFal = FALX.appels.filter((x) => /recraft/.test(x.modele)).length;
+    const vieux = JSON.parse(JSON.stringify(b.identite));
+    delete vieux.gabarit;
+    vieux.choisi = 1;
+    vieux.logos.forEach((x, k) => {
+      delete x.source;
+      const f = { mot: x.fichiers.mot, monogramme: x.fichiers.monogramme };
+      if (x.symbole) { ['horizontal', 'vertical', 'symbole'].forEach((v) => { f[v] = 'b/' + id + '/marque/vieux' + k + '-' + v + '.svg'; STOCK.set(f[v], Buffer.from(SYMBOLE_GABARIT_1)); }); }
+      x.fichiers = f;
+    });
+    await db.update('hq_boutiques', { identite: vieux }, { eq: { id } });
+    // le stockage ne répond pas : rien n'est abîmé, l'essai est compté, on réessaiera
+    const garde = STOCK.get(vieux.logos[0].fichiers.symbole);
+    STOCK.delete(vieux.logos[0].fichiers.symbole);
+    r = await api('GET', { op: 'boutique', id });
+    let bi = (await db.one('hq_boutiques', { eq: { id } })).identite;
+    egal([r.code, bi.gabarit || 1, bi.reparation.essais, bi.logos[0].fichiers.symbole], [200, 1, 1, vieux.logos[0].fichiers.symbole], 'un symbole qui ne se relit pas au stockage : les logos restent comme ils sont, l\'essai est compté');
+    STOCK.set(vieux.logos[0].fichiers.symbole, garde);
+    r = await api('GET', { op: 'boutique', id });
+    bi = (await db.one('hq_boutiques', { eq: { id } })).identite;
+    egal([bi.gabarit, bi.choisi, bi.logos.map((x) => x.symbole), bi.logos.map((x) => Object.keys(x.fichiers).length), bi.reparation, FALX.appels.filter((x) => /recraft/.test(x.modele)).length - avantFal, bi.logos.map((x) => x.source)], [2, 1, [true, true, false], [8, 8, 3], null, 0, [vieux.logos[0].fichiers.symbole, vieux.logos[1].fichiers.symbole, null]],
+      'à l\'ouverture, les logos de l\'ancien gabarit sont redessinés depuis leurs symboles déjà payés : rien n\'est redemandé à fal, le logo choisi reste choisi');
+    vrai(bi.logos.flatMap((x) => Object.values(x.fichiers)).every((ch) => SVGX.valider(STOCK.get(ch).toString())) && !!r.d.boutique.liens[bi.logos[0].fichiers.horizontal_inverse], 'les fichiers redessinés sont lisibles, et la page les reçoit tout de suite');
+    r = await api('GET', { op: 'boutique', id });
+    egal((await db.one('hq_boutiques', { eq: { id } })).identite.logos[0].graine, bi.logos[0].graine, 'une fois au bon gabarit, on n\'y touche plus');
+    await db.update('hq_boutiques', { identite: Object.assign({}, bi, { choisi: 0 }) }, { eq: { id } });
+  }
   // Élise, le studio 3D : les vraies photos choisies, le modèle chez fal, les rendus à l'usine, le contrôle de fidélité
   const vieillir = async (mission) => { const x = await db.one('hq_boutiques', { eq: { id } }); x.chaine[mission].depuis = new Date(Date.now() - 3600000).toISOString(); await db.update('hq_boutiques', { chaine: x.chaine }, { eq: { id } }); };
   const avantQ3 = FALX.appels.filter((x) => x.file).length;
@@ -1067,7 +1149,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(glb3) + '.glb' && f.sha === IM.sha1(glb3)) && f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(usdz3) + '.usdz') && f3.some((f) => f.file === '_c/mv.4.4.0.js') && f3.some((f) => f.file === '_c/meshopt.js') &&
     new RegExp('data-glb="/b/lumo/3d/' + IM.sha1(glb3) + '\\.glb" data-usdz="/b/lumo/3d/' + IM.sha1(usdz3) + '\\.usdz"').test(index), 'le produit en 3D est en ligne : le modèle, sa version iPhone, la visionneuse, tout servi par la boutique');
   vrai(VC.deploiements[0].files.some((f) => /^_c\/f\/youngserif\.woff2$/.test(f.file)), 'les polices de la charte sont servies par la boutique');
-  vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg$/.test(f.file)), 'le logo en en-tête et en icône d\'onglet, ses fichiers déployés');
+  vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg$/.test(f.file)) && VC.deploiements[0].files.filter((f) => /^b\/lumo\/marque\//.test(f.file)).length === 8 && !VC.deploiements[0].files.some((f) => /source/.test(f.file)), 'le logo en en-tête et en icône d\'onglet, ses huit fichiers déployés, jamais le fichier source');
   vrai(fichierDeploye('b/lumo/guides/' + b.guides[0].slug + '/index.html') !== null && /guides\//.test(fichierDeploye('b/lumo/sitemap.xml')) && /## Guides/.test(fichierDeploye('b/lumo/llms.txt')) && fichierDeploye('b/lumo/flux/google.xml') !== null, 'guides, plan du site, llms.txt et flux Shopping en ligne');
   const vj = JSON.parse(fichierDeploye('vercel.json'));
   vrai(/connect-src 'self' https:\/\/tour\.test blob:/.test(JSON.stringify(vj)) && vj.images.sizes.length > 3, 'la boutique ne parle qu\'à la tour, les images sont optimisées');
@@ -1110,7 +1192,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('GET', { op: 'dossier', id });
   const dos = r.d.html;
   vrai(r.code === 200 && ['La synthèse', 'L\'économie de la boutique', 'Le comparatif fournisseurs', 'Le marché et la niche', 'La concurrence', 'La voix du client', 'La plateforme de marque', 'Le nom et la voix', 'La charte graphique', 'Le logo', 'Le studio 3D', 'Le référencement', 'Google Ads', 'Meta et TikTok', 'Le plan à 30 jours', 'Les sources'].every((x) => dos.indexOf(x.replace(/'/g, '&#39;')) >= 0), 'le dossier a ses seize parties');
-  vrai(/Carte de positionnement/.test(dos) && /21,42/.test(dos) && /https:\/\/stockage\.test\/b\/\d+\/marque\//.test(dos) && !/<script>/.test(dos.replace(/<script>alert/g, 'X')) && !/undefined|NaN/.test(dos), 'chiffres, carte, logos ; rien de cassé');
+  vrai(/Carte de positionnement/.test(dos) && /21,42/.test(dos) && /https:\/\/stockage\.test\/b\/\d+\/marque\//.test(dos) && !/<script>/.test(dos.replace(/<script>alert/g, 'X')) && !/undefined|NaN/.test(dos) && (dos.match(/class="planche inverse"/g) || []).length === 3 && (dos.match(/class="icones"/g) || []).length === 3 && /-horizontal_inverse\.svg/.test(dos), 'chiffres, carte, logos (chacun sur ses deux fonds et en icône) ; rien de cassé');
 
   /* 4 ter. Kenza tourne (fal : cadrage, plans, voix horodatées, musique) puis l'usine monte (GitHub Actions) */
   {

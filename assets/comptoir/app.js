@@ -153,7 +153,7 @@
   function coquille() {
     const onglet = (vue, href, icone, nom) => '<a class="onglet-bas" href="' + href + '" data-vue="' + vue + '">' + ic(icone) + '<span>' + nom + '</span></a>';
     return '<div class="coque"><aside class="rail" id="rail" aria-label="Le Comptoir">' + railHtml() + '</aside><div class="voile-rail" data-action="menu-fermer" aria-hidden="true"></div>' +
-      '<div class="scene"><header class="barre"><button class="btn fantome icone bouton-menu" data-action="menu" aria-label="Ouvrir le menu">' + ic('menu') + '</button><div class="barre-titre" id="barre-titre"></div>' +
+      '<div class="salle"><header class="barre"><button class="btn fantome icone bouton-menu" data-action="menu" aria-label="Ouvrir le menu">' + ic('menu') + '</button><div class="barre-titre" id="barre-titre"></div>' +
       '<a class="btn noir barre-nouveau" href="#/catalogue">' + ic('plus') + '<span>Nouveau site</span></a></header><main id="vue"></main></div>' +
       '<nav class="onglets-bas" aria-label="Sections principales">' + onglet('accueil', '#/', 'accueil', 'Accueil') + onglet('catalogue', '#/catalogue', 'catalogue', 'Catalogue') + onglet('sites', '#/sites', 'sites', 'Sites') + onglet('commandes', '#/commandes', 'commandes', 'Commandes') +
       '<button type="button" class="onglet-bas" data-action="menu">' + ic('menu') + '<span>Menu</span></button></nav></div>';
@@ -2416,10 +2416,15 @@
     let h = '<div class="formulaire">';
     if (p) h += '<div class="plateforme"><p class="surtitre">La niche</p><p class="grand-texte">' + esc((p.niche || {}).nom || '') + '</p><p>' + esc(p.promesse || '') + '</p><p class="petit doux">Contre : ' + esc((p.niche || {}).ennemi || '') + ' · Archétype : ' + esc(p.archetype || '') + ' · ' + esc((p.personnalite || []).join(', ')) + '</p></div>';
     if (lg.length) {
+      const pal = (b.da || {}).palette || {};
+      const VERSIONS = { horizontal: 'horizontal', vertical: 'vertical', mot: 'mot', symbole: 'symbole', monogramme: 'icône', horizontal_inverse: 'horizontal inversé', mot_inverse: 'mot inversé', symbole_inverse: 'symbole inversé' };
       h += '<h3 class="titre-bloc">Le logo</h3><div class="logos-grille">' + lg.map((x, i) => {
-        const choisi = i === Number(id.choisi);
-        return '<div class="logo-carte' + (choisi ? ' choisi' : '') + '"><div class="logo-planche" style="background:' + esc(((b.da || {}).palette || {}).fond || '#fff') + '"><img src="' + esc(L[x.fichiers.horizontal || x.fichiers.mot] || '') + '" alt="Logo ' + esc(x.nom) + '"></div>' +
-          '<div class="logo-infos"><strong>' + esc(x.nom) + '</strong><span class="petit doux">' + esc(x.idee || '') + '</span><span class="logo-fichiers">' + Object.keys(x.fichiers).map((v) => '<a href="' + esc(L[x.fichiers[v]] || '#') + '" download="' + esc((b.slug || 'logo') + '-' + v + '.svg') + '" target="_blank" rel="noopener">' + esc(v) + '</a>').join(' · ') + '</span>' +
+        const choisi = i === Number(id.choisi), f = x.fichiers || {}, inverse = f.horizontal_inverse || f.mot_inverse;
+        // chaque piste telle qu'elle servira : sur le fond de la boutique, sur l'autre fond, et en icône jusqu'à 16 px
+        return '<div class="logo-carte' + (choisi ? ' choisi' : '') + '"><div class="logo-planche" style="background:' + esc(pal.fond || '#fff') + '"><img src="' + esc(L[f.horizontal || f.mot] || '') + '" alt="Logo ' + esc(x.nom) + '"></div>' +
+          (inverse && L[inverse] ? '<div class="logo-planche" style="background:' + esc(pal.encre || '#111') + '"><img src="' + esc(L[inverse]) + '" alt=""></div>' : '') +
+          (f.monogramme && L[f.monogramme] ? '<div class="logo-icones">' + [48, 32, 16].map((c) => '<img src="' + esc(L[f.monogramme]) + '" width="' + c + '" height="' + c + '" alt="">').join('') + '<span class="petit doux">Icône du site et avatar des réseaux</span></div>' : '') +
+          '<div class="logo-infos"><strong>' + esc(x.nom) + '</strong><span class="petit doux">' + esc(x.idee || '') + '</span><span class="logo-fichiers">' + Object.keys(VERSIONS).filter((v) => f[v]).concat(Object.keys(f).filter((v) => !VERSIONS[v])).map((v) => '<a href="' + esc(L[f[v]] || '#') + '" download="' + esc((b.slug || 'logo') + '-' + v + '.svg') + '" target="_blank" rel="noopener">' + esc(VERSIONS[v] || v) + '</a>').join(' · ') + '</span>' +
           (choisi ? '<span class="pill vert">Sur la boutique</span>' : '<button type="button" class="btn petit" data-action="choisir-logo" data-i="' + i + '">Choisir ce logo</button>') + '</div></div>';
       }).join('') + '</div><p class="petit doux">Les fichiers sont en SVG (vectoriel) : ils s\'agrandissent sans flou, pour l\'impression comme pour les réseaux.</p>';
     }
