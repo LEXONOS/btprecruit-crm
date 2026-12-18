@@ -15,6 +15,10 @@ const R = require('../lib/bourse/risque');
 const BN = require('../lib/bourse/binance');
 const P = require('../lib/bourse/passage');
 const BANC = require('../lib/bourse/banc');
+const V = require('../lib/bourse/veille');
+const ST = require('../lib/bourse/stratege');
+const SAV = require('../lib/bourse/savoir');
+const SP = require('../lib/bourse/sprint');
 const { open } = require('../lib/db');
 const { court } = require('../lib/util');
 
@@ -30,7 +34,54 @@ function corps(req) {
   return b && typeof b === 'object' && !Array.isArray(b) ? b : {};
 }
 async function maSalle(db, c) { return db.one('hq_bourse', { eq: { createur_id: c.id } }); }
-async function vueDe(db, c, ligne) { return K.vue(ligne, { cle: K.cleVue(c) }); }
+// la veille telle que la page la montre : l'état (dérivés, peur, calendrier, santé des sources) et les derniers titres
+function veillePage(v) {
+  if (!v) return null;
+  const t = Date.now();
+  return {
+    le: v.le, peur: v.peur, derives: v.derives, derives_le: v.derives_le, sources: v.sources,
+    macro: (v.macro || []).filter((m) => Date.parse(m.le) >= t - 2 * H).slice(0, 8),
+    items: (v.items || []).slice(0, 40).map((x) => ({ source: x.source, genre: x.genre, titre: x.titre, lien: x.lien, paires: x.paires || [], ton: x.ton, poids: x.poids, le: x.publie_le, grave: !!(x.donnees && x.donnees.grave), mots: (x.donnees && x.donnees.mots) || [] }))
+  };
+}
+async function vueDe(db, c, ligne) { const v = await V.contexte(db).catch(() => null); return K.vue(ligne, { cle: K.cleVue(c), veille: veillePage(v) }); }
+// Les réglages du rythme, du sprint et du stratège IA, partagés par l'ouverture et les réglages
+function reglerCerveau(etat, e, t) {
+  const avant = { rythme: etat.rythme || 'heure', sprint: !!etat.sprint, ia: etat.ia ? { actif: etat.ia.actif, modele: etat.ia.modele, budget: etat.ia.budget_eur } : null };
+  if (e.rythme && K.RYTHMES[e.rythme]) etat.rythme = e.rythme;
+  if (e.sprint != null) etat.sprint = e.sprint === true || e.sprint === 'oui' || e.sprint === 'on';
+  if (e.ia != null || e.ia_modele || e.ia_budget != null) {
+    const x = ST.ia(etat);
+    if (e.ia != null) {
+      const on = e.ia === true || e.ia === 'oui' || e.ia === 'on';
+      if (on && !x.actif) { x.actif = true; x.depuis = new Date(t).toISOString(); }
+      if (!on) x.actif = false;
+    }
+    if (e.ia_modele && ST.MODELES[e.ia_modele]) x.modele = e.ia_modele;
+    if (e.ia_budget != null) {
+      const b = Math.round(Number(String(e.ia_budget).replace(',', '.')) * 100) / 100;
+      if (!(b >= 0.5 && b <= 200)) return 'Le budget du stratège va de 0,50 € à 200 € par mois.';
+      x.budget_eur = b;
+    }
+    // l'ombre (la même salle sans IA) naît quand l'IA s'allume, pour mesurer ce qu'elle apporte
+    if (x.actif && !(etat.ombre && etat.ombre.etat)) etat.ombre = P.nouvelleOmbre(etat, t);
+  }
+  const notes = [];
+  if (avant.rythme !== (etat.rythme || 'heure')) notes.push('rythme : ' + K.RYTHMES[etat.rythme].nom.toLowerCase());
+  if (avant.sprint !== !!etat.sprint) notes.push('sprint ' + (etat.sprint ? 'branché' : 'débranché'));
+  const x = etat.ia;
+  if (x && (!avant.ia || avant.ia.actif !== x.actif)) notes.push('stratège IA ' + (x.actif ? 'branché (' + ST.MODELES[x.modele].nom + ', budget ' + String(x.budget_eur).replace('.', ',') + ' € par mois)' : 'débranché'));
+  else if (x && avant.ia && (avant.ia.modele !== x.modele || avant.ia.budget !== x.budget_eur)) notes.push('stratège IA : ' + ST.MODELES[x.modele].nom + ', budget ' + String(x.budget_eur).replace('.', ',') + ' € par mois');
+  if (notes.length) MO.noter(etat, t, 'info', 'Réglages : ' + notes.join(', ') + '.');
+  return null;
+}
+// Un nouvel état (remise à zéro, passage en réel ou en simulation) garde le cerveau : rythme, sprint, IA (sa facture
+// reste), et repart avec une ombre neuve au même capital
+function garderCerveau(etat, avant, t) {
+  etat.rythme = avant.rythme; etat.sprint = avant.sprint;
+  if (avant.ia) { etat.ia = avant.ia; if (etat.ia.actif) { etat.ia.depuis = new Date(t).toISOString(); etat.ombre = P.nouvelleOmbre(etat, t); } }
+  return etat;
+}
 
 // Une modification de la salle : sous le verrou du passage (le cron et la page ne s'écrasent jamais)
 async function modifier(db, c, fn) {
@@ -88,6 +139,17 @@ async function banc(etat, jours, profil) {
   return { le: iso(), jours, profil: profil || etat.profil, paires, mesures: r.mesures, courbe: BANC.alleger(r, series, meneur, 360), positions: r.trades.slice(-60).map((x) => ({ paire: x.paire, ouverte_le: x.ouverte_le, fermee_le: x.fermee_le, pnl: x.pnl, r: x.r, raison: x.raison })) };
 }
 
+// Le banc du sprint : 7 à 30 jours de bougies de 5 minutes (les paires liquides, la voie rapide seule)
+async function bancSprint(etat, jours, profil) {
+  const n = Math.round(jours * 288) + 320;
+  const paires = etat.paires.filter((p) => etat.regles && etat.regles[p] && etat.regles[p].statut === 'TRADING').slice(0, 10);
+  const series = {};
+  await Promise.all(paires.map(async (p) => { series[p] = await BN.historique(p, n, '5m'); }));
+  const meneur = series[etat.meneur] && series[etat.meneur].length > 400 ? etat.meneur : Object.keys(series)[0];
+  const r = BANC.lancerSprint(series, { capital: 10, profil: profil || etat.profil, regles: etat.regles, meneur });
+  return { le: iso(), jours, profil: profil || etat.profil, voie: 'sprint', paires, mesures: r.mesures, courbe: BANC.alleger(r, series, meneur, 360, SP.M5), positions: r.trades.slice(-60).map((x) => ({ paire: x.paire, ouverte_le: x.ouverte_le, fermee_le: x.fermee_le, pnl: x.pnl, r: x.r, raison: x.raison })) };
+}
+
 /* ── lecture ── */
 async function lecture(req, res, db, q) {
   if (q.op === 'etat') {
@@ -101,13 +163,16 @@ async function lecture(req, res, db, q) {
   if (!K.ouvert(c)) return json(res, 403, { erreur: 'La Bourse n\'est pas ouverte sur ce compte : demande à Louis.' });
   if (q.op === 'salle') {
     const l = await maSalle(db, c);
-    return json(res, 200, { salle: l && l.etat && l.etat.v ? await vueDe(db, c, l) : null, profils: R.PROFILS, paires: K.PAIRES, equipe: K.EQUIPE, ordre_equipe: K.ORDRE, cle: K.cleVue(c) });
+    return json(res, 200, { salle: l && l.etat && l.etat.v ? await vueDe(db, c, l) : null, profils: R.PROFILS, paires: K.PAIRES_TOUTES, paires_base: K.PAIRES, paires_volatiles: K.PAIRES_VOLATILES, rythmes: K.RYTHMES, modeles: Object.fromEntries(Object.keys(ST.MODELES).map((m) => [m, ST.MODELES[m].nom])), reperes_ia: ST.reperes(1.1), equipe: K.EQUIPE, ordre_equipe: K.ORDRE, cle: K.cleVue(c) });
+  }
+  if (q.op === 'bibliotheque') {
+    return json(res, 200, SAV.vue());
   }
   if (q.op === 'courbe') {
     const jours = Math.max(1, Math.min(365, Number(q.jours) || 30));
-    const rows = await db.select('hq_bourse_courbe', { eq: { createur_id: c.id }, gte: { le: new Date(Date.now() - jours * 24 * H).toISOString() }, order: 'le.asc', select: 'le,capital,caisse,mode', limit: 40000 });
+    const rows = await db.select('hq_bourse_courbe', { eq: { createur_id: c.id }, gte: { le: new Date(Date.now() - jours * 24 * H).toISOString() }, order: 'le.asc', select: 'le,capital,caisse,mode,ombre', limit: 40000 });
     const pas = Math.max(1, Math.ceil(rows.length / 600));
-    const pts = rows.filter((x, i) => i % pas === 0 || i === rows.length - 1).map((x) => [Date.parse(x.le), Number(x.capital), Number(x.caisse), x.mode]);
+    const pts = rows.filter((x, i) => i % pas === 0 || i === rows.length - 1).map((x) => [Date.parse(x.le), Number(x.capital), Number(x.caisse), x.mode, x.ombre != null ? Number(x.ombre) : null]);
     return json(res, 200, { points: pts });
   }
   if (q.op === 'historique') {
@@ -133,9 +198,15 @@ async function action(req, res, db, e) {
     if (deja && deja.etat && deja.etat.v) return json(res, 400, { erreur: 'La salle existe déjà.' });
     const capital = Math.round(Number(e.capital) * 100) / 100;
     if (!(capital >= 6 && capital <= 100000)) return json(res, 400, { erreur: 'Le capital de départ va de 6 € (le minimum de Binance, avec sa réserve) à 100 000 €.' });
-    const paires = Array.isArray(e.paires) && e.paires.length ? e.paires.filter((p) => K.PAIRES.indexOf(p) >= 0) : K.PAIRES.slice();
+    const paires = Array.isArray(e.paires) && e.paires.length ? e.paires.filter((p) => K.PAIRES_TOUTES.indexOf(p) >= 0) : K.PAIRES.slice();
     if (paires.indexOf(K.MENEUR) < 0) paires.unshift(K.MENEUR);
-    const etat = MO.nouvelEtat({ capital, profil: e.profil, paires, meneur: K.MENEUR, mode: 'simulation', t: Date.now() });
+    if (e.profil === 'audacieux') K.VOLATILES_AUDACE.forEach((p) => { if (paires.indexOf(p) < 0) paires.push(p); });
+    const t0 = Date.now();
+    const etat = MO.nouvelEtat({ capital, profil: e.profil, paires, meneur: K.MENEUR, mode: 'simulation', t: t0 });
+    etat.rythme = K.RYTHMES[e.rythme] ? e.rythme : (e.profil === 'audacieux' ? 'minute' : 'heure');
+    etat.sprint = e.sprint != null ? !!e.sprint : !!R.profilDe(etat.profil).sprint;
+    etat.ia = ST.nouvelle({ actif: e.ia !== false && e.ia !== 'non', modele: e.ia_modele, budget_eur: Number(String(e.ia_budget || '').replace(',', '.')) || 3, t: t0 });
+    if (etat.ia.actif) etat.ombre = P.nouvelleOmbre(etat, t0);
     MO.noter(etat, Date.now(), 'info', 'La salle ouvre en simulation avec ' + MO.px(capital) + ' € fictifs, profil ' + R.profilDe(etat.profil).nom.toLowerCase() + '. Les vrais cours de Binance, les vrais frais (0,10 % par ordre) : seul l\'argent est fictif. Tout ce qui est gagné est réinvesti.');
     if (deja) await db.update('hq_bourse', { etat, mode: 'simulation', actif: true, updated_at: iso() }, { eq: { id: deja.id } });
     else await db.insert('hq_bourse', { createur_id: c.id, mode: 'simulation', actif: true, etat, banc: {}, battement: {} });
@@ -159,11 +230,18 @@ async function action(req, res, db, e) {
       const avant = etat.profil;
       if (e.profil && R.PROFILS[e.profil]) etat.profil = e.profil;
       if (Array.isArray(e.paires)) {
-        const p = e.paires.filter((x) => K.PAIRES.indexOf(x) >= 0);
+        const p = e.paires.filter((x) => K.PAIRES_TOUTES.indexOf(x) >= 0);
         if (p.indexOf(K.MENEUR) < 0) p.unshift(K.MENEUR);
         if (p.length < 2) return { erreur: 'Garde au moins deux paires.' };
         etat.paires = p;
       }
+      // passer en Audacieux branche le sprint et ajoute les deux paires volatiles les plus échangées (sauf avis contraire)
+      if (avant !== 'audacieux' && etat.profil === 'audacieux') {
+        if (e.sprint == null) e.sprint = true;
+        if (!Array.isArray(e.paires)) K.VOLATILES_AUDACE.forEach((p) => { if (etat.paires.indexOf(p) < 0) etat.paires.push(p); });
+      }
+      const souci = reglerCerveau(etat, e, t);
+      if (souci) return { erreur: souci };
       if (avant !== etat.profil) MO.noter(etat, t, 'info', 'Profil ' + R.profilDe(etat.profil).nom.toLowerCase() + ' (avant : ' + R.profilDe(avant).nom.toLowerCase() + ') : risque de ' + String(R.profilDe(etat.profil).risque * 100).replace('.', ',') + ' % par position.');
       return { etat };
     }));
@@ -213,6 +291,8 @@ async function action(req, res, db, e) {
       etat.capital_actuel = Math.round((etat.capital_actuel + m) * 1e6) / 1e6;
       etat.pic = Math.max(etat.pic || 0, etat.capital_actuel);
       if (etat.jour) etat.jour.debut += m;
+      const o = etat.ombre && etat.ombre.etat;
+      if (o) { o.apports = (o.apports || []).concat([{ le: iso(), montant: m }]); o.caisse += m; o.capital_actuel += m; o.pic = Math.max(o.pic || 0, o.capital_actuel); if (o.jour) o.jour.debut += m; }
       MO.noter(etat, Date.now(), 'info', 'Apport de ' + MO.px(m) + ' € : il travaille avec le reste, et ce qu\'il gagne est réinvesti aussi.');
       return { etat };
     }));
@@ -226,16 +306,19 @@ async function action(req, res, db, e) {
       const etat = MO.nouvelEtat({ capital, profil: e.profil || avant.profil, paires: avant.paires, meneur: avant.meneur, mode: 'simulation', t: Date.now() });
       etat.memoire = avant.memoire || M.neuve();          // ce qu'Héloïse a appris reste
       etat.regles = avant.regles; etat.regles_le = avant.regles_le; etat.atr4 = avant.atr4;
+      garderCerveau(etat, avant, Date.now());
       MO.noter(etat, Date.now(), 'info', 'Simulation remise à zéro avec ' + MO.px(capital) + ' €. La Mémoire garde ce qu\'elle a appris.');
       return { etat };
     }));
   }
   if (op === 'banc') {
-    const jours = Math.max(30, Math.min(120, Number(e.jours) || 90));
+    const sprint = e.voie === 'sprint';
+    const jours = sprint ? Math.max(7, Math.min(30, Number(e.jours) || 30)) : Math.max(30, Math.min(120, Number(e.jours) || 90));
     const profil = R.PROFILS[e.profil] ? e.profil : ligne.etat.profil;
     try {
       if (!ligne.etat.regles) ligne.etat.regles = await BN.regles(ligne.etat.paires);
-      const b = await banc(ligne.etat, jours, profil);
+      const avant = ligne.banc || {};
+      const b = sprint ? Object.assign({}, avant, { sprint: await bancSprint(ligne.etat, jours, profil) }) : Object.assign(await banc(ligne.etat, jours, profil), avant.sprint ? { sprint: avant.sprint } : {});
       await db.update('hq_bourse', { banc: b }, { eq: { id: ligne.id } });
       return json(res, 200, { ok: true, salle: await vueDe(db, c, await maSalle(db, c)) });
     } catch (x) { return json(res, 502, { erreur: 'Le banc d\'essai n\'a pas pu lire l\'historique de Binance : ' + court(x.message, 160) }); }
@@ -305,6 +388,7 @@ async function action(req, res, db, e) {
         etat.memoire = avant.memoire || M.neuve();
         etat.regles = avant.regles; etat.regles_le = avant.regles_le; etat.atr4 = avant.atr4;
         etat.reel = { verifie: true, verifie_le: iso(), solde_eur: Math.round(libre * 100) / 100 };
+        garderCerveau(etat, avant, t);
         etat.simulation_avant = { capital: avant.capital_actuel, mise: MO.mise(avant), positions: avant.stats.positions, du: avant.demarre_le };
         MO.noter(etat, t, 'info', 'La salle passe en réel avec ' + MO.px(capital) + ' € confiés, sur le compte Binance (clé se terminant par ' + ((c.secrets || {}).binance || {}).fin + '). La Mémoire garde ce qu\'elle a appris en simulation. Le stop de chaque position est posé chez Binance.');
         return { etat };
@@ -312,6 +396,7 @@ async function action(req, res, db, e) {
       if (avant.positions.length) return { erreur: 'Des positions réelles sont ouvertes : vends tout d\'abord (bouton rouge), puis repasse en simulation.' };
       const etat = MO.nouvelEtat({ capital: Math.max(6, Math.round(avant.capital_actuel * 100) / 100), profil: avant.profil, paires: avant.paires, meneur: avant.meneur, mode: 'simulation', t });
       etat.memoire = avant.memoire; etat.regles = avant.regles; etat.regles_le = avant.regles_le; etat.atr4 = avant.atr4;
+      garderCerveau(etat, avant, t);
       MO.noter(etat, t, 'info', 'Retour en simulation. Plus aucun ordre ne part sur Binance.');
       return { etat };
     }));

@@ -129,7 +129,12 @@
       '<div class="faits"><div><b>0,10 %</b><span>de frais par ordre, comptés comme chez Binance</span></div><div><b>1 h</b><span>une décision à chaque bougie d\'une heure, un stop toujours posé</span></div><div><b>0</b><span>retrait possible : la clé que tu brancheras plus tard ne pourra que trader</span></div></div>' +
       '<div class="ouverture-corps">' +
       '<label class="champ"><span>Capital de départ (fictif)</span><input name="capital" inputmode="decimal" value="10"><small>Le même montant que tu mettrais en vrai : 10 € suffisent (Binance demande 5 € par ordre au minimum).</small></label>' +
-      '<div class="champ"><span>Profil de risque</span><div class="profils">' + ['prudent', 'equilibre', 'offensif'].map(carte).join('') + '</div></div>' +
+      '<div class="champ"><span>Profil de risque</span><div class="profils quatre">' + ['prudent', 'equilibre', 'offensif', 'audacieux'].map(carte).join('') + '</div></div>' +
+      '<div class="champ"><span>Le cerveau</span><div class="encadre">' +
+      '<label class="case"><input type="checkbox" name="ia" checked> <span><b>Brancher le stratège IA</b> : Claude Haiku 5.5 lit la veille et juge chaque achat, avec les principes de la bibliothèque. Budget de 3 € par mois au plus, compté au centime ; une copie de la salle sans IA mesure ce qu\'il rapporte.</span></label>' +
+      '<label class="case"><input type="checkbox" name="sprint"> <span><b>Brancher le sprint</b> : les poussées de 5 minutes, gardées 2 heures au plus (branché d\'office en Audacieux).</span></label>' +
+      '<label class="champ" style="margin-top:4px"><span>Rythme des passages</span><select name="rythme">' + Object.keys(S.info.rythmes || {}).map((k) => '<option value="' + esc(k) + '">' + esc(S.info.rythmes[k].nom) + ' · ≈ ' + eur(S.info.rythmes[k].infra_usd / 1.1, 2) + ' de calcul par mois</option>').join('') + '</select><small>Analyser plus souvent ne veut pas dire trader plus souvent : sur 20 secondes, les frais d\'un aller-retour dépassent presque toujours le mouvement.</small></label>' +
+      '</div></div>' +
       '<div class="ligne-actions"><button class="btn noir grand" type="submit">Ouvrir la salle en simulation</button><span class="doux">Le passage au réel se fait plus tard, dans les réglages.</span></div><p class="erreur" style="color:var(--baisse)" hidden></p></div></form></div>';
   }
 
@@ -168,9 +173,14 @@
       panneau('g-prix', 'Prix', 'var(--encre)', 's5', '<div class="graphe" id="graphe-prix" style="height:300px"><div class="graphe-info" id="prix-info"></div><canvas></canvas></div>') +
       panneau('g-courbe', 'Courbe du capital', 'var(--cobalt)', 's4', '<div class="graphe" id="graphe-courbe" style="height:300px"><div class="graphe-info" id="courbe-info"></div><canvas></canvas></div>', '<span class="choix" id="choix-courbe"><button data-jours="1">24 h</button><button data-jours="7">7 j</button><button data-jours="30" class="actif">30 j</button><button data-jours="365">Tout</button></span>') +
       panneau('debat', 'Le débat', eq.achille.couleur, 's3') +
+      panneau('veille', 'La veille · Ulysse', eq.ulysse.couleur, 's5') +
+      panneau('stratege', 'Le stratège IA · Céleste', 'var(--cobalt)', 's4') +
+      panneau('cout', 'Ce que coûte le cerveau', 'var(--ambre)', 's3') +
       panneau('positions', 'Positions ouvertes · Eliott', eq.eliott.couleur, 's5') +
       panneau('journal', 'Journal des ordres', 'var(--encre)', 's4') +
       panneau('banc', 'Banc d\'essai', eq.heloise.couleur, 's3') +
+      panneau('sprint', 'Le sprint · Zélie', eq.zelie.couleur, 's4') +
+      panneau('bibliotheque', 'La bibliothèque des agents', 'var(--encre)', 's8') +
       '<section class="p s12" id="memoire"><header class="p-tete"><span class="etiq" style="--c:' + eq.heloise.couleur + '">Mémoire · Héloïse · qui voit juste</span><span class="meta" id="memoire-meta"></span></header><div class="p-corps" id="memoire-corps"></div></section>' +
       '<section class="pied" id="pied"></section>' +
       '</main>';
@@ -198,6 +208,15 @@
     $('#memoire-corps').innerHTML = vueMemoire();
     $('#memoire-meta').textContent = nb(d.memoire.jugees || 0, 0) + ' heures jugées · seuil d\'achat ' + (d.memoire.seuil_plus > 0 ? 'relevé de ' + nb(d.memoire.seuil_plus, 2) : d.memoire.seuil_plus < 0 ? 'abaissé de ' + nb(-d.memoire.seuil_plus, 2) : 'normal');
     $('#pied').innerHTML = vuePied();
+    $('#veille-corps').innerHTML = vueVeille();
+    $('#veille-meta').textContent = d.veille && d.veille.le ? 'relevée ' + depuis(d.veille.le) : '';
+    $('#stratege-corps').innerHTML = vueStratege();
+    $('#stratege-meta').textContent = d.ia && d.ia.actif ? (d.ia.dernier ? 'dernier appel ' + depuis(d.ia.dernier) : 'branché') : 'débranché';
+    $('#cout-corps').innerHTML = vueCout();
+    $('#cout-meta').textContent = d.couts && d.couts.projection_mois_eur != null ? '≈ ' + eur((d.couts.projection_mois_eur || 0) + (d.couts.infra_mois_eur || 0)) + ' / mois' : '';
+    $('#sprint-corps').innerHTML = vueSprint();
+    $('#sprint-meta').textContent = d.sprint && d.sprint.actif ? 'branché · ' + ((d.rythmes || {})[d.salle.rythme] || {}).court : 'débranché';
+    if (premiere || !$('#bibliotheque-corps .principe')) { if (S.biblio) majBiblio(); else chargerBiblio(); }
     majBarre();
     dessinerTout();
     majCerveau(premiere);
@@ -303,7 +322,7 @@
   function vueDecisions() {
     const j = (S.d.journal || []).slice(0, 14);
     if (!j.length) return '<div class="vide" style="padding:12px">Rien encore : le premier ordre s\'affichera ici.</div>';
-    const TYPES = { achat: 'Achat', gain: 'Vente gagnante', perte: 'Vente perdante', gestion: 'Gestion', protection: 'Protection', erreur: 'À voir', info: 'Info' };
+    const TYPES = { achat: 'Achat', gain: 'Vente gagnante', perte: 'Vente perdante', gestion: 'Gestion', protection: 'Protection', erreur: 'À voir', info: 'Info', ia: 'Stratège IA' };
     return j.map((x, i) => '<div class="decision ' + esc(x.type) + '" data-i="' + i + '"><div class="decision-tete"><b>' + esc(TYPES[x.type] || x.type) + (x.paire ? ' · ' + esc(nom(x.paire)) : '') + '</b><span>' + esc(jourHeure(x.t)) + '</span></div><p>' + esc(x.texte) + '</p></div>').join('');
   }
   async function majCerveau(premiere) {
@@ -351,21 +370,31 @@
     const PH = { initiale: 'Initiale', securisee: 'Sécurisée', suiveuse: 'Suiveuse' };
     return '<div class="defile"><table class="tableau"><thead><tr><th>Paire</th><th class="d">Entrée</th><th class="d">Prix</th><th class="d">Latent</th><th class="d">R</th><th class="d">Stop</th><th class="d">Objectif</th><th>Phase</th></tr></thead><tbody>' +
       ps.map((p) => { const prix = S.cours[p.paire] || p.prix; const lat = p.quantite * prix - p.cout; const r = p.stop0 && p.entree > p.stop0 ? (prix - p.entree) / (p.entree - p.stop0) : p.r;
-        return '<tr><td class="nom"><button class="btn fantome" style="height:22px;padding:0 4px" data-focus="' + esc(p.paire) + '">' + esc(p.nom) + '</button><div class="pale" style="font-size:10.5px">' + esc(jourHeure(p.ouverte_le)) + ' · ' + eur(p.cout) + '</div></td><td class="d">' + px(p.entree) + '</td><td class="d" data-px="' + esc(p.paire) + '">' + px(prix) + '</td><td class="d ' + cls(lat) + '">' + eurS(lat) + '<div style="font-size:10.5px">' + pct(lat / p.cout) + '</div></td><td class="d ' + cls(r) + '">' + (r >= 0 ? '+' : '') + nb(r, 2) + '</td><td class="d">' + px(p.stop) + (p.stop_chez_binance ? '<div class="pale" style="font-size:10px">chez Binance</div>' : '') + '</td><td class="d">' + px(p.cible) + '</td><td><span class="phase ' + esc(p.phase) + '">' + esc(PH[p.phase] || p.phase) + '</span></td></tr>'; }).join('') + '</tbody></table></div>';
+        return '<tr><td class="nom"><button class="btn fantome" style="height:22px;padding:0 4px" data-focus="' + esc(p.paire) + '">' + esc(p.nom) + '</button>' + (p.voie === 'sprint' ? '<span class="phase sprint">Sprint</span>' : '') + (p.ia ? '<span class="phase ia" title="' + esc(p.ia.raison || '') + '">IA ' + (p.ia.taille !== 1 ? '×' + nb(p.ia.taille, 1) : 'ok') + '</span>' : '') + '<div class="pale" style="font-size:10.5px">' + esc(jourHeure(p.ouverte_le)) + ' · ' + eur(p.cout) + '</div></td><td class="d">' + px(p.entree) + '</td><td class="d" data-px="' + esc(p.paire) + '">' + px(prix) + '</td><td class="d ' + cls(lat) + '">' + eurS(lat) + '<div style="font-size:10.5px">' + pct(lat / p.cout) + '</div></td><td class="d ' + cls(r) + '">' + (r >= 0 ? '+' : '') + nb(r, 2) + '</td><td class="d">' + px(p.stop) + (p.stop_chez_binance ? '<div class="pale" style="font-size:10px">chez Binance</div>' : '') + '</td><td class="d">' + px(p.cible) + '</td><td><span class="phase ' + esc(p.phase) + '">' + esc(PH[p.phase] || p.phase) + '</span></td></tr>'; }).join('') + '</tbody></table></div>';
   }
   /* ── le journal ── */
   function vueJournal() {
     const j = S.d.journal || [];
     if (!j.length) return '<div class="vide">Le journal se remplit à chaque ordre.</div>';
-    const T = { achat: 'Achat', gain: 'Gain', perte: 'Perte', gestion: 'Gestion', protection: 'Garde', erreur: 'À voir', info: 'Info' };
+    const T = { achat: 'Achat', gain: 'Gain', perte: 'Perte', gestion: 'Gestion', protection: 'Garde', erreur: 'À voir', info: 'Info', ia: 'IA' };
     return '<div class="defile journal">' + j.slice(0, 60).map((x) => '<div class="journal-ligne ' + esc(x.type) + '"><time>' + esc(jourHeure(x.t)) + '</time><span class="type">' + esc(T[x.type] || x.type) + '</span><p>' + esc(x.texte) + '</p></div>').join('') + '</div>';
   }
   /* ── le banc d'essai ── */
   function vueBanc() {
-    const b = S.d.banc || {};
+    const tout = S.d.banc || {};
+    const sprint = S.vueBanc === 'sprint';
+    const b = sprint ? (tout.sprint || {}) : tout;
     const m = b.mesures;
-    if (!m) return '<p class="texte-court">Rejoue la machine heure par heure sur l\'historique de Binance (frais et glissement compris, décision à la clôture, ordre à l\'ouverture suivante), puis compare avec Bitcoin.</p><div class="ligne-actions" style="margin-top:12px"><button class="btn noir" data-action="banc"' + (S.banc ? ' disabled' : '') + '>' + (S.banc ? 'Calcul en cours…' : 'Lancer sur 90 jours') + '</button></div>';
-    return '<div class="banc-tete"><div><span>La machine</span><b class="' + cls(m.rendement) + '">' + pct(m.rendement) + '</b></div><div><span>Bitcoin seul</span><b class="' + cls(m.bitcoin) + '">' + pct(m.bitcoin) + '</b></div><div><span>Baisse max</span><b>' + pct(-m.baisse_max) + '</b></div></div>' +
+    const choix = '<div class="choix" style="margin-bottom:10px"><button data-vue-banc="fond" class="' + (!sprint ? 'actif' : '') + '">Fond · 1 h</button><button data-vue-banc="sprint" class="' + (sprint ? 'actif' : '') + '">Sprint · 5 min</button></div>';
+    if (sprint) {
+      if (!m) return choix + '<p class="texte-court">Rejoue le sprint seul sur 30 jours de bougies de 5 minutes de Binance : poussée détectée à la clôture, achat à l\'ouverture suivante, frais, glissement, stops serrés et sortie au temps. Sans la veille ni l\'avis horaire, que l\'historique n\'a pas.</p><div class="ligne-actions" style="margin-top:12px"><button class="btn noir" data-action="banc_sprint"' + (S.banc ? ' disabled' : '') + '>' + (S.banc ? 'Calcul en cours…' : 'Lancer sur 30 jours') + '</button></div>';
+      return choix + '<div class="banc-tete"><div><span>Le sprint</span><b class="' + cls(m.rendement) + '">' + pct(m.rendement) + '</b></div><div><span>Bitcoin seul</span><b class="' + cls(m.bitcoin) + '">' + pct(m.bitcoin) + '</b></div><div><span>Baisse max</span><b>' + pct(-m.baisse_max) + '</b></div></div>' +
+        '<div class="banc-pied"><div><span>Sprints</span>' + m.positions + '</div><div><span>Réussite</span>' + (m.reussite != null ? nb(m.reussite * 100, 0) + ' %' : '—') + '</div><div><span>Espérance</span>' + (m.esperance_r != null ? (m.esperance_r >= 0 ? '+' : '') + nb(m.esperance_r, 2) + ' R' : '—') + '</div><div><span>Frais</span>' + eur(m.frais || 0) + '</div></div>' +
+        '<p class="note">' + esc(m.jours + ' jours de bougies de 5 minutes, profil ' + ((S.d.salle.profils[b.profil] || {}).nom || '') + ', 10 € au départ. ' + (m.positions ? '' : 'Aucun sprint : aucune poussée ne passait le filtre des frais (un aller-retour ne doit pas dépasser 35 % du risque).')) + '</p>' +
+        '<div class="ligne-actions" style="margin-top:8px"><button class="btn" data-action="banc_sprint"' + (S.banc ? ' disabled' : '') + '>' + (S.banc ? 'Calcul en cours…' : 'Relancer') + '</button><span class="pale mono" style="font-size:10.5px">' + esc(depuis(b.le)) + '</span></div>';
+    }
+    if (!m) return choix + '<p class="texte-court">Rejoue la machine heure par heure sur l\'historique de Binance (frais et glissement compris, décision à la clôture, ordre à l\'ouverture suivante), puis compare avec Bitcoin.</p><div class="ligne-actions" style="margin-top:12px"><button class="btn noir" data-action="banc"' + (S.banc ? ' disabled' : '') + '>' + (S.banc ? 'Calcul en cours…' : 'Lancer sur 90 jours') + '</button></div>';
+    return choix + '<div class="banc-tete"><div><span>La machine</span><b class="' + cls(m.rendement) + '">' + pct(m.rendement) + '</b></div><div><span>Bitcoin seul</span><b class="' + cls(m.bitcoin) + '">' + pct(m.bitcoin) + '</b></div><div><span>Baisse max</span><b>' + pct(-m.baisse_max) + '</b></div></div>' +
       '<div class="banc-graphe graphe" id="graphe-banc"><canvas></canvas></div>' +
       '<div class="banc-pied"><div><span>Positions</span>' + m.positions + '</div><div><span>Réussite</span>' + (m.reussite != null ? nb(m.reussite * 100, 0) + ' %' : '—') + '</div><div><span>Espérance</span>' + (m.esperance_r != null ? (m.esperance_r >= 0 ? '+' : '') + nb(m.esperance_r, 2) + ' R' : '—') + '</div><div><span>Exposé</span>' + nb(m.exposition * 100, 0) + ' %</div></div>' +
       '<p class="note">' + esc(m.jours + ' jours, du ' + new Date(m.du).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ' au ' + new Date(m.au).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) + ', profil ' + (S.d.salle.profils[b.profil] || {}).nom + ', 10 € au départ, ' + b.paires.length + ' paires. Le passé ne promet rien : il montre comment la machine se comporte.') + '</p>' +
@@ -392,6 +421,109 @@
       ['Passage', bat.duree_ms != null ? nb(bat.duree_ms, 0) + ' ms' : '—', bat.ok === false ? (bat.erreurs || [])[0] || 'erreur' : 'carnet ' + (bat.releves && bat.releves.carnet_ms != null ? bat.releves.carnet_ms + ' ms' : '—')]
     ];
     return cases.map((c) => '<div><span>' + esc(c[0]) + '</span><b class="' + (/^[+−]/.test(String(c[1])) ? (String(c[1])[0] === '+' ? 'hausse' : 'baisse') : '') + '">' + esc(c[1]) + '</b><small>' + esc(c[2]) + '</small></div>').join('');
+  }
+
+  /* ── la veille ── */
+  function jauge(v) { const x = Math.max(0, Math.min(100, Number(v) || 0)); return '<div class="jauge" role="img" aria-label="' + x + ' sur 100"><i style="left:' + x + '%"></i></div>'; }
+  function dans(t) {
+    const m = Math.round((Date.parse(t) - Date.now()) / 60000);
+    if (m < 0) return 'il y a ' + (m > -60 ? -m + ' min' : Math.round(-m / 60) + ' h');
+    return m < 60 ? 'dans ' + m + ' min' : m < 1440 ? 'dans ' + Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0') : 'le ' + jourHeure(t);
+  }
+  function vueVeille() {
+    const v = S.d.veille;
+    if (!v || !v.le) return '<div class="vide">La veille se relève au prochain passage du cron (chaque minute) : titres des rédactions pros, annonces de Binance, dérivés, peur et avidité, calendrier américain.</div>';
+    const pf = v.peur, der = v.derives || {}, btc = der.BTCEUR;
+    const macro = (v.macro || []).find((m) => Date.parse(m.le) >= Date.now() - 30 * 60000);
+    const k = (t, val, sous, c) => '<div class="vk"><span>' + esc(t) + '</span><b class="' + (c || '') + '">' + val + '</b><small>' + sous + '</small></div>';
+    const cases = [
+      pf ? k('Peur et avidité', esc(pf.valeur) + '<i>/100</i>', esc(pf.libelle) + (pf.hier != null ? ' · hier ' + esc(pf.hier) : ''), pf.valeur <= 25 ? 'baisse' : pf.valeur >= 75 ? 'hausse' : '') : k('Peur et avidité', '—', 'indisponible'),
+      btc && btc.funding != null ? k('Financement BTC', (btc.funding >= 0 ? '+' : '−') + nb(Math.abs(btc.funding * 100), 4) + ' %', btc.funding >= 0 ? 'les acheteurs à levier paient (8 h)' : 'les vendeurs à découvert paient (8 h)', btc.funding > 0.0005 ? 'baisse' : '') : k('Financement BTC', '—', 'indisponible'),
+      btc && btc.oi_var24 != null ? k('Positions BTC 24 h', pct(btc.oi_var24), 'positions ouvertes sur les dérivés', cls(btc.oi_var24)) : k('Positions BTC 24 h', '—', 'indisponible'),
+      macro ? k('Chiffre américain', esc(dans(macro.le)), esc(macro.titre), Math.abs(Date.parse(macro.le) - Date.now()) < 20 * 60000 ? 'baisse' : '') : k('Chiffre américain', '—', 'rien à fort impact d\'ici la fin de la semaine')
+    ];
+    const lignes = (S.d.salle.paires || []).filter((p) => der[p]).slice(0, 8).map((p) => { const x = der[p]; return '<tr><td class="nom">' + esc(nom(p)) + '</td><td class="d ' + (x.funding > 0.0005 ? 'baisse' : '') + '">' + (x.funding != null ? (x.funding >= 0 ? '+' : '−') + nb(Math.abs(x.funding * 100), 4) + ' %' : '—') + '</td><td class="d ' + cls(x.oi_var24 || 0) + '">' + (x.oi_var24 != null ? pct(x.oi_var24) : '—') + '</td><td class="d">' + (x.ls != null ? nb(x.ls, 2) : '—') + '</td></tr>'; }).join('');
+    const items = (v.items || []).slice(0, 10).map((x) => '<li class="' + (x.grave ? 'grave' : x.ton < 0 ? 'neg' : x.ton > 0 ? 'pos' : '') + '"><time>' + esc(depuis(x.le).replace('il y a ', '')) + '</time><div>' + (/^https?:\/\//.test(x.lien || '') ? '<a href="' + esc(x.lien) + '" target="_blank" rel="noopener noreferrer">' + esc(x.titre) + '</a>' : '<span class="titre">' + esc(x.titre) + '</span>') + '<span class="src">' + esc(x.source) + (x.paires.length ? ' · ' + x.paires.map((p) => '<b>' + esc(nom(p)) + '</b>').join(' ') : '') + (x.grave ? ' · <b class="baisse">grave</b>' : '') + '</span></div></li>').join('');
+    const src = v.sources || {}, noms = Object.keys(src), ok = noms.filter((n) => src[n].ok);
+    const ko = noms.filter((n) => !src[n].ok).map((n) => n + ' : ' + (src[n].erreur || 'erreur')).join(' ; ');
+    return '<div class="vks">' + cases.join('') + '</div>' + (pf ? jauge(pf.valeur) : '') +
+      (lignes ? '<table class="tableau derives"><thead><tr><th>Dérivés</th><th class="d">Financement 8 h</th><th class="d">Positions 24 h</th><th class="d">Long / short</th></tr></thead><tbody>' + lignes + '</tbody></table>' : '') +
+      '<ul class="titres">' + (items || '<li><div class="vide">Aucun titre récent.</div></li>') + '</ul>' +
+      '<p class="note" title="' + esc(ko) + '">' + ok.length + ' source' + (ok.length > 1 ? 's' : '') + ' sur ' + noms.length + ' à jour' + (ko ? ' · en panne : ' + esc(ko.split(' : ')[0]) + (noms.length - ok.length > 1 ? ' et ' + (noms.length - ok.length - 1) + ' autre' + (noms.length - ok.length > 2 ? 's' : '') : '') : '') + '. Les titres sont lus pour leur ton, jamais suivis comme des ordres.</p>';
+  }
+
+  /* ── le stratège IA ── */
+  const codes = (l) => (l || []).length ? '<span class="codes">' + l.map((c) => '<button class="code" data-principe="' + esc(c) + '" title="Voir le principe ' + esc(c) + '">' + esc(c) + '</button>').join('') + '</span>' : '';
+  function vueStratege() {
+    const x = S.d.ia;
+    const rep = x && x.reperes ? x.reperes.haiku.demande : ((S.info.reperes_ia || {}).haiku || {}).demande;
+    if (!x || !x.actif) return '<p class="texte-court">Branché, le stratège prend la voix de Claude avec les ' + (S.biblio ? S.biblio.principes.length : 55) + ' principes de la bibliothèque. Il lit la veille, fait le point chaque heure et juge chaque achat proposé par les bureaux : il peut refuser, réduire de moitié, ou grossir de moitié en profil Audacieux. Les stops et les disjoncteurs restent maîtres.</p>' +
+      '<p class="note">Son coût est compté au centime dans un budget mensuel. Repère : environ ' + eur(rep || 1) + ' par mois avec Claude Haiku 5.5, appelé seulement quand il y a quelque chose à juger.</p><div class="ligne-actions" style="margin-top:10px"><button class="btn noir" data-action="ia_on">Brancher le stratège</button></div>' + (x && x.cout_total_eur ? '<p class="note">Déjà dépensé : ' + eur(x.cout_total_eur) + ' pour ' + x.appels_total + ' appels.</p>' : '');
+    const part = x.budget_eur > 0 ? Math.min(1, x.cout_mois_eur / x.budget_eur) : 0;
+    const pt = x.point;
+    const HUM = { offensive: ['hausse', 'Offensive'], neutre: ['', 'Neutre'], defensive: ['ambre', 'Défensive'] };
+    const erreur = x.erreur && x.erreur_le && Date.now() - Date.parse(x.erreur_le) < 3 * 3600000 ? '<p class="note baisse">' + esc(x.erreur) + '. La salle décide en calcul seul en attendant.</p>' : '';
+    const vs = (x.verdicts || []).slice(0, 3).map((v) => '<div class="verdict-ia"><div class="vi-tete"><b>' + esc(nom(v.paire)) + '</b><span class="pastille ' + (v.decision === 'passer' ? 'baisse' : 'hausse') + '">' + (v.decision === 'passer' ? 'Refusé' : v.taille !== 1 ? 'Acheté ×' + nb(v.taille, 1) : 'Validé') + '</span>' + (v.voie === 'sprint' ? '<span class="phase sprint">Sprint</span>' : '') + '<span class="pale mono">' + esc(jourHeure(v.t)) + ' · ' + v.confiance + ' %</span></div><p>' + esc(v.raison) + '</p><p class="vi-voix"><b class="hausse">Achille</b> ' + esc(v.pour) + '</p><p class="vi-voix"><b class="baisse">Noor</b> ' + esc(v.contre) + '</p>' + codes(v.principes) + '</div>').join('');
+    return '<div class="ia-tete"><span class="pastille cobalt">' + esc(x.modele_nom) + '</span><span class="mono doux">' + eur(x.cout_mois_eur) + ' sur ' + eur(x.budget_eur, x.budget_eur % 1 ? 2 : 0) + ' ce mois · ' + x.appels_mois + ' appel' + (x.appels_mois > 1 ? 's' : '') + '</span></div><div class="budget"><i style="width:' + (part * 100).toFixed(1) + '%" class="' + (part > 0.85 ? 'plein' : '') + '"></i></div>' + erreur +
+      (pt ? '<div class="point"><div class="vi-tete"><span class="etiq">Le point de ' + esc(heure(pt.t)) + '</span><span class="pastille ' + (HUM[pt.humeur] || HUM.neutre)[0] + '">' + (HUM[pt.humeur] || HUM.neutre)[1] + '</span></div><p>' + esc(pt.lecture) + '</p>' + (pt.a_surveiller.length ? '<ul class="surveiller">' + pt.a_surveiller.map((a) => '<li>' + esc(a) + '</li>').join('') + '</ul>' : '') + codes(pt.principes) + '</div>' : '<div class="vide">Le premier point arrive à la prochaine heure terminée.</div>') +
+      (vs ? '<div class="verdicts"><span class="etiq">Derniers achats jugés</span>' + vs + '</div>' : '<div class="vide" style="margin-top:8px">Aucun achat proposé depuis le branchement.</div>');
+  }
+
+  /* ── ce que coûte le cerveau ── */
+  function vueCout() {
+    const c = S.d.couts || {}, x = S.d.ia, o = S.d.ombre, r = S.d.resume || {};
+    const ry = (S.d.rythmes || {})[S.d.salle.rythme] || {};
+    const ligne = (a, b, sous, cl) => '<div class="cl"><span>' + esc(a) + '</span><b class="' + (cl || '') + '">' + b + '</b>' + (sous ? '<small>' + sous + '</small>' : '') + '</div>';
+    let h = '<div class="couts">' +
+      ligne('Calcul de la tour', '≈ ' + eur(c.infra_mois_eur || 0) + ' / mois', 'rythme ' + esc(ry.court || '') + ', avant le crédit du plan Vercel Pro') +
+      (x ? ligne('Stratège IA', eur(c.cout_mois_eur || 0) + ' ce mois', x.actif ? 'projeté : ' + eur(c.projection_mois_eur || 0) + ' / mois' : 'débranché') : ligne('Stratège IA', '—', 'jamais branché')) +
+      (c.pct_necessaire_mois != null ? ligne('Pour se payer', nb(c.pct_necessaire_mois * 100, 1) + ' % / mois', 'du capital (' + eur(r.capital || 0) + ') à gagner en plus, chaque mois') : '') + '</div>';
+    if (o) {
+      const ecart = c.ecart_eur || 0, net = c.net_eur;
+      h += '<div class="duel"><div><span>Avec l\'IA</span><b>' + eur(r.capital || 0) + '</b></div><div><span>Sans l\'IA</span><b>' + eur(o.capital) + '</b></div><div><span>Écart</span><b class="' + cls(ecart) + '">' + eurS(ecart) + '</b></div></div>';
+      const avis = c.jours != null && c.jours < 3 ? 'Moins de 3 jours de recul depuis le branchement : trop tôt pour dire si l\'IA rapporte.' :
+        c.capital_pivot_eur ? 'Au rythme mesuré, l\'IA rapporte ' + pct(c.apport_mois_pct) + ' par mois : elle se paie à partir de ' + eur(c.capital_pivot_eur, 0) + ' de capital.' :
+        'Elle n\'a encore rien rapporté de mesurable face à l\'ombre' + (net != null ? ' (net de sa facture : ' + eurS(net) + ')' : '') + '. À ce capital, sa facture pèse plus que ce qu\'elle peut changer.';
+      h += '<p class="note">' + esc(avis) + '</p>';
+    }
+    const rep = (x && x.reperes) || S.info.reperes_ia;
+    if (rep) h += '<details class="reperes"><summary>Repères : l\'IA appelée plus souvent</summary><table class="tableau"><thead><tr><th>Modèle</th><th class="d">À la demande</th><th class="d">Chaque minute</th><th class="d">Toutes les 20 s</th></tr></thead><tbody>' + Object.keys(rep).map((k) => '<tr><td>' + esc(rep[k].nom.replace('Claude ', '')) + '</td><td class="d">' + eur(rep[k].demande, 0) + '</td><td class="d">' + eur(rep[k].minute, 0) + '</td><td class="d">' + eur(rep[k].vingt_secondes, 0) + '</td></tr>').join('') + '</tbody></table><p class="note">Par mois. Appeler un modèle à chaque passage multiplie la facture sans changer les frais de Binance : la tour ne l\'appelle que quand un achat est proposé, et une fois par heure.</p></details>';
+    return h;
+  }
+
+  /* ── le sprint ── */
+  function vueSprint() {
+    const sp = S.d.sprint || {}, e = sp.etat, R = sp.regles || {}, G = sp.gestion || {};
+    const regles = 'Une poussée : sortie du plus haut de 2 h, volume ×' + nb(R.vol_x || 3, 0) + ', ' + nb((R.acheteurs || 0.55) * 100, 0) + ' % d\'acheteurs pressés. Stop à 1,5 ATR de 5 min (' + nb((R.stop_min || 0.008) * 100, 1) + ' à ' + nb((R.stop_max || 0.03) * 100, 0) + ' %), objectif ' + nb(G.objectif_r || 3, 0) + ' R, ' + nb(G.temps_max_h || 2, 0) + ' h au plus. Refusé si l\'aller-retour dépasse ' + nb((R.cout_max_r || 0.35) * 100, 0) + ' % du risque.';
+    if (!sp.actif) return '<p class="texte-court">La voie rapide de Zélie : elle regarde les bougies de 5 minutes à chaque passage et n\'achète qu\'une poussée franche, gardée quelques heures au plus.</p><p class="note">' + esc(regles) + '</p><div class="ligne-actions" style="margin-top:10px"><button class="btn noir" data-action="sprint_on">Brancher le sprint</button><button class="btn" data-action="banc_sprint_voir">Banc du sprint</button></div>';
+    const lignes = e && e.meilleurs ? e.meilleurs.map((c) => '<tr><td class="nom">' + esc(nom(c.paire)) + '</td><td class="d">×' + nb(c.volx || 0, 1) + '</td><td class="d">' + nb((c.acheteurs || 0) * 100, 0) + ' %</td><td class="' + (c.ok ? 'hausse' : 'doux') + '" style="white-space:normal;padding-left:12px">' + esc(c.ok ? 'poussée' : (c.raisons || [])[0] || '') + '</td></tr>').join('') : '';
+    return (e ? '<p class="mono doux" style="font-size:11px;margin-bottom:8px">Dernier regard ' + esc(depuis(e.t)) + ' · ' + e.vus + ' paires lues</p>' : '<div class="vide">Le premier regard arrive au prochain passage.</div>') +
+      (lignes ? '<table class="tableau"><thead><tr><th>Paire</th><th class="d">Volume</th><th class="d">Pressés</th><th style="padding-left:12px">État</th></tr></thead><tbody>' + lignes + '</tbody></table>' : '') +
+      (e && e.achat ? '<p class="note hausse">Sprint lancé sur ' + esc(nom(e.achat.paire)) + ' : ' + esc(e.achat.raison) + '</p>' : e && e.refus ? '<p class="note">Pas de sprint : ' + esc(e.refus) + '.</p>' : '') +
+      '<p class="note">' + esc(regles) + '</p><div class="ligne-actions" style="margin-top:8px"><button class="btn" data-action="sprint_off">Débrancher</button><button class="btn" data-action="banc_sprint_voir">Banc du sprint</button></div>';
+  }
+
+  /* ── la bibliothèque ── */
+  async function chargerBiblio() {
+    if (S.biblioCharge) return;
+    S.biblioCharge = true;
+    try { S.biblio = await lire('bibliotheque'); } catch (e) { S.biblioCharge = false; }
+    majBiblio();
+  }
+  function majBiblio() {
+    const z = $('#bibliotheque-corps'); if (!z) return;
+    z.innerHTML = vueBiblio();
+    const n = S.biblio ? S.biblio.principes.length : 0;
+    $('#bibliotheque-meta').textContent = n ? n + ' principes · ' + S.biblio.principes.filter((p) => p.code).length + ' appliqués en code' : '';
+  }
+  function vueBiblio() {
+    const b = S.biblio;
+    if (!b) return '<div class="vide">Chargement de la bibliothèque…</div>';
+    const dom = S.biblioDomaine || b.domaines[0].id;
+    const eq = S.d.equipe;
+    const onglets = '<div class="onglets-biblio" role="tablist">' + b.domaines.map((d) => '<button role="tab" data-domaine="' + esc(d.id) + '" class="' + (d.id === dom ? 'actif' : '') + '" aria-selected="' + (d.id === dom) + '">' + esc(d.nom) + '<small>' + b.principes.filter((p) => p.d === d.id).length + '</small></button>').join('') + '</div>';
+    const liste = b.principes.filter((p) => p.d === dom).map((p) => '<article class="principe' + (S.biblioVu === p.id ? ' vu' : '') + '" id="pr-' + esc(p.id) + '"><div class="pr-tete"><b class="mono">' + esc(p.id) + '</b><h4>' + esc(p.titre) + '</h4><span class="pastille ' + (p.code ? 'cobalt' : '') + '">' + (p.code ? 'Appliqué en code' : 'Lu par l\'IA') + '</span></div><p>' + esc(p.idee) + '</p><p class="pr-regle"><span>Règle</span>' + esc(p.regle) + '</p><div class="pr-pied"><span>' + esc((p.qui || []).map((k) => (eq[k] || {}).prenom || k).join(', ')) + '</span><span class="pr-sources">' + p.sources.map((s) => s.lien ? '<a href="' + esc(s.lien) + '" target="_blank" rel="noopener noreferrer">' + esc(s.ref) + '</a>' : esc(s.ref)).join(' · ') + '</span></div></article>').join('');
+    return onglets + '<div class="principes">' + liste + '</div>';
   }
 
   /* ── les graphiques (canvas, nets sur tous les écrans) ── */
@@ -456,12 +588,13 @@
     const { g, w, h } = toile(el);
     const pts = S.courbe.slice();
     const r = S.d.resume;
-    if (r) pts.push([Date.now(), r.capital]);
+    if (r) pts.push([Date.now(), r.capital, null, null, S.d.ombre ? S.d.ombre.capital : null]);
+    const ombre = pts.filter((p) => p[4] != null);
     const info = $('#courbe-info');
     if (pts.length < 2) { g.fillStyle = COUL.pale; g.font = '500 11px Geist Mono'; g.fillText('La courbe se dessine à chaque passage.', 12, 40); info.innerHTML = ''; return; }
     const mise = r ? r.mise : pts[0][1];
     const D = 56, B = 20, Hh = 30;
-    let lo = Math.min(mise, ...pts.map((p) => p[1])), hi = Math.max(mise, ...pts.map((p) => p[1]));
+    let lo = Math.min(mise, ...pts.map((p) => p[1]), ...ombre.map((p) => p[4])), hi = Math.max(mise, ...pts.map((p) => p[1]), ...ombre.map((p) => p[4]));
     const m = Math.max((hi - lo) * 0.12, hi * 0.004); lo -= m; hi += m;
     const t0 = pts[0][0], t1 = pts[pts.length - 1][0];
     const X = (t) => 4 + (t - t0) / Math.max(1, t1 - t0) * (w - D - 8), Y = (v) => Hh + (hi - v) / (hi - lo) * (h - Hh - B);
@@ -471,11 +604,12 @@
     g.setLineDash([3, 3]); g.strokeStyle = COUL.encre; g.globalAlpha = 0.5; g.beginPath(); g.moveTo(0, ym); g.lineTo(w - D, ym); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
     const grad = g.createLinearGradient(0, Hh, 0, h - B); grad.addColorStop(0, 'rgba(31,77,255,.16)'); grad.addColorStop(1, 'rgba(31,77,255,0)');
     g.beginPath(); pts.forEach((p, i) => { const x = X(p[0]), y = Y(p[1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.lineTo(X(t1), h - B); g.lineTo(X(t0), h - B); g.closePath(); g.fillStyle = grad; g.fill();
+    if (ombre.length > 1) { g.beginPath(); ombre.forEach((p, i) => { const x = X(p[0]), y = Y(p[4]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.setLineDash([4, 3]); g.strokeStyle = COUL.pale; g.lineWidth = 1.2; g.stroke(); g.setLineDash([]); g.lineWidth = 1; }
     g.beginPath(); pts.forEach((p, i) => { const x = X(p[0]), y = Y(p[1]); if (i) g.lineTo(x, y); else g.moveTo(x, y); }); g.strokeStyle = COUL.cobalt; g.lineWidth = 1.6; g.stroke(); g.lineWidth = 1;
     const der = pts[pts.length - 1];
     g.beginPath(); g.arc(X(der[0]), Y(der[1]), 3.2, 0, Math.PI * 2); g.fillStyle = COUL.cobalt; g.fill();
     g.fillStyle = COUL.pale; g.textAlign = 'left'; g.fillText(jourHeure(t0), 4, h - 9); g.textAlign = 'right'; g.fillText('maintenant', w - D - 4, h - 9); g.textAlign = 'left';
-    info.innerHTML = '<span class="legende" style="--c:' + COUL.cobalt + '"><i></i>capital</span><span class="legende" style="--c:' + COUL.encre + '"><i style="opacity:.5"></i>mise</span>' + (r ? '<span><b class="' + cls(r.capital - mise) + '">' + eurS(r.capital - mise) + '</b> par rapport à la mise</span>' : '');
+    info.innerHTML = '<span class="legende" style="--c:' + COUL.cobalt + '"><i></i>capital</span>' + (ombre.length > 1 ? '<span class="legende tirets" style="--c:' + COUL.pale + '"><i></i>sans IA</span>' : '') + '<span class="legende" style="--c:' + COUL.encre + '"><i style="opacity:.5"></i>mise</span>' + (r ? '<span><b class="' + cls(r.capital - mise) + '">' + eurS(r.capital - mise) + '</b> par rapport à la mise</span>' : '');
   }
   function dessinerEtincelle() {
     const el = $('#etincelle'); if (!el) return;
@@ -491,7 +625,7 @@
     g.strokeStyle = ecart > 0.001 ? COUL.hausseF : ecart < -0.001 ? COUL.baisse : COUL.doux; g.lineWidth = 1.4; g.stroke();
   }
   function dessinerBanc() {
-    const el = $('#graphe-banc'); const b = (S.d.banc || {}).courbe; if (!el || !b || b.length < 2) return;
+    const el = $('#graphe-banc'); const b = (S.vueBanc === 'sprint' ? ((S.d.banc || {}).sprint || {}) : (S.d.banc || {})).courbe; if (!el || !b || b.length < 2) return;
     const { g, w, h } = toile(el);
     const vals = b.flatMap((p) => [p[1], p[2]]).filter((x) => x != null);
     let lo = Math.min(...vals), hi = Math.max(...vals); const m = (hi - lo) * 0.08; lo -= m; hi += m;
@@ -614,8 +748,13 @@
         (!reel ? '<div class="ligne-actions"><button class="btn fantome" data-action="cle_supprimer">Retirer la clé</button></div>' : '') + '</div>';
     }
     return '<div class="voile" data-action="fermer_tiroir"></div><aside class="tiroir" role="dialog" aria-label="Réglages"><div class="tiroir-tete"><h2>Réglages de la salle</h2><button class="btn fantome" data-action="fermer_tiroir" aria-label="Fermer">' + ICO.fermer + '</button></div><div class="tiroir-corps">' +
-      '<form class="section" data-form="reglages"><h3>Le profil de risque</h3><div class="profils" style="grid-template-columns:1fr">' + ['prudent', 'equilibre', 'offensif'].map(carte).join('') + '</div>' +
-      '<h3 style="margin-top:6px">Les paires</h3><div class="puces">' + toutes.map((p) => '<label class="puce"><input type="checkbox" name="paires" value="' + esc(p) + '"' + (s.paires.indexOf(p) >= 0 ? ' checked' : '') + (p === 'BTCEUR' ? ' disabled' : '') + '>' + esc(nom(p)) + '</label>').join('') + '</div><p>Bitcoin reste toujours : il mène le marché et donne le régime.</p><div class="ligne-actions"><button class="btn noir" type="submit">Enregistrer</button></div></form>' +
+      '<form class="section" data-form="reglages"><h3>Le profil de risque</h3><div class="profils" style="grid-template-columns:1fr">' + ['prudent', 'equilibre', 'offensif', 'audacieux'].map(carte).join('') + '</div>' +
+      '<h3 style="margin-top:6px">Le rythme</h3><div class="profils" style="grid-template-columns:1fr">' + Object.keys(d.rythmes || {}).map((k) => '<label class="profil"><input type="radio" name="rythme" value="' + esc(k) + '"' + (k === s.rythme ? ' checked' : '') + '><b>' + esc(d.rythmes[k].nom) + '</b><span>' + esc(d.rythmes[k].texte) + ' Calcul : ≈ ' + eur(d.rythmes[k].infra_usd / ((d.ia && d.ia.eurusd) || 1.1)) + ' par mois.</span></label>').join('') + '</div>' +
+      '<h3 style="margin-top:6px">Le sprint</h3><label class="case"><input type="checkbox" name="sprint"' + (s.sprint ? ' checked' : '') + '> <span>Les poussées de 5 minutes de Zélie, gardées 2 heures au plus, refusées quand les frais pèsent trop.</span></label>' +
+      '<h3 style="margin-top:6px">Le stratège IA</h3><label class="case"><input type="checkbox" name="ia"' + (d.ia && d.ia.actif ? ' checked' : '') + '> <span>Claude juge chaque achat proposé et fait le point chaque heure, avec la bibliothèque et la veille. Une copie de la salle sans IA mesure ce qu\'il rapporte.</span></label>' +
+      '<div class="profils" style="grid-template-columns:1fr 1fr">' + Object.keys(S.info.modeles || { haiku: 'Claude Haiku 5.5' }).map((k) => { const rp = ((d.ia && d.ia.reperes) || S.info.reperes_ia || {})[k] || {}; return '<label class="profil"><input type="radio" name="ia_modele" value="' + esc(k) + '"' + (k === ((d.ia && d.ia.modele) || 'haiku') ? ' checked' : '') + '><b>' + esc(S.info.modeles[k]) + '</b><span>≈ ' + eur(rp.demande || 0) + ' par mois</span></label>'; }).join('') + '</div>' +
+      '<label class="champ"><span>Budget du stratège (euros par mois)</span><input name="ia_budget" inputmode="decimal" value="' + esc(String((d.ia && d.ia.budget_eur) || 3).replace('.', ',')) + '"><small>Au budget atteint, la salle repasse en calcul seul jusqu\'au mois suivant.</small></label>' +
+      '<h3 style="margin-top:6px">Les paires</h3><div class="puces">' + toutes.map((p) => '<label class="puce' + ((d.paires_volatiles || []).indexOf(p) >= 0 ? ' volatile' : '') + '"' + ((d.paires_volatiles || []).indexOf(p) >= 0 ? ' title="Volatile : carnet en euros mince"' : '') + '><input type="checkbox" name="paires" value="' + esc(p) + '"' + (s.paires.indexOf(p) >= 0 ? ' checked' : '') + (p === 'BTCEUR' ? ' disabled' : '') + '>' + esc(nom(p)) + '</label>').join('') + '</div><p>Bitcoin reste toujours : il mène le marché et donne le régime.</p><div class="ligne-actions"><button class="btn noir" type="submit">Enregistrer</button></div></form>' +
       '<form class="section" data-form="apport"><h3>Ajouter de l\'argent</h3><p>Un apport travaille avec le reste et compte dans la mise (il n\'est pas pris pour un gain).' + (reel ? ' En réel, dépose d\'abord les euros sur Binance.' : '') + '</p><div class="ligne-actions"><input class="mono" name="montant" inputmode="decimal" placeholder="10" style="height:32px;width:110px;padding:0 10px;border:1px solid var(--trait-2);border-radius:4px"><button class="btn" type="submit">Ajouter</button></div></form>' +
       '<form class="section" data-form="banc"><h3>Le banc d\'essai</h3><p>La machine rejouée heure par heure sur l\'historique de Binance, avec les frais.</p><div class="ligne-actions"><select name="jours" style="height:32px;border:1px solid var(--trait-2);border-radius:4px;padding:0 8px">' + [30, 60, 90, 120].map((j) => '<option value="' + j + '"' + (j === 90 ? ' selected' : '') + '>' + j + ' jours</option>').join('') + '</select><button class="btn" type="submit">Lancer</button></div></form>' +
       '<div class="section"><h3>Le mode réel</h3>' + blocReel + '</div>' +
@@ -636,6 +775,12 @@
   document.addEventListener('click', async (e) => {
     const f = e.target.closest('[data-focus]');
     if (f) { S.focus = f.dataset.focus; S.bougies = []; majSalle(false); chargerBougies(); ouvrirFlux(); return; }
+    const dm = e.target.closest('[data-domaine]');
+    if (dm) { S.biblioDomaine = dm.dataset.domaine; S.biblioVu = null; majBiblio(); return; }
+    const pr = e.target.closest('[data-principe]');
+    if (pr && S.biblio) { const x = S.biblio.principes.find((q) => q.id === pr.dataset.principe); if (x) { S.biblioDomaine = x.d; S.biblioVu = x.id; majBiblio(); const el = $('#pr-' + x.id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } return; }
+    const vb = e.target.closest('[data-vue-banc]');
+    if (vb) { S.vueBanc = vb.dataset.vueBanc; $('#banc-corps').innerHTML = vueBanc(); dessinerBanc(); return; }
     const j = e.target.closest('#choix-courbe [data-jours]');
     if (j) { S.vueCourbe = Number(j.dataset.jours); $$('#choix-courbe button').forEach((b) => b.classList.toggle('actif', b === j)); chargerCourbe(); return; }
     const b = e.target.closest('[data-action]');
@@ -653,6 +798,11 @@
       return;
     }
     if (a === 'banc') { S.banc = true; majSalle(false); await faire('banc', { jours: 90 }, 'Banc d\'essai terminé.'); S.banc = false; majSalle(false); return; }
+    if (a === 'banc_sprint') { S.banc = true; S.vueBanc = 'sprint'; majSalle(false); await faire('banc', { voie: 'sprint', jours: 30 }, 'Banc du sprint terminé.'); S.banc = false; majSalle(false); return; }
+    if (a === 'banc_sprint_voir') { S.vueBanc = 'sprint'; majSalle(false); const z = $('#banc'); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+    if (a === 'ia_on') return faire('reglages', { ia: true }, 'Stratège branché : il fera le point à la prochaine heure terminée.');
+    if (a === 'sprint_on') return faire('reglages', { sprint: true }, 'Sprint branché.');
+    if (a === 'sprint_off') return faire('reglages', { sprint: false }, 'Sprint débranché.');
     if (a === 'rearmer') { if (await confirmer('Réarmer le disjoncteur ?', 'La machine repart, et le plus haut redevient le capital du moment.', 'Réarmer')) { await faire('rearmer', {}, 'Disjoncteur réarmé.'); fermerTiroir(); } return; }
     if (a === 'reinitialiser') {
       const v = await demander('Remettre la simulation à zéro', 'Le capital de départ de la nouvelle simulation, en euros. La Mémoire garde ce qu\'elle a appris.', String(S.d.salle.capital_depart || 10), 'Remettre à zéro');
@@ -682,10 +832,10 @@
     }
     if (k === 'creer') {
       const b = $('button[type="submit"]', f); b.disabled = true; b.textContent = 'Ouverture et premier passage…';
-      try { const r = await agir('creer', { capital: Number(v('capital').replace(',', '.')), profil: (f.querySelector('input[name="profil"]:checked') || {}).value }); S.d = r.salle; S.focus = choisirFocus(); rendre(); toast('La salle est ouverte. Céleste a pris sa première décision.'); } catch (x) { if (err) { err.hidden = false; err.textContent = x.message; } b.disabled = false; b.textContent = 'Ouvrir la salle en simulation'; }
+      try { const r = await agir('creer', { capital: Number(v('capital').replace(',', '.')), profil: (f.querySelector('input[name="profil"]:checked') || {}).value, ia: !!(f.elements.ia && f.elements.ia.checked), sprint: f.elements.sprint && f.elements.sprint.checked ? true : undefined, rythme: v('rythme') || undefined }); S.d = r.salle; S.focus = choisirFocus(); rendre(); toast('La salle est ouverte. Céleste a pris sa première décision.'); } catch (x) { if (err) { err.hidden = false; err.textContent = x.message; } b.disabled = false; b.textContent = 'Ouvrir la salle en simulation'; }
       return;
     }
-    if (k === 'reglages') { const p = $$('input[name="paires"]:checked', f).map((x) => x.value); if (p.indexOf('BTCEUR') < 0) p.unshift('BTCEUR'); await faire('reglages', { profil: (f.querySelector('input[name="profil"]:checked') || {}).value, paires: p }, 'Réglages enregistrés.'); fermerTiroir(); demarrerDirect(); return; }
+    if (k === 'reglages') { const p = $$('input[name="paires"]:checked', f).map((x) => x.value); if (p.indexOf('BTCEUR') < 0) p.unshift('BTCEUR'); const coche = (n) => !!(f.elements[n] && f.elements[n].checked); const radio = (n) => (f.querySelector('input[name="' + n + '"]:checked') || {}).value; await faire('reglages', { profil: radio('profil'), paires: p, rythme: radio('rythme'), sprint: coche('sprint'), ia: coche('ia'), ia_modele: radio('ia_modele'), ia_budget: v('ia_budget') }, 'Réglages enregistrés.'); fermerTiroir(); demarrerDirect(); return; }
     if (k === 'apport') { await faire('apport', { montant: Number(v('montant').replace(',', '.')) }, 'Apport ajouté.'); fermerTiroir(); return; }
     if (k === 'banc') { fermerTiroir(); S.banc = true; majSalle(false); await faire('banc', { jours: Number(v('jours')) }, 'Banc d\'essai terminé.'); S.banc = false; majSalle(false); return; }
     if (k === 'cle') { const r = await faire('cle_binance', { cle: v('cle') }, 'Clé vérifiée et branchée : retraits interdits.'); if (r) ouvrirTiroir(); return; }
@@ -697,6 +847,11 @@
       const r = await faire('mode', { mode: 'reel', capital: cap, compris: true }, 'La salle est en réel.');
       if (r) { fermerTiroir(); chargerCourbe(); }
     }
+  });
+  // choisir l'audace coche le sprint (branché d'office en Audacieux)
+  document.addEventListener('change', (e) => {
+    const r = e.target.closest('input[name="profil"]');
+    if (r && r.value === 'audacieux' && r.checked) { const f = r.closest('form'); const sp = f && f.elements.sprint; if (sp) sp.checked = true; }
   });
   window.addEventListener('resize', () => { if (S.d) dessinerTout(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.d) passage(); });

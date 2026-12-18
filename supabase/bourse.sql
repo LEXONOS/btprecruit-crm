@@ -49,3 +49,26 @@ create table if not exists public.hq_bourse_courbe (
   primary key (createur_id, le)
 );
 alter table public.hq_bourse_courbe enable row level security;
+
+-- La veille (déc. 2026) : les titres des rédactions pros, les annonces de Binance, et une ligne « etat » (dérivés,
+-- peur et avidité, calendrier américain, santé des sources). Relevée par le cron, lue par la page, le sprint et le
+-- stratège IA. Rien de personnel : des informations publiques.
+create table if not exists public.hq_bourse_veille (
+  cle text primary key,                             -- la source et l'empreinte de l'adresse (coindesk:3f2a…), ou « etat »
+  genre text not null check (genre in ('actu', 'annonce', 'etat')),
+  source text not null,
+  titre text not null,
+  lien text,
+  paires text[] not null default '{}',              -- les paires en euros dont le titre parle (BTCEUR…)
+  ton smallint not null default 0,                  -- -1 négatif, 0 neutre, 1 positif (lu sur les mots du titre)
+  poids real not null default 0,                    -- l'importance (source, paires citées, gravité)
+  publie_le timestamptz not null default now(),
+  donnees jsonb not null default '{}'::jsonb,       -- grave, macro, mots ; pour « etat » : tout l'état de la veille
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hq_bourse_veille_recents on public.hq_bourse_veille (genre, publie_le desc);
+alter table public.hq_bourse_veille enable row level security;
+
+-- L'ombre : le capital de la même salle sans l'IA, sur la même courbe
+alter table public.hq_bourse_courbe add column if not exists ombre numeric;
