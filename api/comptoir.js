@@ -42,6 +42,7 @@ const RS = require('../lib/comptoir/retour-stock');
 const VS = require('../lib/comptoir/visite');
 const RL = require('../lib/comptoir/releve');
 const RG = require('../lib/comptoir/registres');
+const FA = require('../lib/comptoir/factures');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -53,13 +54,13 @@ const json = (res, code, obj) => A.repondre(res, code, obj);
 // Une commande telle que la page de Louis la reçoit : son état chez le fournisseur, la date promise au client (si elle
 // est encore en route), le client prévenu d'un retard, et ce que Stripe a rendu
 // hote : l'adresse des boutiques en ligne (pour les liens des CGV dans les preuves d'un litige)
-function vuePro(x, b, cle, hote) {
+function vuePro(x, b, cle, hote, pieces) {
   const base = b && b.slug && hote ? 'https://' + hote + '/b/' + b.slug + '/' : null;
-  return Object.assign({}, x, { appro: AP.publique(x), promis: b ? PI.promesse(x, b) : null, retard_prevenu: CMD.retardPrevenu(x), remboursement: RB.publique(x, cle), paiement: RL.publique(x, b, base, cle ? cle.mode : null) });
+  return Object.assign({}, x, { pieces: (pieces || []).map((p) => FA.vuePiece(p, '/api/comptoir')), appro: AP.publique(x), promis: b ? PI.promesse(x, b) : null, retard_prevenu: CMD.retardPrevenu(x), remboursement: RB.publique(x, cle), paiement: RL.publique(x, b, base, cle ? cle.mode : null) });
 }
 async function vueProDe(db, c, x) {
   const b = await db.one('hq_boutiques', { eq: { id: x.boutique_id }, select: 'id,nom,slug,offre,reglages' }).catch(() => null);
-  return Object.assign(vuePro(x, b, P.cleDe(c), RL.litigeDe(x) ? (await PUB.lireEtat(db).catch(() => ({}))).hote : null), { boutique: b ? b.nom : '' });
+  return Object.assign(vuePro(x, b, P.cleDe(c), RL.litigeDe(x) ? (await PUB.lireEtat(db).catch(() => ({}))).hote : null, await FA.deCommande(db, x)), { boutique: b ? b.nom : '' });
 }
 const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
 const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 }, avis_lire: { max: 30 }, avis_deposer: { max: 8 }, retour_stock: { max: 6 } };
@@ -198,6 +199,20 @@ async function lecture(req, res, db, q) {
     res.setHeader('Cache-Control', q.v === CLIENT.VERSION ? 'public, max-age=31536000, immutable' : 'no-cache');
     return res.end(CLIENT.JS);
   }
+  // Une facture ou un avoir, par son lien personnel (celui de la page de suivi du client, ou de la commande dans le
+  // Comptoir) : le PDF, tel qu'il a été émis
+  if (q.op === 'facture') {
+    const lim = await A.reserver(db, 'comptoir:facture:' + A.empreinteAdresse(A.cleAdresse(A.adresse(req))), { max: 40, blocage: 600, croissant: false });
+    if (lim.bloque) return json(res, 429, { erreur: 'Trop de demandes : réessayez dans quelques minutes.' });
+    const p = await FA.parLien(db, q.f);
+    if (!p) return json(res, 404, { erreur: 'Ce lien de facture n\'est pas reconnu.' });
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Disposition', 'inline; filename="' + (p.type === 'avoir' ? 'avoir-' : 'facture-') + p.numero + '.pdf"');
+    res.setHeader('Cache-Control', 'private, no-store');
+    res.setHeader('X-Robots-Tag', 'noindex');
+    return res.end(FA.pdf(p));
+  }
   if (q.op === 'etat') {
     const s = await AC.session(req, db).catch(() => ({ ok: false }));
     const c = s.ok ? s.createur : null;
@@ -284,6 +299,9 @@ async function lecture(req, res, db, q) {
     const parBoutique = new Map(bs.map((x) => [x.id, x]));
     const cleStripe = P.cleDe(c);
     const hoteBoutiques = liste.some((x) => RL.litigeDe(x)) ? (await PUB.lireEtat(db).catch(() => ({}))).hote : null;
+    // les factures et les avoirs des commandes de la liste
+    const piecesDe = new Map();
+    if (liste.length) for (const p of await db.select(FA.TABLE, { in: { commande_id: liste.map((x) => x.id) }, order: ['id.asc'], limit: 5000 }).catch(() => [])) { if (!piecesDe.has(p.commande_id)) piecesDe.set(p.commande_id, []); piecesDe.get(p.commande_id).push(p); }
     // ce que la page doit savoir du fournisseur de chaque boutique (relié à CJ et prêt, ou à commander à la main)
     const fournisseurs = Object.fromEntries(bs.map((x) => { const f = (x.produit || {}).fournisseur; return [x.id, { lie: !!AP.reglageDe(x).pid, pret: AP.pretPour(x), auto: AP.reglageDe(x).auto, manuel: f ? { nom: f.nom || null, url: f.url || null } : null }]; }));
     // les rétractations : celles à traiter d'abord, puis les 60 dernières traitées
@@ -292,7 +310,7 @@ async function lecture(req, res, db, q) {
     const rets = ouvertes.concat(faites).map((x) => vueRetractationPro(x, noms));
     const parCommande = new Map(rets.filter((x) => x.commande_id).map((x) => [x.commande_id, x]));
     return json(res, 200, {
-      commandes: liste.map((x) => Object.assign(vuePro(x, parBoutique.get(x.boutique_id), cleStripe, hoteBoutiques), { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
+      commandes: liste.map((x) => Object.assign(vuePro(x, parBoutique.get(x.boutique_id), cleStripe, hoteBoutiques, piecesDe.get(x.id)), { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
       retractations: rets, fournisseurs, cj: CJ.branche(c)
     });
   }
@@ -309,7 +327,15 @@ async function lecture(req, res, db, q) {
   if (q.op === 'registres' || q.op === 'registre') {
     const fuseau = C.reglagesDe(c).fuseau, annee = q.annee || new Date().getFullYear();
     try {
-      if (q.op === 'registres') return json(res, 200, { registres: await RG.resume(db, c, { annee, fuseau }), annees: Array.from({ length: 3 }, (x, k) => new Date().getFullYear() - k) });
+      if (q.op === 'registres') {
+        const rg = await RG.resume(db, c, { annee, fuseau });
+        // les factures et les avoirs émis sur l'année, et par mois (la liasse à télécharger)
+        const ps = await db.select(FA.TABLE, { eq: { createur_id: c.id, annee: Number(rg.annee) }, select: 'type,emise_le,contenu', limit: 20000 }).catch(() => []);
+        const parMois = {};
+        for (const p of ps) { const m = FA.moisDe(p); parMois[m] = (parMois[m] || 0) + 1; }
+        rg.pieces = { factures: ps.filter((x) => x.type === 'facture').length, avoirs: ps.filter((x) => x.type === 'avoir').length, parties: Math.max(1, Math.ceil(ps.length / FA.PAR_LIASSE)), par_mois: parMois, par_fichier: FA.PAR_LIASSE, manque: FA.manques(await PUB.vendeurDe(db, c).catch(() => null)) };
+        return json(res, 200, { registres: rg, annees: Array.from({ length: 3 }, (x, k) => new Date().getFullYear() - k) });
+      }
       const achats = q.quoi === 'achats', vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
       const r = achats ? await RG.achats(db, c, { annee, mois: q.mois, fuseau }) : await RG.recettes(db, c, { annee, mois: q.mois, fuseau });
       res.statusCode = 200;
@@ -317,6 +343,17 @@ async function lecture(req, res, db, q) {
       res.setHeader('Content-Disposition', 'attachment; filename="' + (achats ? 'registre-des-achats-' : 'livre-des-recettes-') + r.periode.prefixe + '.csv"');
       res.setHeader('Cache-Control', 'no-store');
       return res.end(achats ? RG.csvAchats(vendeur, r) : RG.csvRecettes(vendeur, r));
+    } catch (x) { return json(res, 400, { erreur: court(x && x.message, 200) }); }
+  }
+  // La liasse des factures et des avoirs d'un mois ou d'une année, en un PDF (pour le comptable)
+  if (q.op === 'factures_pdf') {
+    try {
+      const l = await FA.liasse(db, c, { annee: Number(q.annee || new Date().getFullYear()), mois: q.mois ? Number(q.mois) : null, partie: q.partie });
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'application/pdf');
+      res.setHeader('Content-Disposition', 'attachment; filename="' + l.nom + '"');
+      res.setHeader('Cache-Control', 'private, no-store');
+      return res.end(l.pdf);
     } catch (x) { return json(res, 400, { erreur: court(x && x.message, 200) }); }
   }
   // Les messages des clients, rangés en fils (un client, une boutique, une conversation) : ceux qui attendent d'abord
@@ -596,6 +633,8 @@ async function action(req, res, db, e) {
     try {
       const r = op === 'remboursement_lire' ? await RB.verifier(db, c, Number(e.commande))
         : await RB.rembourser(db, c, Number(e.commande), { centimes: e.centimes, reste_vu: e.reste_vu, prevenir: e.prevenir !== false, motif: e.motif });
+      // un remboursement parti reçoit son avoir (et ce que la relecture a découvert chez Stripe aussi)
+      await FA.numeroter(db, c, { max: 10 }).catch(() => null);
       return json(res, 200, { ok: true, commande: await vueProDe(db, c, r.commande), email: r.email || null, total: !!r.total, attente: r.attente || null, doute: !!r.doute });
     } catch (x) {
       if (!(x instanceof RB.Refus)) throw x;

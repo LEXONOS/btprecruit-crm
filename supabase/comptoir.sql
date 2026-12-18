@@ -268,3 +268,27 @@ alter table public.hq_boutiques add column if not exists visite jsonb;
 -- Le relevé Stripe (18 décembre 2026) : ce que Stripe sait du paiement de chaque commande (ses frais réels, son niveau
 -- de risque, le litige bancaire s'il y en a un, avec son échéance). Une colonne en plus.
 alter table public.hq_commandes add column if not exists paiement jsonb;
+
+-- Les factures et les avoirs (18 décembre 2026) : une facture par commande payée (une vente à distance en demande
+-- une), un avoir par remboursement parti. La suite des numéros est chronologique et continue, par compte, par type et
+-- par année (« cle »). Le contenu est figé à l'émission. Une pièce se garde 10 ans : elle survit à sa commande, à sa
+-- boutique et à son compte (les liens passent à vide, la pièce reste).
+create table if not exists public.hq_comptoir_factures (
+  id bigint generated always as identity primary key,
+  createur_id bigint references public.hq_createurs (id) on delete set null,
+  boutique_id bigint references public.hq_boutiques (id) on delete set null,
+  commande_id bigint references public.hq_commandes (id) on delete set null,
+  type text not null check (type in ('facture', 'avoir')),
+  annee int not null,
+  rang int not null,
+  numero text not null,                             -- FW2026-0001, AW2026-0001
+  cle text not null unique,                         -- « compte:type:année:rang » : jamais deux pièces au même numéro
+  source text not null unique,                      -- « c:<commande> » ou « r:<remboursement> » : une pièce par fait
+  emise_le timestamptz not null default now(),
+  montant numeric(12, 2) not null,
+  contenu jsonb not null,                           -- le vendeur, le client, les lignes, les montants, tels qu'émis
+  created_at timestamptz not null default now()
+);
+create index if not exists hq_comptoir_factures_commande on public.hq_comptoir_factures (commande_id);
+create index if not exists hq_comptoir_factures_compte on public.hq_comptoir_factures (createur_id, type, annee, rang desc);
+alter table public.hq_comptoir_factures enable row level security;

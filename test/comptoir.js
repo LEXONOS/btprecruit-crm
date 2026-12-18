@@ -436,6 +436,12 @@ P.forcer(async (url, o) => {
   // les remboursements : la liste d'un paiement (les plus récents d'abord), et un remboursement de plus
   if (m === 'GET' && p === '/v1/refunds') {
     if (ST.rembPanne === 'lecture') throw new Error('fetch failed');
+    if (!u.searchParams.get('payment_intent')) {
+      if (ST.rembListeInterdite) return repJson(403, { error: { message: 'The provided key does not have the required permissions for this endpoint.', type: 'invalid_request_error' } });
+      ST.rembListes = (ST.rembListes || 0) + 1;
+      const depuis = Number(u.searchParams.get('created[gte]') || 0);
+      return repJson(200, { object: 'list', data: ST.remb.filter((r) => (r.created || 0) >= depuis).slice().reverse().slice(0, Number(u.searchParams.get('limit') || 10)), has_more: false });
+    }
     return repJson(200, { object: 'list', data: ST.remb.filter((r) => r.payment_intent === u.searchParams.get('payment_intent')).slice().reverse(), has_more: false });
   }
   if (m === 'POST' && p === '/v1/refunds') {
@@ -610,6 +616,11 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(JSON.stringify(ld).includes('"price":"29.90"') && JSON.stringify(ld).includes('MerchantReturnPolicy'), 'données produit pour Google : prix, retours');
   const cgv = pages.find((f) => f.chemin === 'cgv/index.html').contenu;
   vrai(/L\. ?217-3|garantie légale de conformité/i.test(cgv) && /CM2C/.test(cgv) && /14 jours/.test(cgv), 'CGV : garanties légales, médiateur, rétractation');
+  {
+    const ml = pages.find((f) => f.chemin === 'mentions-legales/index.html').contenu, acc = pages.find((f) => f.chemin === 'index.html').contenu;
+    egal([/Une facture est établie pour chaque commande : vous la téléchargez depuis la page « Suivi de commande »/.test(cgv), /TVA non applicable, art\. L\. 223 et s\. du code des impositions sur les biens et services, anciennement art\. 293 B du CGI\)/.test(cgv), /TVA non applicable, art\. L\. 223 et s\. du code des impositions sur les biens et services \(anciennement art\. 293 B du CGI\)\./.test(ml), /Prix en euros TTC, TVA non applicable \(art\. L\. 223 et s\. du CIBS\)/.test(acc)], [true, true, true, true],
+      'la facture est annoncée dans les CGV ; la franchise de TVA porte sa référence actuelle (le CIBS) dans les CGV, les mentions légales et le pied de page');
+  }
   vrai(/Louis Renault, entrepreneur individuel \(EI\)/.test(pages.find((f) => f.chemin === 'mentions-legales/index.html').contenu), 'mentions légales : l\'entrepreneur individuel est nommé comme tel');
   egal(L.manques({ prenom: 'Louis', nom: 'Renault' }).length, 3, 'mentions incomplètes repérées (adresse, SIRET, email)');
   // « Renoncer au contrat ici » (article L. 221-21) : sur chaque page, une page à part en deux temps, et les textes qui en parlent
@@ -2527,7 +2538,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await db.update('hq_commandes', { appro: { fournisseur: 'manuel', etat: 'commandee', reference: null, cout: { eur: 8.5, le: il }, par: 'louis' } }, { eq: { id: b2.id } });
     await db.update('hq_commandes', { appro: { fournisseur: 'cj', etat: 'payee', cj: { orderId: 'CJ901', numero: 'X', bac_a_sable: true }, cout: { usd: 7.3, eur: 6.72, taux: 0.92, le: il } } }, { eq: { id: b3.id } });
     const rc = await RG.recettes(db, cL, { annee: an, mois: mo });
-    const de = (x) => rc.lignes.filter((l) => l.ref === x.numero).map((l) => [l.montant, l.mode, l.note ? 1 : 0, /^Vente de marchandises : /.test(l.nature) ? 'vente' : /^Remboursement/.test(l.nature) ? 'remboursement' : /^Paiement repris par la banque \(litige perdu\)/.test(l.nature) ? 'litige' : '?']);
+    const de = (x) => rc.lignes.filter((l) => l.commande === x.numero).map((l) => [l.montant, l.mode, l.note ? 1 : 0, /^Vente de marchandises : /.test(l.nature) ? 'vente' : /^Remboursement/.test(l.nature) ? 'remboursement' : /^Paiement repris par la banque \(litige perdu\)/.test(l.nature) ? 'litige' : '?']);
     egal([de(b1), de(b2), de(b3), de(b4), de(b5)],
       [[[Number(b1.montant), 'Carte bancaire (Stripe)', 0, 'vente']], [[Number(b2.montant), 'Carte bancaire (Stripe)', 0, 'vente'], [-5, 'Carte bancaire (Stripe)', 0, 'remboursement']], [[Number(b3.montant), 'Carte bancaire (Stripe)', 0, 'vente'], [-Number(b3.montant), 'À préciser', 1, 'remboursement']], [[Number(b4.montant), 'Carte bancaire (Stripe)', 0, 'vente'], [-Number(b4.montant), 'Carte bancaire (Stripe)', 0, 'litige']], []],
       'le livre des recettes : chaque encaissement ; le remboursement Stripe à son montant ; le remboursement noté à la main, signalé ; le paiement repris par la banque ; jamais une commande d\'essai');
@@ -2541,8 +2552,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // les fichiers : lisibles par un tableur français, sans formule cachée
     const vendeurR = await PUB.vendeurDe(db, cL);
     const f1 = RG.csvRecettes(vendeurR, rc), l1 = f1.split('\r\n');
-    egal([f1.charCodeAt(0), l1[0].replace(/^\ufeff/, ''), /^Entreprise;.+;SIRET;\d{14}$/.test(l1[1]), /^Établi le;.+;Lignes;\d+;Empreinte des lignes \(SHA-256\);[0-9a-f]{64}$/.test(l1[2]), l1[4], l1.some((x) => x.indexOf(';' + b2.numero + ';Bob Morin;Remboursement de la commande ' + b2.numero + ';-5,00;Carte bancaire (Stripe);') > 0), l1.some((x) => /;"'=HYPERLINK\(""http:\/\/x"";""Ana""\)";/.test(x)), l1.some((x) => /^;;;Net de la période;-?\d+,\d{2}$/.test(x))],
-      [0xfeff, 'Livre des recettes;' + RG.MOIS[mo - 1] + ' ' + an, true, true, 'Date d\'encaissement;Référence;Client;Nature;Montant (EUR);Mode d\'encaissement;À vérifier', true, true, true], 'le fichier des recettes : l\'entreprise et son SIRET, la date, une empreinte, des colonnes en français, la virgule décimale, et un nom de client qui ressemble à une formule est neutralisé');
+    egal([f1.charCodeAt(0), l1[0].replace(/^\ufeff/, ''), /^Entreprise;.+;SIRET;\d{14}$/.test(l1[1]), /^Établi le;.+;Lignes;\d+;Empreinte des lignes \(SHA-256\);[0-9a-f]{64}$/.test(l1[2]), l1[4], l1.some((x) => /^\d{2}\/\d{2}\/\d{4};AW\d{4}-\d{4};Bob Morin;Remboursement de la commande /.test(x) && x.indexOf(b2.numero + ';-5,00;Carte bancaire (Stripe);') > 0), l1.some((x) => /^\d{2}\/\d{2}\/\d{4};FW\d{4}-\d{4};Bob Morin;Vente de marchandises : /.test(x)), l1.some((x) => /;"'=HYPERLINK\(""http:\/\/x"";""Ana""\)";/.test(x)), l1.some((x) => /^;;;Net de la période;-?\d+,\d{2}$/.test(x))],
+      [0xfeff, 'Livre des recettes;' + RG.MOIS[mo - 1] + ' ' + an, true, true, 'Date d\'encaissement;Référence;Client;Nature;Montant (EUR);Mode d\'encaissement;À vérifier', true, true, true, true], 'le fichier des recettes : l\'entreprise et son SIRET, la date, une empreinte, des colonnes en français, la virgule décimale ; la référence est le numéro de la facture (ou de l\'avoir) ; un nom de client qui ressemble à une formule est neutralisé');
     egal([RG.cellule('=1+1'), RG.cellule('-5,00'), RG.cellule('+33 6'), RG.cellule('@x'), RG.cellule('a;b'), RG.cellule('dit "oui"'), RG.cellule('ligne\nsuivante')], ['\'=1+1', '-5,00', '\'+33 6', '\'@x', '"a;b"', '"dit ""oui"""', 'ligne suivante'], 'une cellule : pas de formule, un montant négatif reste un nombre, les points-virgules et les guillemets sont protégés');
     // la page Pilotage : le résumé de l'année, mois par mois, et les fichiers à télécharger
     r = await api('GET', { op: 'registres', annee: an });
@@ -2558,6 +2569,173 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, r.d.registres.encaisse, (await api('GET', { op: 'registre', quoi: 'recettes', annee: an })).txt.indexOf(b1.numero)], [200, 0, -1], 'un autre compte ne voit que ses propres registres');
     COOKIE = cookieR;
     for (const x of [b1, b2, b3, b4, b5]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 }, appro: null }, { eq: { id: x.id } });
+  }
+
+  /* 6 undecies. Les factures : une par commande payée (vente à distance), numérotées sans trou ; un avoir par
+     remboursement ; le PDF figé à l'émission ; le lien personnel du client */
+  {
+    const FA = require('../lib/comptoir/factures');
+    const PDFX = require('../lib/comptoir/pdf');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const T = FA.TABLE;
+    const acheter = async (qui, essai) => {
+      const avant = ST.sessions.size;
+      const rc = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 2, variante: { Couleur: 'Noir' } }] }, '95.9.9.9');
+      egal([rc.code, ST.sessions.size - avant], [200, 1], 'un achat de plus pour l\'essai des factures (' + qui.nom + ')');
+      const sid = Array.from(ST.sessions.keys()).pop();
+      payer(sid, qui);
+      if (!essai) ST.sessions.get(sid).livemode = true;
+      await client({ op: 'confirmer', boutique: 'lumo', session: sid }, '95.9.9.9');
+      return db.one('hq_commandes', { eq: { session: sid } });
+    };
+    const pieces = () => db.select(T, { eq: { createur_id: cL.id }, order: ['id.asc'] });
+    // les commandes des chapitres précédents ont reçu leur facture au fil de l'eau : la suite est sans trou
+    await FA.numeroter(db, cL, { max: 500 });
+    let ps = await pieces();
+    const an = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }).slice(0, 4);
+    const fs0 = ps.filter((x) => x.type === 'facture'), rangs = fs0.map((x) => x.rang);
+    const toutes = (await db.select('hq_commandes', { eq: { createur_id: cL.id } })).filter((x) => x.test !== true);
+    const nF = (id) => fs0.filter((x) => x.commande_id === id).length;
+    egal([toutes.length > 5, toutes.every((x) => nF(x.id) === 1), JSON.stringify(rangs) === JSON.stringify(rangs.map((x, k) => k + 1)), fs0[0].numero, new Set(fs0.map((x) => x.numero)).size === fs0.length, fs0.every((x) => x.source === 'c:' + x.commande_id)], [true, true, true, 'FW' + an + '-0001', true, true],
+      'chaque vraie commande a sa facture, une seule, numérotée de 1 à N sans trou ni doublon, dans une série propre aux ventes en ligne');
+    const emises = fs0.map((x) => x.emise_le);
+    egal([JSON.stringify(emises) === JSON.stringify(emises.slice().sort()), fs0.length >= toutes.length], [true, true], 'la suite est chronologique (un numéro plus grand n\'est jamais émis avant un plus petit), et une facture émise reste, même si sa commande a disparu depuis');
+    // une commande d'avant les factures : au rattrapage, la plus ancienne reçoit le plus petit numéro
+    const anciennes = toutes.slice().sort((x, y) => String(x.created_at).localeCompare(String(y.created_at)) || x.id - y.id).slice(0, 3);
+    await db.remove(T, { in: { commande_id: anciennes.map((x) => x.id) } });
+    const nAvant = (await pieces()).filter((x) => x.type === 'facture').length, rMax = Math.max.apply(null, (await pieces()).filter((x) => x.type === 'facture').map((x) => x.rang));
+    await FA.numeroter(db, cL, { max: 500 });
+    ps = await pieces();
+    egal([ps.filter((x) => x.type === 'facture').length - nAvant, anciennes.map((x) => ps.find((y) => y.commande_id === x.id && y.type === 'facture').rang)], [3, [rMax + 1, rMax + 2, rMax + 3]], 'des commandes sans facture sont rattrapées de la plus ancienne à la plus récente, aux numéros suivants');
+    // (la suite du chapitre repart d'une série propre)
+    await db.remove(T, { eq: { createur_id: cL.id } });
+    await FA.numeroter(db, cL, { max: 500 });
+    ps = await pieces();
+    const serie = ps.filter((x) => x.type === 'facture');
+    // une commande payée pour de vrai : sa facture est émise avant l'email, qui l'annonce
+    let nM = MAILS.length;
+    const f1 = await acheter({ email: 'lise@exemple.fr', nom: 'Lise Caron' });
+    ps = await pieces();
+    const p1 = ps.find((x) => x.commande_id === f1.id), conf = MAILS.slice(nM).find((m) => m.o.to === 'lise@exemple.fr');
+    egal([p1.type, p1.numero, p1.rang, Number(p1.montant), new RegExp('Votre facture ' + p1.numero + ' se télécharge sur la page de suivi').test(conf.o.text), /api\/comptoir/.test(conf.o.html)], ['facture', 'FW' + an + '-' + String(serie.length + 1).padStart(4, '0'), serie.length + 1, Number(f1.montant), true, false],
+      'une commande payée reçoit sa facture tout de suite : le numéro suivant, annoncée dans l\'email de confirmation (qui ne pointe que vers la boutique)');
+    // une commande d'essai (clé Stripe de test) : pas de facture
+    const f2 = await acheter({ email: 'test@exemple.fr', nom: 'Paiement Essai' }, true);
+    egal([f2.test, (await pieces()).some((x) => x.commande_id === f2.id), (await FA.numeroter(db, cL)).factures], [true, false, 0], 'une commande d\'essai n\'a pas de facture, et ne prend pas de numéro');
+    // le contenu est figé : le vendeur, le client, les lignes, les mentions
+    const c1 = p1.contenu;
+    egal([/, entrepreneur individuel \(EI\)$/.test(c1.vendeur.nom), /^\d{14}$/.test(c1.vendeur.siret), c1.client.nom, c1.client.adresse, c1.lignes.length, c1.lignes[0].quantite, c1.total, c1.commande, c1.vendeur.franchise],
+      [true, true, 'Lise Caron', ['3 rue des Lilas', '69003 Lyon', 'France'], 1, 2, Number(f1.montant), f1.numero, true], 'la facture garde le vendeur (avec « EI » et son SIRET), le client et son adresse (le pays en toutes lettres), les lignes et le total');
+    const m1 = FA.mentions(c1, 'facture').join(' ');
+    egal([/Facture acquittée : payée le \d+ \S+ \d{4} par carte bancaire/.test(m1), /Escompte pour paiement anticipé : néant/.test(m1), /Garantie légale de conformité : 2 ans/.test(m1), /TVA non applicable, art\. L\. 223 et s\. du code des impositions sur les biens et services/.test(m1), /293 B/.test(m1)], [true, true, true, true, true],
+      'les mentions : acquittée, escompte, garantie légale, et la franchise de TVA sous sa nouvelle référence (l\'ancienne est rappelée)');
+    await db.update('hq_commandes', { client: Object.assign({}, f1.client, { nom: 'Quelqu\'un d\'autre' }) }, { eq: { id: f1.id } });
+    egal(((await pieces()).find((x) => x.id === p1.id)).contenu.client.nom, 'Lise Caron', 'la commande change après coup : la facture émise ne change pas');
+    await db.update('hq_commandes', { client: f1.client }, { eq: { id: f1.id } });
+    // le PDF : un vrai fichier, lisible, avec ses accents
+    const pdf1 = FA.pdf(p1), txt1 = pdf1.toString('latin1');
+    egal([txt1.slice(0, 8), /%%EOF\n$/.test(txt1), pdf1.length > 2500 && pdf1.length < 20000, txt1.indexOf('(FACTURE)') > 0, txt1.indexOf('(N\xb0 ' + p1.numero + ')') > 0, txt1.indexOf('(Lise Caron)') > 0, /\/BaseFont \/Helvetica-Bold/.test(txt1), /\/Count 1/.test(txt1), txt1.indexOf(Buffer.from([0x54, 0x56, 0x41, 0x20, 0x6e, 0x6f, 0x6e]).toString('latin1')) > 0],
+      ['%PDF-1.4', true, true, true, true, true, true, true, true], 'le PDF : un fichier valide d\'une page, avec le titre, le numéro, le client et la mention de TVA');
+    const posX = Number((/startxref\n(\d+)\n%%EOF/.exec(txt1) || [])[1]);
+    egal([txt1.slice(posX, posX + 4), (txt1.match(/\d{10} 00000 n /g) || []).every((l, k) => txt1.slice(Number(l.slice(0, 10)), Number(l.slice(0, 10)) + String(k + 1).length + 6) === (k + 1) + ' 0 obj')], ['xref', true], 'sa table des objets pointe au bon octet (un lecteur PDF strict l\'ouvre)');
+    egal([PDFX.octets('é€œ’–').join(','), PDFX.octets('日本').join(','), Math.round(PDFX.largeur('100,00 €', 10, false) * 100) / 100, PDFX.couper('un mot extraordinairementlongquinetientpas ici', 60, 10, false).every((l) => PDFX.largeur(l, 10, false) <= 60)], ['233,128,156,146,150', '63,63', 38.92, true], 'les caractères français passent en Windows-1252, un caractère inconnu devient « ? », les largeurs servent à aligner et à couper');
+    // le lien personnel : le client télécharge sa facture depuis la page de suivi ; un lien trafiqué ne donne rien
+    r = await client({ op: 'suivi', boutique: 'lumo', numero: f1.numero, email: 'lise@exemple.fr' }, '95.9.9.10');
+    const lien1 = r.d.commande.pieces[0].lien, q1 = Object.fromEntries(new URL(lien1).searchParams);
+    egal([r.code, r.d.commande.pieces.length, r.d.commande.pieces[0].numero, /^https:\/\/tour\.test\/api\/comptoir\?op=facture&f=\d+\.[0-9a-f]{32}$/.test(lien1)], [200, 1, p1.numero, true], 'la page de suivi donne la facture au client (avec son email et son numéro de commande)');
+    const dl = await api('GET', q1, { cookie: null });
+    const faux = await api('GET', { op: 'facture', f: p1.id + '.' + '0'.repeat(32) }, { cookie: null }), autre = await api('GET', { op: 'facture', f: (p1.id - 1) + '.' + q1.f.split('.')[1] }, { cookie: null });
+    egal([dl.code, dl.entetes['content-type'], dl.entetes['content-disposition'], String(dl.txt).slice(0, 8), faux.code, autre.code, (await api('GET', { op: 'facture', f: 'x' }, { cookie: null })).code], [200, 'application/pdf', 'inline; filename="facture-' + p1.numero + '.pdf"', '%PDF-1.4', 404, 404, 404], 'le lien ouvre le PDF sans compte ; un lien deviné ou celui d\'une autre facture ne donne rien');
+    // Louis : la facture est sur la fiche de la commande ; un remboursement partiel reçoit son avoir
+    let vue = (await api('GET', { op: 'commandes' })).d.commandes.find((x) => x.id === f1.id);
+    egal([vue.pieces.length, vue.pieces[0].numero, /^\/api\/comptoir\?op=facture&f=/.test(vue.pieces[0].lien)], [1, p1.numero, true], 'la fiche de la commande montre sa facture');
+    await db.update('hq_commandes', { test: false }, { eq: { id: f1.id } });
+    r = await api('POST', { op: 'remboursement_faire', commande: f1.id, centimes: 700, reste_vu: Math.round(Number(f1.montant) * 100), prevenir: false });
+    ps = await pieces();
+    const av = ps.find((x) => x.type === 'avoir' && x.commande_id === f1.id);
+    egal([r.code, !!av, av && av.numero, av && Number(av.montant), av && av.contenu.facture.numero, av && /^r:re_/.test(av.source), r.d.commande.pieces.map((x) => x.type)], [200, true, 'AW' + an + '-' + String(ps.filter((x) => x.type === 'avoir').length).padStart(4, '0'), -7, p1.numero, true, ['facture', 'avoir']], 'un remboursement de 7 € reçoit son avoir, dans sa propre suite, rattaché à la facture');
+    const txtA = FA.pdf(av).toString('latin1');
+    egal([txtA.indexOf('(AVOIR)') > 0, txtA.indexOf('(Sur la facture ' + p1.numero + ')') > 0, /\(-7,00 \x80\)/.test(txtA), (await FA.numeroter(db, cL)).avoirs], [true, true, true, 0], 'l\'avoir en PDF : son titre, sa facture d\'origine, son montant en négatif ; il n\'est émis qu\'une fois');
+    // deux passages au même instant : une seule facture par commande
+    const f3 = await acheter({ email: 'marc@exemple.fr', nom: 'Marc Henry' });
+    await db.remove(T, { eq: { commande_id: f3.id } });
+    const deuxP = await Promise.all([FA.numeroter(db, cL), FA.numeroter(db, cL)]);
+    ps = await pieces();
+    const rf = ps.filter((x) => x.type === 'facture').map((x) => x.rang);
+    egal([deuxP[0].factures + deuxP[1].factures, ps.filter((x) => x.commande_id === f3.id).length, deuxP.some((x) => x.occupe), JSON.stringify(rf) === JSON.stringify(rf.map((x, k) => k + 1))], [1, 1, true, true], 'deux passages en même temps : une seule facture, et la suite reste sans trou');
+    // un vendeur sans SIRET : aucune facture n'est émise, et Louis le lit dans la liste « À faire »
+    const cleV = 'comptoir:vendeur:' + cL.id, vAvant = (await db.one('hq_config', { eq: { key: cleV } })).value;
+    await db.update('hq_config', { value: Object.assign({}, vAvant, { siret: '' }) }, { eq: { key: cleV } });
+    const f4 = await acheter({ email: 'nina@exemple.fr', nom: 'Nina Roy' });
+    const alF = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'factures');
+    egal([(await pieces()).some((x) => x.commande_id === f4.id), FA.manques(Object.assign({}, vAvant, { siret: '' })), alF && alF.niveau, alF && /il manque le numéro SIRET/.test(alF.detail), (await api('GET', { op: 'commandes' })).d.commandes.find((x) => x.id === f4.id).pieces.length], [false, ['le numéro SIRET'], 'urgent', true, 0], 'sans SIRET, pas de facture : la commande attend, et la liste « À faire » dit quoi compléter');
+    await db.update('hq_config', { value: vAvant }, { eq: { key: cleV } });
+    const tk = await FA.tick(db, Date.now() + 240000, { force: true });
+    egal([tk.factures, (await pieces()).find((x) => x.commande_id === f4.id).rang, (await api('GET', { op: 'pilotage' })).d.alertes.some((a) => a.cle === 'factures')], [1, rf.length + 1, false], 'l\'identité complétée, le passage suivant émet la facture en attente, au numéro suivant');
+    egal((await FA.tick(db, Date.now() + 240000)).factures, 0, 'et le passage ne relit pas tout avant une demi-heure');
+    // un autre compte a sa propre suite, et n'ouvre pas la facture de Louis par l'interface
+    const cZ = await db.one('hq_createurs', { eq: { identifiant: 'zoe-sav' } });
+    egal([FA.numeroDe('facture', 2027, 12), FA.numeroDe('avoir', 2026, 12345), (await db.count(T, { eq: { createur_id: cZ.id } }))], ['FW2027-0012', 'AW2026-12345', 0], 'le numéro : la série, l\'année, le rang ; chaque compte a sa suite');
+    // un remboursement fait depuis Stripe (le tableau de bord) : la commande l'apprend au relevé, et son avoir est émis
+    {
+      const RL = require('../lib/comptoir/releve');
+      const pi3 = ST.sessions.get(f3.session).payment_intent, nMails = MAILS.length, listesAvant = ST.rembListes || 0;
+      ST.remb.push({ id: 're_tableau_1', object: 'refund', amount: 500, currency: 'eur', payment_intent: pi3, status: 'succeeded', metadata: {}, created: Math.floor(Date.now() / 1000) });
+      ST.remb.push({ id: 're_ailleurs_1', object: 'refund', amount: 9900, currency: 'eur', payment_intent: 'pi_autre_activite', status: 'succeeded', metadata: {}, created: Math.floor(Date.now() / 1000) });
+      await db.remove('hq_config', { eq: { key: 'comptoir:litiges:' + cL.id } });
+      const tr = await RL.tick(db, Date.now() + 240000);
+      const c3 = await db.one('hq_commandes', { eq: { id: f3.id } });
+      const av3 = (await pieces()).find((x) => x.source === 'r:re_tableau_1');
+      egal([tr.remboursements, c3.remboursement.liste.map((x) => [x.id, x.centimes, x.statut, x.par]), c3.journal.some((j) => /Remboursement fait depuis Stripe : 5,00/.test(j.quoi)), !!av3 && Number(av3.montant), av3 && av3.commande_id, MAILS.slice(nMails).some((m) => m.o.to === 'marc@exemple.fr'), (await pieces()).some((x) => x.source === 'r:re_ailleurs_1'), (ST.rembListes || 0) - listesAvant],
+        [1, [['re_tableau_1', 500, 'succeeded', 'stripe']], true, -5, f3.id, false, false, 1], 'un remboursement fait depuis le tableau de bord de Stripe : la commande l\'apprend au relevé, son avoir est émis, le client n\'est pas prévenu par le Comptoir ; un remboursement d\'une autre activité est ignoré');
+      const reg = await require('../lib/comptoir/registres').recettes(db, cL, { annee: Number(an) });
+      egal(reg.lignes.filter((l) => l.commande === f3.numero).map((l) => [l.ref, l.montant]).sort((a, b) => b[1] - a[1]), [[(await pieces()).find((x) => x.source === 'c:' + f3.id).numero, Number(f3.montant)], [av3.numero, -5]], 'et le livre des recettes porte la vente sous le numéro de sa facture, le remboursement sous celui de son avoir');
+      await RL.tick(db, Date.now() + 240000);
+      egal([(ST.rembListes || 0) - listesAvant, (await pieces()).filter((x) => x.source === 'r:re_tableau_1').length], [1, 1], 'la liste des remboursements n\'est relue que toutes les six heures, et l\'avoir n\'est émis qu\'une fois');
+      // une clé limitée qui ne liste pas les remboursements : le relevé continue sans bruit
+      ST.rembListeInterdite = true;
+      ST.remb.push({ id: 're_tableau_2', object: 'refund', amount: 300, currency: 'eur', payment_intent: pi3, status: 'succeeded', metadata: {}, created: Math.floor(Date.now() / 1000) });
+      await db.remove('hq_config', { eq: { key: 'comptoir:litiges:' + cL.id } });
+      const tr2 = await RL.tick(db, Date.now() + 240000);
+      egal([tr2.remboursements || 0, (await db.one('hq_commandes', { eq: { id: f3.id } })).remboursement.liste.length], [0, 1], 'une clé sans le droit de lister les remboursements : rien ne casse, la commande garde ce qu\'elle sait');
+      ST.rembListeInterdite = false;
+      await db.remove('hq_config', { eq: { key: 'comptoir:litiges:' + cL.id } });
+      const tr3 = await RL.tick(db, Date.now() + 240000);
+      egal([tr3.remboursements, (await db.one('hq_commandes', { eq: { id: f3.id } })).remboursement.liste.length, (await pieces()).some((x) => x.source === 'r:re_tableau_2')], [1, 2, true], 'le droit revenu, le remboursement suivant est appris et reçoit son avoir');
+      ST.remb = ST.remb.filter((x) => x.id !== 're_ailleurs_1');
+    }
+    // la liasse pour le comptable : toutes les pièces d'un mois ou d'une année en un PDF, dans l'ordre des numéros
+    {
+      const zlib = require('zlib');
+      const moisC = Number(new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }).slice(5, 7));
+      const li = await FA.liasse(db, cL, { annee: Number(an) });
+      const tous = await pieces();
+      const txtL = li.pdf.toString('latin1'), pagesL = (txtL.match(/\/Type \/Page /g) || []).length;
+      // chaque page se décompresse et porte sa pièce, dans l'ordre : les factures de 1 à N, puis les avoirs
+      const flux = []; { const re = /\/Filter \/FlateDecode >>\nstream\n/g; let m; while ((m = re.exec(txtL))) { const debut = m.index + m[0].length, lg = Number(/\/Length (\d+)/.exec(txtL.slice(m.index - 30, m.index + 5))[1]); flux.push(zlib.inflateSync(li.pdf.subarray(debut, debut + lg)).toString('latin1')); } }
+      const numerosL = flux.map((f) => (/\(N\xb0 ((?:FW|AW)\d{4}-\d{4,})\)/.exec(f) || [])[1]);
+      egal([li.n, pagesL, flux.length, JSON.stringify(numerosL) === JSON.stringify(tous.filter((x) => x.type === 'facture').sort((a, b) => a.rang - b.rang).concat(tous.filter((x) => x.type === 'avoir').sort((a, b) => a.rang - b.rang)).map((x) => x.numero)), li.nom, li.parties, txtL.slice(0, 8), li.pdf.length < tous.length * 2200],
+        [tous.length, tous.length, tous.length, true, 'factures-' + an + '.pdf', 1, '%PDF-1.4', true], 'la liasse de l\'année : une page par pièce, les factures dans l\'ordre de leurs numéros puis les avoirs, en un PDF compressé');
+      const liM = await FA.liasse(db, cL, { annee: Number(an), mois: moisC, compter: true }), liV = await FA.liasse(db, cL, { annee: Number(an), mois: moisC === 1 ? 2 : moisC - 1, compter: true });
+      egal([liM.n, liM.nom, liV.n, !!liM.pdf], [tous.length, 'factures-' + an + '-' + String(moisC).padStart(2, '0') + '.pdf', 0, false], 'la liasse d\'un mois ne prend que les pièces émises ce mois-là');
+      let refusL = null; try { await FA.liasse(db, cL, { annee: Number(an) - 1 }); } catch (e) { refusL = e.message; }
+      let refusA = null; try { await FA.liasse(db, cL, { annee: 'x' }); } catch (e) { refusA = e.message; }
+      egal([refusL, refusA], ['Aucune facture sur cette période.', 'Année illisible.'], 'une période sans facture, une année illisible : un refus clair');
+      // au-delà de 1000 pièces, le fichier se découpe en parties qui se suivent
+      const parts = [await FA.liasse(db, cL, { annee: Number(an), partie: 1, compter: true }), await FA.liasse(db, cL, { annee: Number(an), partie: 99, compter: true })];
+      egal([parts[0].parties, parts[1].partie, FA.PAR_LIASSE], [1, 1, 1000], 'une partie demandée au-delà de la dernière rend la dernière');
+      // par l'interface : le résumé des registres compte les pièces, la liasse se télécharge, un autre compte n'y voit rien
+      const rgA = (await api('GET', { op: 'registres', annee: an })).d.registres;
+      const dlL = await api('GET', { op: 'factures_pdf', annee: an });
+      egal([rgA.pieces.factures, rgA.pieces.avoirs, rgA.pieces.par_mois[moisC], rgA.pieces.manque, dlL.code, dlL.entetes['content-type'], dlL.entetes['content-disposition'], String(dlL.txt).slice(0, 8), (await api('GET', { op: 'factures_pdf', annee: an }, { cookie: null })).code],
+        [tous.filter((x) => x.type === 'facture').length, tous.filter((x) => x.type === 'avoir').length, tous.length, [], 200, 'application/pdf', 'attachment; filename="factures-' + an + '.pdf"', '%PDF-1.4', 401], 'le résumé des registres compte les factures et les avoirs ; la liasse se télécharge depuis le Pilotage, jamais sans session');
+      const cookieL = COOKIE;
+      await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
+      const zo = await api('GET', { op: 'factures_pdf', annee: an });
+      COOKIE = cookieL;
+      egal([zo.code, /Aucune facture/.test(JSON.stringify(zo.d || zo.txt))], [400, true], 'un autre compte ne télécharge que ses propres pièces (ici, aucune)');
+    }
+    for (const x of [f1, f2, f3, f4]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: x.id } });
   }
 
   // les essais en rafale
