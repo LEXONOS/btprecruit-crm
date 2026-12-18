@@ -548,7 +548,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const vendeurTest = { prenom: 'Louis', nom: 'Renault', entreprise: 'NOVALEM', forme: 'Entreprise individuelle (micro-entreprise)', adresse: '1 rue du Test', cp: '97170', ville: 'Petit-Bourg', siret: '12345678900011', email: 'contact@novalem.test' };
   const ctx = PUB.contexteLive(fixe, 'comptoir-boutiques.vercel.app', vendeurTest, { cle: 'sk_test_x', mode: 'test' });
   const pages = VT.rendre(fixe, ctx);
-  egal(pages.map((f) => f.chemin), ['index.html', 'merci/index.html', 'suivi/index.html', 'contact/index.html', 'retractation/index.html', 'livraison-retours/index.html', 'cgv/index.html', 'mentions-legales/index.html', 'confidentialite/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'], 'toutes les pages de la boutique, et son flux Google Shopping');
+  egal(pages.map((f) => f.chemin), ['index.html', 'merci/index.html', 'suivi/index.html', 'contact/index.html', 'retractation/index.html', 'avis/index.html', 'livraison-retours/index.html', 'cgv/index.html', 'mentions-legales/index.html', 'confidentialite/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'], 'toutes les pages de la boutique, et son flux Google Shopping');
   const fluxXml = pages.find((f) => f.chemin === 'flux/google.xml').contenu;
   vrai(/<g:price>29\.90 EUR<\/g:price>/.test(fluxXml) && (fluxXml.match(/<item>/g) || []).length === 2 && /<g:color>Crème<\/g:color>/.test(fluxXml) && /<g:availability>in_stock/.test(fluxXml), 'le flux Shopping : un article par couleur, le vrai prix, en stock quand les ventes sont ouvertes');
   const tout = pages.map((f) => f.contenu).join('\n');
@@ -1893,6 +1893,143 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal(ST.rembAppels - avantT, 0, 'le passage régulier ne lance jamais de remboursement');
     // on range
     for (const x of [a, b2, c3]) { await db.remove('hq_commandes', { eq: { id: x.id } }); await db.remove('hq_comptoir_retractations', { eq: { commande_id: x.id } }); }
+  }
+
+  /* 6 septies. Les avis des clients : un par commande (achat vérifié), demandés par email après la livraison, publiés
+     qu'ils soient bons ou moins bons, avec les mentions que le Code de la consommation demande */
+  {
+    const AV = require('../lib/comptoir/avis');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    let bq = await db.one('hq_boutiques', { eq: { id } });
+    egal([AV.nomAffiche('léa DUBOIS'), AV.nomAffiche('Madonna'), AV.nomAffiche('  '), AV.nomAffiche('jean de la tour')], ['Léa D.', 'Madonna', 'Client', 'Jean T.'], 'le nom affiché par défaut : le prénom et l\'initiale du nom');
+    egal([AV.controle('Très bien, livrée vite.'), AV.controle('Nul. Cassée en deux jours, je déconseille.'), AV.controle('Allez voir www.promo-lampes.shop'), AV.controle('Écrivez-moi : lea@exemple.fr'), AV.controle('Appelez le 06 12 34 56 78'), AV.controle('Quel connard ce livreur'), AV.controle('Bien', 'promo.com')],
+      [null, null, 'un lien ou une adresse de site', 'des coordonnées (email ou téléphone)', 'des coordonnées (email ou téléphone)', 'un mot grossier', 'un lien ou une adresse de site'], 'le contrôle automatique ne regarde pas la note : un avis négatif passe, un lien, des coordonnées ou une grossièreté sont retenus');
+    const acheter = async (qui) => {
+      const avant = ST.sessions.size;
+      const rc = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }] }, '95.6.6.6');
+      egal([rc.code, ST.sessions.size - avant], [200, 1], 'un achat de plus pour l\'essai des avis (' + qui.nom + ')');
+      const sid = Array.from(ST.sessions.keys()).pop();
+      payer(sid, qui);
+      await client({ op: 'confirmer', boutique: 'lumo', session: sid }, '95.6.6.6');
+      await db.update('hq_commandes', { test: false }, { eq: { session: sid } });
+      return db.one('hq_commandes', { eq: { session: sid } });
+    };
+    const livrer = async (cmd, jours) => db.update('hq_commandes', { statut: 'livree', journal: [{ le: new Date(Date.now() - jours * 86400000).toISOString(), quoi: 'Livrée' }].concat(cmd.journal || []), updated_at: new Date().toISOString() }, { eq: { id: cmd.id } });
+    const o1 = await acheter({ email: 'sam@exemple.fr', nom: 'sam LEROY' });
+    const o2 = await acheter({ email: 'tina@exemple.fr', nom: 'Tina Morel' });
+    const o3 = await acheter({ email: 'ugo@exemple.fr', nom: 'Ugo Blin' });
+    const o4 = await acheter({ email: 'vera@exemple.fr', nom: 'Vera Lang' });
+    await livrer(o1, 6); await livrer(o2, 6); await livrer(o3, 1); await livrer(o4, 50);
+    const oublier = () => db.remove('hq_config', { eq: { key: 'comptoir:avis:' + cL.id } });
+    // éteint au départ : rien ne part
+    let nM = MAILS.length;
+    egal([(await AV.tick(db, Date.now() + 120000, { heure: 10 })).demandes, MAILS.length - nM, (await api('GET', { op: 'avis', id })).d.avis.demande], [0, 0, false], 'la demande d\'avis est éteinte au départ : aucun email ne part');
+    r = await api('POST', { op: 'avis_demande', actif: true });
+    egal([r.code, r.d.demande], [200, true], 'Louis allume la demande d\'avis');
+    egal([(await AV.tick(db, Date.now() + 120000, { heure: 22 })).demandes, MAILS.length - nM], [0, 0], 'à 22 h : aucune demande ne part');
+    await oublier();
+    let tk = await AV.tick(db, Date.now() + 120000, { heure: 10 });
+    const demandes = MAILS.slice(nM), dSam = demandes.find((m) => m.o.to === 'sam@exemple.fr');
+    egal([tk.demandes, demandes.map((m) => m.o.to).sort(), dSam.o.subject, dSam.o.transactionnel], [2, ['sam@exemple.fr', 'tina@exemple.fr'], 'Votre avis sur votre commande ' + o1.numero, true], 'à 10 h : les commandes livrées depuis 5 jours reçoivent leur demande ; pas celle livrée hier, ni celle d\'il y a 50 jours');
+    const lien1 = (dSam.o.text.match(/Donner mon avis : (https:\/\/\S+)/) || [])[1];
+    vrai(/^https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/avis\/\?a=[A-Z]{3}-\d{4}\.[A-Za-z0-9_-]{24}$/.test(decodeURIComponent(lien1)) && /Aucune contrepartie n'est offerte/.test(dSam.o.text) && /nous ne vous relancerons pas/.test(dSam.o.text) && /qu'il soit bon ou moins bon/.test(dSam.o.text) && !/[—–]/.test(dSam.o.text), 'l\'email : un lien personnel, aucune contrepartie, aucune relance, bon ou moins bon');
+    vrai(/>Donner mon avis<\/a>/.test(dSam.o.html) && dSam.o.html.split('/avis/?a=').length === 2 && /<h1[^>]*>Qu&#39;en avez-vous pensé \?<\/h1>/.test(dSam.o.html), 'sa version HTML a le bouton « Donner mon avis »');
+    await oublier();
+    egal([(await AV.tick(db, Date.now() + 120000, { heure: 11 })).demandes, MAILS.length - nM, await db.count('hq_comptoir_avis', { eq: { statut: 'demande' } })], [0, 2, 2], 'une seule demande par commande, jamais de relance');
+    // le lien : un jeton par commande, vérifié
+    const ref1 = decodeURIComponent(lien1.split('?a=')[1]);
+    egal([AV.jeton(o1) === AV.jeton(o1), AV.jeton(o1) === AV.jeton(o2), AV.jeton(o1).length], [true, false, 24], 'le jeton est propre à chaque commande');
+    egal([(await client({ op: 'avis_lire', boutique: 'lumo', ref: o1.numero + '.' + 'A'.repeat(24) }, '95.6.6.7')).code, (await client({ op: 'avis_lire', boutique: 'lumo', ref: o1.numero }, '95.6.6.7')).code, (await client({ op: 'avis_lire', boutique: 'lumo', ref: o2.numero + '.' + AV.jeton(o1) }, '95.6.6.7')).code, (await client({ op: 'avis_deposer', boutique: 'lumo', ref: 'LUM-9999.' + AV.jeton(o1), note: 5, accepte: true }, '95.6.6.7')).code],
+      [404, 404, 404, 404], 'sans le bon jeton, ou avec le jeton d\'une autre commande : rien');
+    r = await client({ op: 'avis_lire', boutique: 'lumo', ref: ref1 }, '95.6.6.7');
+    egal([r.code, r.d.avis.numero, r.d.avis.auteur, r.d.avis.note, r.d.avis.statut, /^Commande livrée le \d+ \S+ \d{4}$/.test(r.d.avis.experience), !!r.d.avis.produit], [200, o1.numero, 'Sam L.', null, null, true, true], 'le client ouvre sa page d\'avis : son produit, la date de livraison, son nom affiché par défaut');
+    // le dépôt
+    const dep = (ref, corps, ip) => client(Object.assign({ op: 'avis_deposer', boutique: 'lumo', ref }, corps), ip || '95.6.6.8');
+    egal([(await dep(ref1, { accepte: true })).code, (await dep(ref1, { note: 6, accepte: true })).code, (await dep(ref1, { note: 4.5, accepte: true })).code, (await dep(ref1, { note: 5 })).code, await db.count('hq_comptoir_avis', { eq: { statut: 'publie' } })], [400, 400, 400, 400, 0], 'sans note, une note hors de 1 à 5, sans accepter la publication : refusé');
+    await PUB.ecrireEtat(db, { a_publier: false });
+    nM = MAILS.length;
+    r = await dep(ref1, { note: 5, texte: 'Parfaite pour lire le soir <b>sans réveiller</b> personne.\n\nLivrée vite.', auteur: '', accepte: true });
+    let a1 = await db.one('hq_comptoir_avis', { eq: { commande_id: o1.id } });
+    egal([r.code, r.d.avis.publie, a1.statut, a1.note, a1.auteur, a1.experience, !!a1.publie_le, a1.modifie_le, (await PUB.lireEtat(db)).a_publier, MAILS.length - nM, MAILS[MAILS.length - 1].o.to, MAILS[MAILS.length - 1].o.subject],
+      [200, true, 'publie', 5, 'Sam L.', 'livraison', true, null, true, 1, 'contact@novalem.test', 'Nouvel avis : 5 sur 5 (Lumo)'], 'un avis sans souci paraît dès son dépôt, la boutique se republie, Louis est prévenu');
+    // sur la boutique : la note, l'avis, ses dates, les règles ; rien d'inventé quand il n'y a pas d'avis
+    const vendeurAv = await PUB.vendeurDe(db, cL);
+    const ctxSans = PUB.contexteLive(bq, 'comptoir-boutiques.vercel.app', vendeurAv, { cle: 'sk_test_x', mode: 'test' });
+    const sans = VT.rendre(bq, ctxSans), page = (fs, ch) => fs.find((f) => f.chemin === ch).contenu;
+    egal([/id="avis"/.test(page(sans, 'index.html')), /aggregateRating/.test(page(sans, 'index.html')), /Aucun avis n&#39;est encore publié|Aucun avis n'est encore publié/.test(page(sans, 'avis/index.html')), /avis\//.test(page(sans, 'sitemap.xml'))], [false, false, true, false], 'sans avis : pas de section, pas de note dans les données de Google, la page le dit');
+    const ctxAv = Object.assign({}, ctxSans, { avis: await AV.publics(db, bq) });
+    const avec = VT.rendre(bq, ctxAv), accueilAv = page(avec, 'index.html'), pageAv = page(avec, 'avis/index.html');
+    egal([ctxAv.avis.n, ctxAv.avis.moyenne, ctxAv.avis.repartition], [1, 5, [1, 0, 0, 0, 0]], 'les avis publics : un avis, 5 sur 5');
+    vrai(/<section class="section" id="avis">/.test(accueilAv) && /aria-label="5 sur 5"/.test(accueilAv) && />Sam L\.<\/strong>/.test(accueilAv) && /Achat vérifié/.test(accueilAv) && /Publié le \d+ \S+ \d{4} · commande reçue le \d+ \S+ \d{4}/.test(accueilAv) && /1 avis vérifié</.test(accueilAv), 'la page produit montre l\'avis : la note, le nom, « achat vérifié », la date de publication et celle de la réception');
+    vrai(/Avis classés du plus récent au plus ancien/.test(accueilAv) && /Comment fonctionnent nos avis/.test(accueilAv) && /href="\/b\/lumo\/avis\/#regles"/.test(accueilAv), 'près des avis : le classement, le contrôle, le lien vers les règles');
+    vrai(/sans réveiller/.test(accueilAv) && !/<b>sans réveiller<\/b>/.test(accueilAv) && /&lt;b&gt;sans réveiller&lt;\/b&gt;/.test(accueilAv), 'le texte du client est échappé');
+    const ld = JSON.parse((accueilAv.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1] || '{}');
+    const prod = [].concat(ld['@graph'] || ld).find((x) => x['@type'] === 'Product') || {};
+    egal([(prod.aggregateRating || {}).ratingValue, (prod.aggregateRating || {}).reviewCount, ((prod.review || [])[0] || {}).author.name, ((prod.review || [])[0] || {}).reviewRating.ratingValue], [5, 1, 'Sam L.', 5], 'les données pour Google portent la vraie note et le vrai avis');
+    vrai(['Qui peut donner un avis', 'Le contrôle', 'Les motifs de refus ou de retrait', 'Le classement et les dates', 'Modifier ou supprimer son avis', 'Aucune contrepartie', 'La durée', 'Signaler un avis'].every((x) => pageAv.indexOf(x) >= 0) && /trois ans au plus/.test(pageAv) && /Un avis négatif est publié comme les autres/.test(pageAv) && /id="regles"/.test(pageAv) && /data-avis hidden/.test(pageAv) && /name="note" value="5"/.test(pageAv),
+      'la page « Avis clients » : le formulaire, et la rubrique des règles (qui, contrôle, motifs, classement, modification, contrepartie, durée, signalement)');
+    vrai(/<loc>https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/avis\/<\/loc>/.test(page(avec, 'sitemap.xml')) && /Avis clients<\/a>/.test(accueilAv), 'la page des avis est dans le plan du site et dans le pied');
+    // le client modifie son avis : une moins bonne note paraît aussi, avec la date de modification
+    nM = MAILS.length;
+    r = await dep(ref1, { note: 2, texte: 'La pince s\'est cassée au bout d\'une semaine.', auteur: 'Sam', accepte: true });
+    a1 = await db.one('hq_comptoir_avis', { eq: { commande_id: o1.id } });
+    egal([r.code, a1.statut, a1.note, a1.auteur, !!a1.modifie_le, MAILS[MAILS.length - 1].o.subject, (await AV.publics(db, bq)).moyenne, await db.count('hq_comptoir_avis', { eq: { commande_id: o1.id } })], [200, 'publie', 2, 'Sam', true, 'Avis modifié : 2 sur 5 (Lumo)', 2, 1], 'il le modifie avec le même lien : la note négative paraît comme l\'autre, un seul avis par commande');
+    vrai(/, modifié le \d+ \S+ \d{4}/.test(page(VT.rendre(bq, Object.assign({}, ctxSans, { avis: await AV.publics(db, bq) })), 'index.html')), 'la date de modification est affichée');
+    r = await client({ op: 'avis_lire', boutique: 'lumo', ref: ref1 }, '95.6.6.7');
+    egal([r.d.avis.note, r.d.avis.statut, r.d.avis.auteur], [2, 'publie', 'Sam'], 'sa page retrouve son avis');
+    // un avis avec un lien : retenu pour lecture, Louis décide
+    const ref2 = o2.numero + '.' + AV.jeton(o2);
+    nM = MAILS.length;
+    r = await dep(ref2, { note: 5, texte: 'Super ! Moins cher sur www.lampes-pas-cheres.shop', accepte: true });
+    let a2 = await db.one('hq_comptoir_avis', { eq: { commande_id: o2.id } });
+    egal([r.d.avis.publie, a2.statut, a2.signal, (await AV.publics(db, bq)).n, MAILS[MAILS.length - 1].o.subject, /n'est pas publié : le contrôle automatique a relevé un lien/.test(MAILS[MAILS.length - 1].o.text)], [false, 'a_verifier', 'un lien ou une adresse de site', 1, 'Un avis à lire avant publication : 5 sur 5 (Lumo)', true], 'un avis avec un lien n\'est pas publié : il attend Louis, qui est prévenu');
+    r = await api('GET', { op: 'avis', id });
+    egal([r.code, r.d.avis.demandes, r.d.avis.deposes, r.d.avis.publies, r.d.avis.a_verifier, r.d.avis.moyenne, r.d.avis.liste.length, r.d.avis.liste.find((x) => x.id === a2.id).commande, Object.keys(r.d.avis.motifs).length], [200, 2, 2, 1, 1, 2, 2, o2.numero, 6], 'l\'onglet Avis : demandés, déposés, publiés, à lire, la note moyenne des avis publiés');
+    egal([(await api('GET', { op: 'boutique', id })).d.boutique.avis_a_lire, ((await api('GET', { op: 'pilotage' })).d.alertes.find((x) => x.cle === 'avis') || {}).niveau], [1, 'attention'], 'l\'onglet et le pilotage disent qu\'un avis attend');
+    // refuser : un motif de la liste, dit au client ; jamais sans motif
+    egal([(await api('POST', { op: 'avis_moderer', avis: a2.id, action: 'refuser' })).code, (await api('POST', { op: 'avis_moderer', avis: a2.id, action: 'refuser', motif: 'trop_negatif' })).code, (await db.one('hq_comptoir_avis', { eq: { id: a2.id } })).statut], [400, 400, 'a_verifier'], 'refuser sans motif, ou pour un motif hors de la liste : impossible');
+    nM = MAILS.length;
+    r = await api('POST', { op: 'avis_moderer', avis: a2.id, action: 'refuser', motif: 'publicite' });
+    const mRefus = MAILS[MAILS.length - 1];
+    egal([r.code, r.d.email, r.d.avis.a_verifier, mRefus.o.to, mRefus.o.subject, /il contient de la publicité, un lien ou un contenu promotionnel/.test(mRefus.o.text), /Ce n'est pas lié à votre note/.test(mRefus.o.text), /Modifier mon avis : https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/avis\/\?a=/.test(mRefus.o.text), />Modifier mon avis<\/a>/.test(mRefus.o.html)],
+      [200, 'envoyé', 0, 'tina@exemple.fr', 'Votre avis sur la commande ' + o2.numero + ' n\'est pas publié', true, true, true, true], 'refusé pour publicité : la cliente reçoit le motif, et son lien pour corriger');
+    r = await client({ op: 'avis_lire', boutique: 'lumo', ref: ref2 }, '95.6.6.7');
+    egal([r.d.avis.statut, r.d.avis.motif], ['refuse', 'de la publicité, un lien ou un contenu promotionnel'], 'sa page lui redit le motif');
+    r = await dep(ref2, { note: 5, texte: 'Super lampe, je recommande.', accepte: true });
+    a2 = await db.one('hq_comptoir_avis', { eq: { id: a2.id } });
+    egal([a2.statut, a2.signal, a2.motif], ['a_verifier', 'une correction après un refus', null], 'elle corrige : l\'avis est relu par Louis avant de paraître');
+    r = await api('POST', { op: 'avis_moderer', avis: a2.id, action: 'publier' });
+    egal([r.code, r.d.avis.publies, (await AV.publics(db, bq)).n, (await AV.publics(db, bq)).moyenne, (await AV.publics(db, bq)).liste[0].auteur], [200, 2, 2, 3.5, 'Tina M.'], 'Louis publie : deux avis, la moyenne des deux, le plus récent d\'abord');
+    // la réponse publique de la boutique
+    r = await api('POST', { op: 'avis_repondre', avis: a1.id, texte: 'Désolés pour la pince, Sam : nous vous en envoyons une autre. <script>alert(1)</script>' });
+    const pub2 = await AV.publics(db, bq), accueil2 = page(VT.rendre(bq, Object.assign({}, ctxSans, { avis: pub2 })), 'index.html');
+    egal([r.code, !!pub2.liste.find((x) => x.auteur === 'Sam').reponse, /Réponse de Lumo/.test(accueil2), /<script>alert\(1\)<\/script>/.test(accueil2), /&lt;script&gt;alert\(1\)&lt;\/script&gt;/.test(accueil2)], [200, true, true, false, true], 'Louis répond en public : la réponse paraît sous l\'avis, échappée');
+    r = await api('POST', { op: 'avis_repondre', avis: a1.id, texte: '  ' });
+    egal((await AV.publics(db, bq)).liste.find((x) => x.auteur === 'Sam').reponse, null, 'une réponse vide la retire');
+    // retirer un avis publié : seulement pour un motif ; supprimer à la demande de son auteur
+    nM = MAILS.length;
+    r = await api('POST', { op: 'avis_moderer', avis: a1.id, action: 'supprimer' });
+    a1 = await db.one('hq_comptoir_avis', { eq: { id: a1.id } });
+    egal([r.code, a1.statut, a1.texte, a1.motif, (await AV.publics(db, bq)).n, MAILS.length - nM, r.d.avis.liste.find((x) => x.id === a1.id).motif], [200, 'refuse', '', 'demande', 1, 0, 'supprimé à la demande de son auteur'], 'supprimé à la demande de son auteur : retiré, son texte effacé, sans email');
+    // une commande d'essai, une commande annulée avant livraison : pas d'avis
+    await db.update('hq_commandes', { test: true }, { eq: { id: o3.id } });
+    egal([(await dep(o3.numero + '.' + AV.jeton(o3), { note: 5, accepte: true }, '95.6.6.10')).code, (await client({ op: 'avis_lire', boutique: 'lumo', ref: o3.numero + '.' + AV.jeton(o3) }, '95.6.6.7')).code], [409, 409], 'une commande d\'essai ne donne pas d\'avis');
+    await db.update('hq_commandes', { test: false, statut: 'annulee', journal: [] }, { eq: { id: o3.id } });
+    egal((await dep(o3.numero + '.' + AV.jeton(o3), { note: 1, accepte: true }, '95.6.6.10')).code, 409, 'une commande annulée avant sa livraison non plus');
+    // le piège à robots, un autre compte, la rafale
+    egal([(await dep(o4.numero + '.' + AV.jeton(o4), { note: 5, accepte: true, site: 'http://spam' }, '95.6.6.10')).code, await db.count('hq_comptoir_avis', { eq: { commande_id: o4.id } })], [200, 0], 'un robot qui remplit le champ caché : rien n\'est gardé');
+    const cookieA = COOKIE;
+    await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
+    egal([(await api('GET', { op: 'avis', id })).code, (await api('POST', { op: 'avis_moderer', avis: a2.id, action: 'refuser', motif: 'illicite' })).code, (await api('POST', { op: 'avis_repondre', avis: a2.id, texte: 'x' })).code, (await db.one('hq_comptoir_avis', { eq: { id: a2.id } })).statut], [404, 404, 404, 'publie'], 'un autre compte ne lit ni ne modère ces avis');
+    COOKIE = cookieA;
+    let rafale;
+    for (let i = 0; i < 10; i++) rafale = await dep('LUM-0000.' + 'x'.repeat(24), { note: 5, accepte: true }, '95.6.6.99');
+    egal(rafale.code, 429, 'déposer en rafale est bloqué');
+    // on range
+    r = await api('POST', { op: 'avis_demande', actif: false });
+    egal([r.d.demande, (await api('GET', { op: 'avis', id })).d.avis.demande], [false, false], 'la demande d\'avis s\'éteint');
+    for (const x of [o1, o2, o3, o4]) { await db.remove('hq_comptoir_avis', { eq: { commande_id: x.id } }); await db.remove('hq_commandes', { eq: { id: x.id } }); }
+    await PUB.ecrireEtat(db, { a_publier: false });
   }
 
   // les essais en rafale

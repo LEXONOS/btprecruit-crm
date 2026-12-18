@@ -37,6 +37,7 @@ const SAV = require('../lib/comptoir/equipe/sav');
 const AP = require('../lib/comptoir/equipe/appro');
 const PI = require('../lib/comptoir/pilotage');
 const RB = require('../lib/comptoir/remboursement');
+const AV = require('../lib/comptoir/avis');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -55,7 +56,7 @@ async function vueProDe(db, c, x) {
   return Object.assign(vuePro(x, b, P.cleDe(c)), { boutique: b ? b.nom : '' });
 }
 const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
-const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 } };
+const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 }, avis_lire: { max: 30 }, avis_deposer: { max: 8 } };
 const POLICES = path.join(__dirname, '../lib/sites/polices');
 
 function corps(req) {
@@ -120,13 +121,14 @@ async function vue(db, c, b) {
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
   const nr = await db.count('hq_comptoir_retractations', { eq: { boutique_id: b.id, statut: 'recue' } }).catch(() => 0);
+  const na = await db.count('hq_comptoir_avis', { eq: { boutique_id: b.id, statut: 'a_verifier' } }).catch(() => 0);
   const urlBoutique = b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null;
   const reseaux = RX.publique(b, c, urlBoutique);
   reseaux.visites = reseaux.posts.length ? await RX.visites(db, b) : {};
   const out = K.publique(b, {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: AP.vueBoutique(b, c),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
-    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
+    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
   // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
   const alma = out.chaine.find((x) => x.id === 'sav');
@@ -229,6 +231,7 @@ async function lecture(req, res, db, q) {
     if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
     if (!b.contenu || !b.contenu.titre_produit || !b.da || !b.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand Basile a écrit les textes.' });
     const ctx = await contexteApercu(db, c, b);
+    ctx.avis = await AV.publics(db, b).catch(() => null);
     return json(res, 200, { html: VT.rendrePage(b, ctx, String(q.page || 'accueil')) });
   }
   if (q.op === 'dossier') {
@@ -258,6 +261,12 @@ async function lecture(req, res, db, q) {
     const depuis = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 10);
     const jours = await db.select('hq_comptoir_stats', { eq: { boutique_id: b.id }, gte: { jour: depuis }, order: 'jour.asc', limit: 40 }).catch(() => []);
     return json(res, 200, { jours: jours.map((x) => ({ jour: x.jour, compteurs: x.compteurs || {} })) });
+  }
+  // les avis d'une boutique : ce qui est demandé, déposé, publié, à lire
+  if (q.op === 'avis') {
+    const b = okId(q.id) ? await db.one('hq_boutiques', { eq: { id: Number(q.id), createur_id: c.id } }) : null;
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    return json(res, 200, { avis: await AV.vueBoutique(db, c, b), boite: MAIL.branchee() });
   }
   if (q.op === 'commandes') {
     const filtre = { createur_id: c.id };
@@ -541,6 +550,21 @@ async function action(req, res, db, e) {
     }
     const apres = await db.one('hq_commandes', { eq: { id: cmd.id } });
     return json(res, 200, { ok: true, email, commande: await vueProDe(db, c, apres) });
+  }
+  // Les avis : publier un avis retenu, refuser ou retirer un avis (avec un motif de la liste, dit au client), répondre
+  // en public, allumer ou éteindre la demande d'avis après la livraison
+  if (op === 'avis_moderer' || op === 'avis_repondre') {
+    if (!okId(e.avis)) return json(res, 404, { erreur: 'avis introuvable' });
+    try {
+      const a = op === 'avis_moderer' ? await AV.moderer(db, c, Number(e.avis), { action: String(e.action || ''), motif: String(e.motif || '') }) : await AV.repondre(db, c, Number(e.avis), e.texte);
+      const b = await db.one('hq_boutiques', { eq: { id: a.boutique_id, createur_id: c.id } });
+      return json(res, 200, { ok: true, email: a.email || null, avis: await AV.vueBoutique(db, c, b) });
+    } catch (x) { if (!(x instanceof AV.Refus)) throw x; return json(res, x.code === 404 ? 404 : 400, { erreur: court(x.message, 300) }); }
+  }
+  if (op === 'avis_demande') {
+    const actif = e.actif === true;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_avis_demande: actif }), journal: C.ligneJournal(c, actif ? 'Avis : demandés par email après la livraison' : 'Avis : plus de demande par email'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, demande: actif });
   }
   // Le remboursement par Stripe. « lire » relit chez Stripe ce qui a été payé et rendu (rien ne bouge) ; « faire » rend
   // au client le montant que Louis a sous les yeux et qu'il vient de confirmer. La tour ne rembourse jamais seule.
@@ -882,7 +906,7 @@ async function publique(req, res, db, e) {
   if (r.bloque) return repondrePublic(res, 429, { erreur: 'Trop de demandes : réessayez dans quelques minutes.' });
   if (op === 'vu') { if (!r.bloque) await compterVue(db, e).catch(() => null); return repondrePublic(res, 204, null); }
   const out = op === 'commander' ? await CMD.commander(db, e) : op === 'confirmer' ? await CMD.confirmer(db, e) : op === 'suivi' ? await CMD.suivi(db, e)
-    : op === 'retractation' ? await CMD.retractation(db, e) : await CMD.contact(db, e);
+    : op === 'retractation' ? await CMD.retractation(db, e) : op === 'avis_lire' ? await AV.lire(db, e) : op === 'avis_deposer' ? await AV.deposer(db, e) : await CMD.contact(db, e);
   return repondrePublic(res, out.code, out.corps);
 }
 // L'audience d'une boutique, sans cookie ni identifiant : des compteurs par jour (vues par page, sources, paniers,

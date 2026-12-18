@@ -211,3 +211,33 @@ alter table public.hq_commandes add column if not exists retard_prevenu_le times
 -- Le remboursement par Stripe (18 décembre 2026) : ce qui a été payé et rendu pour chaque commande (la liste des
 -- remboursements lue chez Stripe, celui qui est en cours). Une colonne en plus.
 alter table public.hq_commandes add column if not exists remboursement jsonb;
+
+-- Les avis des clients (18 décembre 2026) : un avis par commande (achat vérifié), demandé par email après la livraison.
+-- La ligne naît à la demande (statut « demande »), reçoit la note et le texte au dépôt, puis vit sa vie : publiée,
+-- retenue pour lecture, refusée avec un motif. Le vendeur peut y répondre en public.
+create table if not exists public.hq_comptoir_avis (
+  id bigint generated always as identity primary key,
+  boutique_id bigint not null references public.hq_boutiques (id) on delete cascade,
+  createur_id bigint not null references public.hq_createurs (id) on delete cascade,
+  commande_id bigint not null unique references public.hq_commandes (id) on delete cascade,
+  statut text not null default 'demande' check (statut in ('demande', 'publie', 'a_verifier', 'refuse')),
+  note smallint check (note between 1 and 5),
+  texte text,
+  auteur text,                                      -- le nom affiché (« Léa D. »)
+  signal text,                                      -- ce que le contrôle automatique a relevé
+  motif text,                                       -- le motif du refus (liste fermée, dit au client)
+  experience_le timestamptz,                        -- la livraison (sinon la commande)
+  experience text,                                  -- « livraison » ou « commande » : ce que dit cette date
+  demande_le timestamptz,
+  depose_le timestamptz,
+  modifie_le timestamptz,
+  publie_le timestamptz,
+  reponse text,                                     -- la réponse publique de la boutique
+  reponse_le timestamptz,
+  journal jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hq_comptoir_avis_boutique on public.hq_comptoir_avis (boutique_id, statut, publie_le desc);
+create index if not exists hq_comptoir_avis_compte on public.hq_comptoir_avis (createur_id, updated_at desc);
+alter table public.hq_comptoir_avis enable row level security;

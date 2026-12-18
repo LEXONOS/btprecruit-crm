@@ -465,11 +465,11 @@
   });
 
   /* ── les onglets d'édition ── */
-  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['fournisseur', 'Fournisseur'], ['commandes', 'Commandes']];
+  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['fournisseur', 'Fournisseur'], ['commandes', 'Commandes'], ['avis', 'Avis']];
   function majOnglets() {
     const z = $('.onglets');
     if (!z) return;
-    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'fournisseur' && (S.b.appro || {}).attente ? ' <span class="compte" title="Commandes à passer au fournisseur">' + S.b.appro.attente + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + (id === 'reseaux' && (S.b.reseaux || {}).attente ? ' <span class="compte" title="Publications programmées">' + S.b.reseaux.attente + '</span>' : '') + '</button>').join('');
+    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'fournisseur' && (S.b.appro || {}).attente ? ' <span class="compte" title="Commandes à passer au fournisseur">' + S.b.appro.attente + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + (id === 'reseaux' && (S.b.reseaux || {}).attente ? ' <span class="compte" title="Publications programmées">' + S.b.reseaux.attente + '</span>' : '') + (id === 'avis' && S.b.avis_a_lire ? ' <span class="compte rouge" title="Avis à lire avant publication">' + S.b.avis_a_lire + '</span>' : '') + '</button>').join('');
   }
   function majPanneau() {
     const z = $('#panneau'), b = S.b;
@@ -489,8 +489,38 @@
     else if (S.onglet === 'studio3d') { z.innerHTML = panneau3d(b); montrerModele3d(b); }
     else if (S.onglet === 'reglages') z.innerHTML = panneauVente(b);
     else if (S.onglet === 'commandes') { z.innerHTML = '<div class="chargement">Chargement…</div>'; lire('commandes', { id: b.id }).then((r) => { if (S.onglet === 'commandes' && S.b && S.b.id === b.id) { S.retractations = r.retractations || []; z.innerHTML = blocRetractations(S.retractations, true) + tableCommandes(r.commandes, true); } }).catch((e) => { z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }); }
+    else if (S.onglet === 'avis') { z.innerHTML = '<div class="chargement">Chargement…</div>'; chargerAvis(b.id); }
     if (S.onglet === 'design') chargerPolices();
     majAlertes();
+  }
+
+  /* ── l'onglet Avis : les avis des clients (achat vérifié), leur publication, la réponse de la boutique ── */
+  const AVIS_STATUT = { publie: ['vert', 'Publié'], a_verifier: ['jaune', 'À lire'], refuse: ['gris', 'Non publié'] };
+  const etoilesTexte = (n) => '<span class="av-etoiles" role="img" aria-label="' + n + ' sur 5">' + '★'.repeat(n) + '<span>' + '★'.repeat(5 - n) + '</span></span>';
+  async function chargerAvis(id) {
+    try { const r = await lire('avis', { id }); S.avis = { id, d: r.avis, boite: r.boite }; if (S.onglet === 'avis' && S.b && S.b.id === id) rendreAvis(); }
+    catch (e) { const z = $('#panneau'); if (z && S.onglet === 'avis') z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
+  }
+  function rendreAvis() {
+    const z = $('#panneau'), a = (S.avis || {}).d;
+    if (!z || !a) return;
+    let h = '<div class="formulaire avis-pro"><h3 class="titre-bloc">Les avis des clients</h3>' +
+      '<p class="petit doux">Seul un client qui a acheté peut donner un avis : il reçoit un lien personnel par email, ' + a.delai_jours + ' jours après la livraison. Un avis par commande, aucune contrepartie. Les avis paraissent sur la boutique dès leur dépôt, bons ou moins bons ; seuls ceux qui contiennent un lien, des coordonnées ou un mot grossier t\'attendent ici.</p>' +
+      '<label class="interrupteur"><input type="checkbox" data-av-demande' + (a.demande ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Demander un avis par email après la livraison <span class="doux">(toutes tes boutiques, un seul email par commande, jamais de relance)</span></span></label>' +
+      (!S.avis.boite ? '<p class="petit rouge-texte">La boîte mail de la tour n\'est pas branchée : aucune demande d\'avis ne peut partir.</p>' : '') +
+      '<div class="av-chiffres">' + [['Demandés', a.demandes], ['Déposés', a.deposes], ['Publiés', a.publies], ['Note moyenne', a.moyenne != null ? String(a.moyenne).replace('.', ',') + ' sur 5' : 'pas encore']].map(([l, v]) => '<div><span class="doux petit">' + l + '</span><strong>' + esc(v) + '</strong></div>').join('') + '</div>';
+    if (!a.liste.length) h += '<div class="vide"><p>Pas encore d\'avis.' + (a.demande ? ' Les premiers arriveront quelques jours après les premières livraisons.' : ' Allume la demande d\'avis pour que tes clients reçoivent leur lien.') + '</p></div>';
+    else h += '<ul class="av-liste">' + a.liste.map((x) => { const st = AVIS_STATUT[x.statut] || ['gris', x.statut]; return '<li class="av-carte" data-avis="' + x.id + '"><div class="av-tete">' + etoilesTexte(x.note) + '<strong>' + esc(x.auteur || '') + '</strong><span class="pill ' + st[0] + '">' + st[1] + '</span>' + (x.commande ? '<span class="doux petit mono">' + esc(x.commande) + '</span>' : '') + '</div>' +
+      (x.texte ? '<p class="av-texte">' + esc(x.texte).replace(/\n/g, '<br>') + '</p>' : '<p class="doux petit">Sans commentaire.</p>') +
+      '<p class="doux petit">Déposé ' + esc(quand(x.depose_le)) + (x.modifie_le ? ' · modifié ' + esc(quand(x.modifie_le)) : '') + (x.statut === 'a_verifier' && x.signal ? ' · retenu : ' + esc(x.signal) : '') + (x.statut === 'refuse' && x.motif ? ' · ' + esc(x.motif) : '') + '</p>' +
+      (x.statut !== 'refuse' ? '<details class="av-details"' + (x.reponse ? ' open' : '') + '><summary>' + (x.reponse ? 'Ta réponse publique' : 'Répondre en public') + '</summary><form data-form="av-repondre" data-id="' + x.id + '" class="av-reponse" data-sans-sale><label class="champ"><span class="sr-only">Ta réponse, visible sous l\'avis</span><textarea name="texte" rows="3" maxlength="800" placeholder="Visible sous l\'avis, sur la boutique.">' + esc(x.reponse || '') + '</textarea></label><button class="btn petit" type="submit">' + (x.reponse ? 'Mettre à jour' : 'Publier la réponse') + '</button></form></details>' : '') +
+      '<div class="av-gestes">' + (x.statut !== 'publie' ? '<button type="button" class="btn petit noir" data-action="av-publier" data-id="' + x.id + '">Publier</button>' : '') +
+      (x.statut !== 'refuse' ? '<label class="champ av-motif"><span class="sr-only">Motif</span><select data-av-motif="' + x.id + '"><option value="">' + (x.statut === 'publie' ? 'Retirer pour ce motif…' : 'Refuser pour ce motif…') + '</option>' + Object.keys(a.motifs).map((k) => '<option value="' + k + '">' + esc(a.motifs[k].charAt(0).toUpperCase() + a.motifs[k].slice(1)) + '</option>').join('') + '<option value="__supprimer">Suppression demandée par son auteur</option></select></label>' : '') + '</div></li>'; }).join('') + '</ul>';
+    z.innerHTML = h + (S.b && S.b.url ? '<p class="petit"><a href="' + esc(S.b.url) + 'avis/" target="_blank" rel="noopener">Voir la page « Avis clients » de la boutique</a></p>' : '') + '<p class="petit doux">Un avis ne se refuse ni ne se retire parce qu\'il est négatif : seulement pour un des motifs de la liste, et son auteur reçoit ce motif par email. La page « Avis clients » de la boutique explique ces règles aux visiteurs (c\'est une obligation du Code de la consommation).</p></div>';
+  }
+  async function agirAvis(op, corps, okTexte) {
+    try { const r = await agir(op, corps); S.avis.d = r.avis; if (S.b) S.b.avis_a_lire = r.avis.a_verifier; majOnglets(); rendreAvis(); toast(typeof okTexte === 'function' ? okTexte(r) : okTexte, 'ok'); }
+    catch (x) { toast(x.message, 'ko'); }
   }
   function attenteEquipe(t) { return '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>' + esc(t) + '</p></div>'; }
   function barreEnregistrer(action) { return '<div class="barre-enregistrer"><span class="doux" data-etat-sauve>Modifications non enregistrées</span><button type="button" class="btn" data-action="annuler-edition">Annuler</button><button type="button" class="btn noir" data-action="' + action + '">Enregistrer</button></div>'; }
@@ -1191,6 +1221,7 @@
       catch (x) { toast(x.message, 'ko'); if (bt.isConnected) bt.disabled = false; }
       return;
     }
+    if (t === 'av-repondre') return agirAvis('avis_repondre', { avis: Number(f.dataset.id), texte: f.texte.value.trim() }, f.texte.value.trim() ? 'Réponse enregistrée : elle paraît sous l\'avis' : 'Réponse retirée');
     if (t === 'rb-faire') {
       const idC = Number(f.dataset.id), reste = Number(f.dataset.reste), c0 = (S.commandes || []).find((x) => x.id === idC) || {};
       const centimes = Math.round(Number(String(f.montant.value).replace(/[\s\u00a0\u202f€]/g, '').replace(',', '.')) * 100);
@@ -1285,6 +1316,21 @@
       try { const r = await agir('videos_auto', { actif: e.target.checked }); S.d.moi.videos_auto = r.videos_auto; toast(r.videos_auto ? 'Kenza préparera les pubs sans attendre' : 'Kenza attendra ton accord', 'ok'); }
       catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
       return;
+    }
+    if (e.target.matches('[data-av-demande]')) {
+      const t0 = e.target;
+      if (t0.checked && !(await confirmer('Demander un avis après chaque livraison ?', 'Cinq jours après la livraison, chaque client reçoit un email, entre 9 h et 19 h, avec son lien personnel pour noter son achat. Un seul email par commande, jamais de relance, aucune contrepartie. Les avis paraissent sur la boutique dès leur dépôt, bons ou moins bons.', 'Allumer'))) { t0.checked = false; return; }
+      try { const r = await agir('avis_demande', { actif: t0.checked }); if (S.avis && S.avis.d) S.avis.d.demande = r.demande; toast(r.demande ? 'Les clients recevront leur lien d\'avis après la livraison' : 'Plus de demande d\'avis par email', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-av-motif]')) {
+      const t0 = e.target, motif = t0.value, idA = Number(t0.dataset.avMotif), x0 = (((S.avis || {}).d || {}).liste || []).find((y) => y.id === idA);
+      if (!motif || !x0) return;
+      const suppr = motif === '__supprimer', libelle = suppr ? 'suppression demandée par son auteur' : S.avis.d.motifs[motif];
+      const oui = await confirmer(suppr ? 'Supprimer cet avis ?' : x0.statut === 'publie' ? 'Retirer cet avis de la boutique ?' : 'Refuser cet avis ?', suppr ? 'L\'avis de ' + (x0.auteur || 'ce client') + ' est retiré de la boutique et son texte effacé. À faire seulement si son auteur te l\'a demandé.' : 'Motif : ' + libelle + '. ' + (x0.auteur || 'Le client') + ' reçoit un email qui lui dit ce motif, et peut corriger son avis. Un avis ne se retire jamais parce qu\'il est négatif.', suppr ? 'Supprimer' : x0.statut === 'publie' ? 'Retirer l\'avis' : 'Refuser l\'avis', true);
+      if (!oui) { t0.value = ''; return; }
+      return agirAvis('avis_moderer', suppr ? { avis: idA, action: 'supprimer' } : { avis: idA, action: 'refuser', motif }, (r) => suppr ? 'Avis supprimé' : 'Avis non publié' + (r.email ? ' · email à son auteur : ' + r.email : ''));
     }
     if (e.target.matches('[data-pi-retard]')) {
       const t0 = e.target;
@@ -1401,6 +1447,7 @@
       return;
     }
     if (act === 'retard-prevenir') return prevenirRetardUi([Number(a.dataset.id)], a, chargerCommandes);
+    if (act === 'av-publier') return agirAvis('avis_moderer', { avis: Number(a.dataset.id), action: 'publier' }, 'Avis publié : il apparaît sur la boutique dans quelques minutes');
     if (act === 'rb-lire') return agirAppro('remboursement_lire', { commande: Number(a.dataset.id) }, a);
     if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
     if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
