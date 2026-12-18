@@ -4417,5 +4417,58 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await assert.rejects(CH11.reprendre(db, Object.assign({}, b, { statut: 'pause', chaine: Object.assign({}, b.chaine, { pub_google: fait(0.1, '') }), dossier: Object.assign({}, b.dossier, { pub_google: { groupes: [] } }) })), /Remets la boutique en ligne/);
   }
 
+  /* 12. Une boutique ne vend que les prises de ses pays. La boutique Moufli (France seulement) montrait « Prise : US / EU /
+        UK », la prise américaine cochée d'office : un client pressé recevait un appareil qu'il ne peut pas brancher. Les
+        variantes vendues se calculent à un seul endroit (K.variantesVendues), pour la vitrine, la caisse, Sami et Basile. */
+  {
+    const g = (o, vs) => ({ option: o, valeurs: vs.map((n) => ({ nom: n, couleur: null, image: null })) });
+    const bx = (vars, pays) => ({ produit: { variantes: vars }, reglages: pays ? { pays } : {} });
+    const noms = (x) => x.map((gr) => gr.option + ':' + gr.valeurs.map((v) => v.nom).join('/')).join(' | ');
+    const vendues = (vars, pays) => noms(K.variantesVendues(bx(vars, pays)));
+    egal([vendues([g('Couleur', ['Beige', 'Gris']), g('Prise', ['US', 'EU', 'UK'])]), vendues([g('Prise', ['US', 'EU', 'UK'])], ['IE']), vendues([g('Prise', ['US', 'EU', 'UK'])], ['FR', 'IE'])],
+      ['Couleur:Beige/Gris | Prise:EU', 'Prise:UK', 'Prise:EU/UK'], 'en France la prise européenne seule ; en Irlande la britannique ; les deux pays, les deux prises');
+    egal([vendues([g('Modèle', ['EU plug', 'US plug', 'UK plug', 'AU plug'])]), vendues([g('Type de prise', ['Prise européenne', 'Prise américaine', 'Prise anglaise'])]), vendues([g('Plug Type', ['EU 220V', 'US 110V'])])],
+      ['Modèle:EU plug', 'Type de prise:Prise européenne', 'Plug Type:EU 220V'], 'reconnue par le nom de l\'option, ou quand toutes les valeurs sont des normes de prise');
+    egal([vendues([g('Couleur', ['US Navy', 'Bleu EU']), g('Pointure', ['EU 38', 'EU 39', 'US 7']), g('Taille', ['S', 'M'])]), vendues([g('Prise', ['US', 'UK', 'USB, sans prise'])]), vendues([g('Prise', ['EU'])]), K.variantesVendues({}).length],
+      ['Couleur:US Navy/Bleu EU | Pointure:EU 38/EU 39/US 7 | Taille:S/M', 'Prise:USB, sans prise', 'Prise:EU', 0], 'une couleur ou une pointure ne sont pas des prises ; une valeur sans norme reconnue reste');
+    egal([K.prisesManquantes(bx([g('Prise', ['US', 'UK'])])), vendues([g('Prise', ['US', 'UK'])]), K.prisesManquantes(bx([g('Prise', ['US', 'EU'])])), K.prisesManquantes(bx([g('Couleur', ['Noir', 'Blanc'])])), K.prisesManquantes(bx([g('Prise', ['US', 'UK'])], ['IE']))],
+      [{ option: 'Prise', prises: ['US', 'UK'], voulues: ['EU'] }, 'Prise:US/UK', null, null, null], 'aucune prise des pays de vente : le groupe reste entier, et c\'est dit');
+    // la boutique en ligne, avec le choix de prise du fournisseur en plus de ses couleurs
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const produitAvant = b.produit;
+    await db.update('hq_boutiques', { produit: Object.assign({}, b.produit, { variantes: b.produit.variantes.filter((x) => x.option === 'Couleur').concat([g('Prise', ['US', 'EU', 'UK'])]) }) }, { eq: { id } });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const c12 = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const ctx12 = PUB.contexteLive(b, 'comptoir-boutiques.vercel.app', await PUB.vendeurDe(db, c12), { cle: 'sk_test_x', mode: 'test' });
+    const pages12 = VT.rendre(b, ctx12), accueil12 = pages12.find((f) => f.chemin === 'index.html').contenu;
+    const D12 = JSON.parse(accueil12.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/)[1]);
+    egal([D12.var.map((x) => x.o + ':' + x.v.map((v) => v.n).join('/')), /<legend>Couleur : /.test(accueil12), /<legend>Prise/.test(accueil12), /name="v0"/.test(accueil12), /name="v1"/.test(accueil12), /value="US"|value="UK"|>US<|>UK</.test(accueil12)],
+      [['Couleur:Noir/Crème', 'Prise:EU'], true, false, true, false, false], 'la vitrine : un seul choix (la couleur) ; la prise européenne part avec la commande sans être un choix, les autres n\'existent pas');
+    const flux12 = pages12.find((f) => f.chemin === 'flux/google.xml').contenu;
+    egal([(flux12.match(/<item>/g) || []).length, /<g:color>/.test(flux12)], [2, true], 'le flux Google Shopping : un article par couleur (la prise unique n\'en fait plus un produit à deux options)');
+    // Sami relie deux combinaisons, pas six
+    egal(require('../lib/comptoir/equipe/appro').combinaisons(b).map((x) => x.cle), ['Couleur=Noir|Prise=EU', 'Couleur=Crème|Prise=EU'], 'les combinaisons à relier au fournisseur : les deux couleurs en prise européenne');
+    // la caisse refuse une prise qui n'est pas vendue, même demandée à la main
+    const ventesAvant = K.reglagesDe(b).ventes;
+    await db.update('hq_boutiques', { reglages: Object.assign({}, b.reglages, { ventes: true }) }, { eq: { id } });
+    r = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir', Prise: 'US' } }] });
+    const refus12 = r.code;
+    r = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir', Prise: 'EU' } }] });
+    egal([refus12, r.code, !!(r.d && r.d.url)], [400, 200, true], 'la caisse : la prise américaine est refusée, l\'européenne passe');
+    const cmd12 = (await db.select('hq_commandes', { eq: { boutique_id: id }, order: 'id.desc', limit: 1 }))[0];
+    egal(cmd12.lignes[0].variante, { Couleur: 'Noir', Prise: 'EU' }, 'la commande porte sa prise');
+    await db.remove('hq_commandes', { eq: { id: cmd12.id } });
+    await db.update('hq_boutiques', { reglages: Object.assign({}, b.reglages, { ventes: ventesAvant }) }, { eq: { id } });
+    // Basile ne lit que ce qui se vend ; Rose bloque un produit qui n'a aucune prise des pays de vente
+    const AG12 = require('../lib/comptoir/agents');
+    const nA = CLAUDE.appels.length;
+    await AG12.textes(db, c12, b, {});
+    const brief12 = CLAUDE.appels[nA].prompt;
+    vrai(/"option":"Prise","valeurs":\["EU"\]/.test(brief12) && !/"US"|"UK"/.test(brief12), 'le brief de Basile ne cite que la prise vendue');
+    const bloque12 = AG12.verifier(Object.assign({}, b, { produit: Object.assign({}, b.produit, { variantes: [g('Prise', ['US', 'UK'])] }) }), await PUB.vendeurDe(db, c12)).filter((x) => x.niveau === 'bloquant').map((x) => x.texte);
+    egal([bloque12.length, /n'existe qu'en prise US, UK/.test(bloque12[0] || ''), /prise européenne \(EU\)/.test(bloque12[0] || ''), AG12.verifier(b, await PUB.vendeurDe(db, c12)).some((x) => /prise/.test(x.texte))], [1, true, true, false], 'un produit sans prise européenne ne se met pas en vente en France, et la raison est dite');
+    await db.update('hq_boutiques', { produit: produitAvant }, { eq: { id } });
+  }
+
   console.log('Comptoir : ' + OK + ' vérifications passées.');
 })().catch((e) => { console.error(e); process.exit(1); });
