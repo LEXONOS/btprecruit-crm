@@ -266,7 +266,7 @@ async function lecture(req, res, db, q) {
     const fils = liste.filter((m) => !m.fil).map((r) => SAV.resumeFil(r, suites[r.id], noms[r.boutique_id]));
     const rang = (f) => (f.statut === 'clos' ? 3 : f.attend ? (f.urgence === 'haute' ? 0 : 1) : 2);
     fils.sort((x, y) => rang(x) - rang(y) || Date.parse(y.dernier_le) - Date.parse(x.dernier_le));
-    return json(res, 200, { fils: fils.slice(0, 200), categories: SAV.CATEGORIES, boite: MAIL.branchee(), auto: !!(c.reglages || {}).comptoir_sav_auto, attente: fils.filter((f) => f.attend).length });
+    return json(res, 200, { fils: fils.slice(0, 200), categories: SAV.CATEGORIES, boite: MAIL.branchee(), auto: !!(c.reglages || {}).comptoir_sav_auto, prevenir: (c.reglages || {}).comptoir_sav_prevenir !== false, attente: fils.filter((f) => f.attend).length });
   }
   // Un fil entier : ses messages, les faits qu'Alma a sous les yeux, son tri et son brouillon
   if (q.op === 'fil') {
@@ -531,6 +531,11 @@ async function action(req, res, db, e) {
       return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: x && (x.boite || x.cle) ? x.message : court(x.message, 300), boite: !!(x && x.boite) });
     }
   }
+  if (op === 'sav_prevenir') {
+    const actif = e.actif !== false;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_sav_prevenir: actif }), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, prevenir: actif });
+  }
   if (op === 'sav_auto') {
     const actif = e.actif === true;
     await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_sav_auto: actif }), journal: C.ligneJournal(c, actif ? 'Service client : Alma répond seule aux questions simples' : 'Service client : Alma prépare, Louis envoie'), updated_at: iso() }, { eq: { id: c.id } });
@@ -719,7 +724,7 @@ async function prevenirExpedition(db, b, cmd) {
     (sv.numero ? '\n\nNuméro de suivi : ' + sv.numero + (sv.transporteur ? ' (' + sv.transporteur + ')' : '') + (sv.url ? '\nSuivre le colis : ' + sv.url : '') : '') +
     '\n\nVous changez d\'avis ? Vous avez ' + K.reglagesDe(b).retours_jours + ' jours après la réception pour vous rétracter' + (base ? ', en ligne : ' + base + 'retractation/' : ', en répondant à cet email') + '.' +
     '\n\nUne question ? Répondez simplement à cet email.\n\n' + nom;
-  await M.envoyer({ to: email, subject: 'Votre commande ' + cmd.numero + ' est partie', text: texteMail, nom, replyTo: K.reglagesDe(b).email || undefined, transactionnel: true });
+  await M.envoyer({ to: email, subject: 'Votre commande ' + cmd.numero + ' est partie', text: texteMail, nom, transactionnel: true, messageId: SAV.idMessage(M, b.id, 'c' + cmd.id) });
   return 'envoyé';
 }
 

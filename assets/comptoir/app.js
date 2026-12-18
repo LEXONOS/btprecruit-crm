@@ -835,6 +835,7 @@
     if (!z || !S.sav) return;
     const d = S.sav;
     const tete = '<label class="interrupteur sav-auto"><input type="checkbox" data-sav-auto' + (d.auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Alma répond seule aux questions simples <span class="doux">(où est ma commande, question avant achat), quand tout est vérifié. Le reste t\'attend toujours.</span></span></label>' +
+      '<label class="interrupteur sav-auto"><input type="checkbox" data-sav-prevenir' + (d.prevenir !== false ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Me prévenir par email quand un client attend <span class="doux">avec son message et la réponse préparée. Douze emails par jour au plus.</span></span></label>' +
       (d.boite ? '' : '<p class="petit rouge-texte">La boîte mail de la tour n\'est pas branchée (HQ_MAIL_USER et HQ_MAIL_PASS dans Vercel) : Alma prépare les réponses, tu les envoies depuis ta boîte.</p>');
     if (!d.fils.length) { z.innerHTML = tete + '<div class="vide"><p>Aucun message pour l\'instant. Ce que tes clients écrivent depuis la page Contact de tes boutiques, ou en répondant à tes emails, arrive ici.</p></div>'; return; }
     z.innerHTML = tete + '<ul class="fils">' + d.fils.map(ligneFil).join('') + '</ul>';
@@ -984,6 +985,12 @@
     if (e.target.matches('[data-videos-auto]')) {
       try { const r = await agir('videos_auto', { actif: e.target.checked }); S.d.moi.videos_auto = r.videos_auto; toast(r.videos_auto ? 'Kenza préparera les pubs sans attendre' : 'Kenza attendra ton accord', 'ok'); }
       catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-sav-prevenir]')) {
+      const t0 = e.target;
+      try { const r = await agir('sav_prevenir', { actif: t0.checked }); if (S.sav) S.sav.prevenir = r.prevenir; toast(r.prevenir ? 'Tu seras prévenu par email' : 'Plus d\'email : les messages t\'attendent ici', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
       return;
     }
     if (e.target.matches('[data-sav-auto]')) {

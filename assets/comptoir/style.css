@@ -594,7 +594,8 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 @media (max-width: 560px) { .rx-calendrier li { grid-template-columns: 1fr; gap: 2px; } .rx-nom { flex-basis: 100%; } }
 
 /* ── Alma, le service client : les conversations, les faits, la réponse à relire ── */
-.sav-auto { align-items: flex-start; padding: 0 0 14px; font-weight: 560; line-height: 1.4; border-bottom: 1px solid var(--ligne); margin-bottom: 4px; }
+.sav-auto { align-items: flex-start; padding: 0 0 12px; font-weight: 560; line-height: 1.4; }
+.sav-auto + .sav-auto { padding-bottom: 14px; border-bottom: 1px solid var(--ligne); margin-bottom: 4px; }
 .sav-auto .glissiere { flex: 0 0 38px; margin-top: 1px; }
 .sav-auto .doux { font-weight: 450; }
 .fils { list-style: none; margin: 0; padding: 0; display: grid; }

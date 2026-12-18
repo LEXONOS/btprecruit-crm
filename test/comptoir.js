@@ -929,6 +929,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('POST', { op: 'commande', commande: 1, statut: 'expediee', suivi: { numero: 'LP123FR', transporteur: 'La Poste', url: 'javascript:alert(1)' } });
   egal([r.code, r.d.email, r.d.commande.suivi.url], [200, 'envoyé', ''], 'expédiée : le client est prévenu, un lien douteux est retiré');
   vrai(/LP123FR/.test(MAILS[MAILS.length - 1].raw), 'l\'email d\'expédition porte le suivi');
+  vrai(new RegExp('^Message-ID: <cpt\\.' + id + '\\.c1\\.[a-f0-9]{12}@', 'mi').test(MAILS[MAILS.length - 1].raw) && !/^Reply-To:/mi.test(MAILS[MAILS.length - 1].raw) && !/^Reply-To:/mi.test(MAILS[0].raw),
+    'les emails de commande portent la commande dans leur identifiant et n\'envoient pas la réponse ailleurs : elle revient à Alma');
   r = await client({ op: 'suivi', boutique: 'lumo', email: 'camille@exemple.fr', numero: 'LUM-1001' });
   vrai(r.d.commande.etapes[2].fait && /LP123FR/.test(r.d.commande.etapes[2].detail), 'le suivi montre le numéro du colis');
   r = await client({ op: 'contact', boutique: 'lumo', nom: 'Camille', email: 'camille@exemple.fr', sujet: 'Ma commande', message: 'Bonjour, livrable avant Noël ?', commande: 'LUM-1001' });
@@ -944,6 +946,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const racineDe = (fid) => db.one('hq_comptoir_messages', { eq: { id: fid } });
     let fils = await filsDe();
     const f1 = fils[0].id, nMails = MAILS.length;
+    // (les emails qui préviennent Louis ont leur bloc à la fin du chapitre : ici on ne compte que ce qui part aux clients)
+    await api('POST', { op: 'sav_prevenir', actif: false });
     // dans la ville : une conversation à trier, Alma est au travail
     const VIa = require('../lib/comptoir/ville');
     egal((await VIa.etat(db)).agents.find((a) => a.name === 'Alma').status, 'working', 'un message arrive : Alma est au travail dans la ville');
@@ -1068,6 +1072,67 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([(await api('GET', { op: 'fil', id: f1 })).code, (await api('POST', { op: 'sav_envoyer', fil: f1, texte: 'Bonjour, je réponds à ta place.' })).code, (await api('GET', { op: 'messages' })).d.fils.length], [404, 404, 0], 'un autre compte ne lit ni n\'écrit dans les conversations de Louis');
     COOKIE = cookieLouis;
     vrai(autreC && true, 'compte de contrôle créé');
+    // Louis est prévenu par email quand une conversation l'attend : une fois par message du client, avec le message et la réponse préparée
+    {
+      const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+      const regl = Object.assign({}, cL.reglages); delete regl.comptoir_sav_prevenir;
+      await db.update('hq_createurs', { reglages: regl }, { eq: { id: cL.id } });
+      egal((await api('GET', { op: 'messages' })).d.prevenir, true, 'prévenir Louis : allumé au départ');
+      const auComptoir = () => MAILS.filter((m) => m.o.nom === 'Le Comptoir' && /attend|Urgent/.test(m.o.subject));
+      const n0 = auComptoir().length, tous0 = MAILS.length;
+      await client({ op: 'contact', boutique: 'lumo', nom: 'Sarah Lopez', email: 'sarah@exemple.fr', sujet: 'Retour', message: 'Bonjour, la lampe ne me convient pas, je voudrais la renvoyer.' }, '93.2.6.1');
+      CLAUDE.sav = 'retour';
+      let tp = await SAV.tick(db, Date.now() + 120000);
+      CLAUDE.sav = null;
+      const avis = auComptoir()[auComptoir().length - 1];
+      egal([tp.prevenus, auComptoir().length - n0, MAILS.length - tous0, avis.o.to, avis.o.subject], [1, 1, 1, 'contact@novalem.test', 'Un client attend : Sarah Lopez, retour ou rétractation (Lumo)'],
+        'une demande de retour attend Louis : il reçoit un email (et le client rien), à l\'adresse du vendeur');
+      vrai(/je voudrais la renvoyer/.test(avis.o.text) && /La réponse qu'Alma a préparée :/.test(avis.o.text) && /Pourquoi elle t'attend :/.test(avis.o.text) && /https:\/\/[^\s]+\/comptoir#\/messages/.test(avis.o.text) && !/—|–/.test(avis.o.text), 'l\'email porte le message du client, la réponse préparée, la raison et le lien vers la page Messages');
+      tp = await SAV.tick(db, Date.now() + 120000);
+      const fSarah = (await filsDe()).find((x) => x.email === 'sarah@exemple.fr').id;
+      await api('POST', { op: 'sav_preparer', fil: fSarah, consigne: 'Propose le renvoi à nos frais.' });
+      egal([tp.prevenus || 0, auComptoir().length - n0], [0, 1], 'une fois par message du client : ni au passage suivant, ni quand Louis fait refaire le brouillon');
+      // Louis répond, la cliente réécrit par email : un nouvel avis
+      await api('POST', { op: 'sav_envoyer', fil: fSarah, texte: 'Bonjour Sarah,\n\nVoici la marche à suivre pour le retour.' });
+      const midS = (MAILS[MAILS.length - 1].raw.match(/^Message-ID: (<[^>]+>)/mi) || [])[1];
+      emailRecu({ de: 'sarah@exemple.fr', nom: 'Sarah Lopez', sujet: 'Re: Retour', reponseA: midS, texte: 'Merci. Et le remboursement arrive quand ?' });
+      CLAUDE.sav = 'retour';
+      tp = await SAV.tick(db, Date.now() + 120000);
+      CLAUDE.sav = null;
+      egal([tp.ranges, tp.prevenus, auComptoir().length - n0, /remboursement arrive quand/.test(auComptoir()[auComptoir().length - 1].o.text)], [1, 1, 2, true], 'elle réécrit par email : Louis est prévenu de ce nouveau message');
+      // ce qu'Alma envoie seule ne prévient pas ; un indésirable non plus ; le réglage éteint non plus
+      await api('POST', { op: 'sav_auto', actif: true });
+      await client({ op: 'contact', boutique: 'lumo', nom: 'Tom', email: 'tom@exemple.fr', message: 'Bonjour, la lampe se recharge comment ?' }, '93.2.6.2');
+      tp = await SAV.tick(db, Date.now() + 120000);
+      await api('POST', { op: 'sav_auto', actif: false });
+      CLAUDE.sav = 'spam';
+      await client({ op: 'contact', boutique: 'lumo', email: 'pub@agence.test', message: 'Augmentez vos ventes avec nos 500 liens.' }, '93.2.6.3');
+      const tp2 = await SAV.tick(db, Date.now() + 120000);
+      CLAUDE.sav = null;
+      egal([tp.envoyes, tp.prevenus || 0, tp2.prevenus || 0, auComptoir().length - n0], [1, 0, 0, 2], 'ce qu\'Alma envoie seule ne dérange pas Louis, un indésirable non plus');
+      r = await api('POST', { op: 'sav_prevenir', actif: false });
+      await client({ op: 'contact', boutique: 'lumo', nom: 'Zoé', email: 'zoe.c@exemple.fr', message: 'Bonjour, je veux renvoyer mon colis.' }, '93.2.6.4');
+      CLAUDE.sav = 'retour';
+      tp = await SAV.tick(db, Date.now() + 120000);
+      egal([r.d.prevenir, tp.traites, tp.prevenus || 0, auComptoir().length - n0], [false, 1, 0, 2], 'réglage éteint : la conversation attend dans le Comptoir, sans email');
+      // douze par jour au plus ; un urgent passe quand même
+      await api('POST', { op: 'sav_prevenir', actif: true });
+      const racines = await db.select('hq_comptoir_messages', { eq: { createur_id: cL.id }, is: { fil: null } });
+      const gardes = racines.map((x) => [x.id, x.sav, x.updated_at]);
+      for (const x of racines.slice(0, 12)) await db.update('hq_comptoir_messages', { sav: Object.assign({}, x.sav || {}, { prevenu_le: new Date().toISOString() }), updated_at: new Date().toISOString() }, { eq: { id: x.id } });
+      const factices = [];
+      for (let k = racines.length; k < 12; k++) factices.push((await db.insert('hq_comptoir_messages', { boutique_id: id, createur_id: cL.id, email: 'ancien' + k + '@exemple.fr', texte: 'Un ancien message.', statut: 'clos', sav: { categorie: 'autre', prevenu_le: new Date().toISOString() }, updated_at: new Date().toISOString() }))[0].id);
+      await client({ op: 'contact', boutique: 'lumo', nom: 'Max', email: 'max@exemple.fr', message: 'Bonjour, je veux renvoyer la lampe.' }, '93.2.6.5');
+      tp = await SAV.tick(db, Date.now() + 120000);
+      await client({ op: 'contact', boutique: 'lumo', nom: 'Rita', email: 'rita@exemple.fr', message: 'Toujours rien reçu, je fais opposition à ma banque et je porte plainte.' }, '93.2.6.6');
+      const tp3 = await SAV.tick(db, Date.now() + 120000);
+      CLAUDE.sav = null;
+      const urgent = auComptoir()[auComptoir().length - 1];
+      egal([tp.prevenus || 0, tp3.prevenus, /^Urgent : Rita/.test(urgent.o.subject)], [0, 1, true], 'douze emails par jour au plus ; une menace de litige passe quand même, marquée urgente');
+      for (const [gid, gsav, gle] of gardes) await db.update('hq_comptoir_messages', { sav: gsav, updated_at: gle }, { eq: { id: gid } });
+      for (const fid of factices) await db.remove('hq_comptoir_messages', { eq: { id: fid } });
+      await api('POST', { op: 'sav_prevenir', actif: false });
+    }
     // la boîte de la tour n'est ouverte que si quelqu'un peut répondre : aucun email du Comptoir parti depuis 45 jours, la relève se repose
     {
       const envoyes = await db.select('hq_comptoir_messages', { eq: { sens: 'envoye' } }), cmds = await db.select('hq_commandes', {});
