@@ -143,6 +143,7 @@ function sortieDe(outil, prompt) {
     return { categorie: 'suivi', resume: 'Demande si sa commande arrive avant Noël', urgence: 'normale', langue: 'fr', besoin_louis: false, a_faire: [], sujet: 'Votre commande ' + cmd.numero,
       reponse: 'Bonjour Camille,\n\nVotre commande ' + cmd.numero + ' est ' + cmd.etat.toLowerCase() + (cmd.suivi ? '. Son numéro de suivi est ' + cmd.suivi.numero : '') + '.' + (cmd.livraison_annoncee ? ' La livraison est annoncée ' + cmd.livraison_annoncee + '.' : '') + '\n\nVous pouvez la suivre ici : ' + f.liens.suivi };
   }
+  if (outil === 'variantes_fournisseur') return { correspondances: [{ cle: 'Couleur=Noir', vid: 'V1001' }, { cle: 'Couleur=' + (CLAUDE.variante2 || 'Crème'), vid: CLAUDE.vidFaux ? 'V9999' : 'V1002' }, { cle: 'Couleur=Fuchsia', vid: 'V1001' }] };
   if (outil === 'legendes_reseaux') return { pubs: [1, 2, 3].map((n) => ({
     n,
     tiktok: { texte: n === 1 ? 'Lis la nuit sans réveiller personne 😴. Seulement 9,90 € ce soir ! Lien en bio.' : 'La lampe qui se pince sur ton livre. Lien en bio.', hashtags: ['#lecture', 'lampedelecture', 'fyp', 'booktok', 'livres', 'nuit', 'trop'] },
@@ -287,7 +288,7 @@ UPP.forcer(async (url, o) => {
 });
 
 // CJ Dropshipping : un jeton, une recherche, une variante en stock en Allemagne, le port depuis la Chine et l'Allemagne
-const CJX = { appels: [] };
+const CJX = { appels: [], commandes: new Map(), creations: [], paiements: [], paiementsGeneres: 0, solde: 50, panne: {}, deux: false, hausse: 0 };
 CJ.forcer(async (url, o) => {
   const u = new URL(url), p = u.pathname.replace('/api2.0/v1', '');
   CJX.appels.push(p);
@@ -295,8 +296,65 @@ CJ.forcer(async (url, o) => {
   if (p === '/authentication/getAccessToken') { const b = JSON.parse(o.body); return /^CJ0+@api@/.test(b.apiKey) ? ok({ accessToken: 'jeton-cj-test', accessTokenExpiryDate: '2027-01-01' }) : repJson(200, { code: 1600001, result: false, message: 'Invalid API key', data: null }); }
   if (o.headers['CJ-Access-Token'] !== 'jeton-cj-test') return repJson(200, { code: 1600001, result: false, message: 'Invalid token', data: null });
   if (p === '/product/listV2') return ok({ content: [{ productList: [{ id: 'P1001', nameEn: 'Clip Book Light Rechargeable', sku: 'CJLA1', bigImage: 'https://cf.cjdropshipping.com/p1.jpg', sellPrice: '4.00', nowPrice: '4.00', listedNum: 2310, totalVerifiedInventory: 900 }] }] });
-  if (p === '/product/query') return ok({ productNameEn: 'Clip Book Light Rechargeable', productWeight: 120, variants: [{ vid: 'V1001', variantNameEn: 'Black', variantSellPrice: 4.0, variantWeight: 120, inventories: [{ countryCode: 'CN', totalInventory: 500 }, { countryCode: 'DE', totalInventory: 80 }] }] });
-  if (p === '/logistic/freightCalculate') { const b = JSON.parse(o.body); return ok(b.startCountryCode === 'DE' ? [{ logisticName: 'DHL DE', logisticPrice: 4.2, logisticAging: '3-6' }] : [{ logisticName: 'CJPacket', logisticPrice: 3.5, logisticAging: '8-15' }, { logisticName: 'Express', logisticPrice: 12, logisticAging: '5-8' }]); }
+  if (p === '/product/query') return ok({ productNameEn: 'Clip Book Light Rechargeable', productWeight: 120, variants: [{ vid: 'V1001', variantNameEn: 'Black', variantSellPrice: CJX.prixNoir || 4.0, variantWeight: 120, inventories: [{ countryCode: 'CN', totalInventory: 500 }, { countryCode: 'DE', totalInventory: 80 }] }]
+    .concat(CJX.deux ? [{ vid: 'V1002', variantNameEn: 'Cream White', variantSellPrice: 4.5, variantWeight: 120, inventories: [{ countryCode: 'CN', totalInventory: 300 }] }] : []) });
+  const refus = (code, message) => repJson(200, { code, result: false, success: false, message, data: null });
+  const corps = o.body ? JSON.parse(o.body) : {};
+  const trouver = (id) => Array.from(CJX.commandes.values()).find((x) => x.orderNumber === id || x.orderId === id || x.code === id);
+  if (p === '/shopping/order/createOrderV2') {
+    CJX.creations.push(corps);
+    const deja = CJX.commandes.get(corps.orderNumber);
+    if (deja) return ['CANCELLED', 'TRASH', 'SHIPPED'].indexOf(deja.statut) >= 0 ? refus(1603003, 'orderNumber belongs to a cancelled order') : ok({ orderId: deja.orderId, orderNumber: deja.orderNumber, shipmentOrderId: null, orderStatus: deja.statut, productAmount: deja.produits, postageAmount: deja.port, iossAmount: deja.ioss, orderAmount: deja.total, actualPayment: deja.total, interceptOrderReasons: [] });
+    if (CJX.panne.creer) { const x = CJX.panne.creer; CJX.panne.creer = null; if (x === 'injoignable') throw new Error('ECONNRESET'); return refus(x, 'System busy'); }
+    for (const k of ['orderNumber', 'shippingCountryCode', 'shippingCountry', 'shippingCity', 'shippingCustomerName', 'shippingAddress', 'logisticName', 'fromCountryCode']) if (!corps[k]) return refus(1600300, 'Param error: ' + k);
+    if (corps.payType !== 3) return refus(1600300, 'payType');
+    const n = CJX.commandes.size + 1, prix = { V1001: CJX.prixNoir || 4.0, V1002: 4.5 }, port = { CJPacket: 3.5, Express: 12, 'DHL DE': 4.2 }[corps.logisticName];
+    if (port == null) return refus(1605000, 'Logistic not found.');
+    const produits = Math.round(corps.products.reduce((t, l) => t + (prix[l.vid] || 0) * l.quantity, 0) * 100) / 100;
+    const ioss = corps.iossType === 3 ? Math.round((produits + port) * 20) / 100 : 0;
+    const c2 = { orderNumber: corps.orderNumber, orderId: '2107111000' + (18000 + n), code: (corps.isSandbox ? 'SD' : 'DP') + '26121800000' + n, statut: 'CREATED', produits, port, ioss, total: Math.round((produits + port + ioss) * 100) / 100, bac: corps.isSandbox === 1, corps, suivi: null };
+    CJX.commandes.set(corps.orderNumber, c2);
+    return ok({ orderId: c2.orderId, orderNumber: c2.orderNumber, shipmentOrderId: null, payId: null, orderStatus: 'CREATED', productAmount: produits, postageAmount: port, iossAmount: ioss, iossTaxHandlingFee: 0, orderAmount: c2.total, actualPayment: c2.total, logisticsMiss: false, interceptOrderReasons: corps.shippingCity === 'Interdit' ? [{ message: 'Address intercepted' }] : [] });
+  }
+  if (p === '/shopping/order/getOrderDetail') {
+    if (CJX.panne.detail) { CJX.panne.detail = null; throw new Error('ETIMEDOUT'); }
+    const x = trouver(u.searchParams.get('orderId'));
+    return x ? ok({ orderId: x.orderId, orderNum: x.orderNumber, cjOrderId: x.code, orderStatus: x.statut, trackNumber: x.suivi, trackingProvider: x.suivi ? 'Colissimo' : null, trackingUrl: x.suivi ? 'https://www.laposte.fr/outils/suivre-vos-envois?code=' + x.suivi : null, logisticName: x.corps.logisticName, orderAmount: x.total, productAmount: x.produits, postageAmount: x.port, isSandbox: x.bac ? 1 : 0 }) : refus(1600300, 'Param error');
+  }
+  if (p === '/shopping/order/addCart') { if (CJX.panne.panier) { const x = CJX.panne.panier; CJX.panne.panier = null; return refus(x, 'another request is running'); } const xs = corps.cjOrderIdList.map(trouver).filter(Boolean); xs.forEach((x) => { if (x.statut === 'CREATED') x.statut = 'IN_CART'; }); return ok({ successCount: xs.length, addSuccessOrders: xs.map((x) => x.code), interceptOrders: [] }); }
+  if (p === '/shopping/order/addCartConfirm') { const xs = corps.cjOrderIdList.map(trouver).filter(Boolean); if (!xs.length) return ok({ result: 3 }); xs.forEach((x) => { x.statut = 'UNPAID'; x.envoi = x.envoi || 'SH' + x.code.slice(2); }); return ok({ result: 0, successCount: xs.length, shipmentsId: xs[0].envoi, interceptOrders: [] }); }
+  if (p === '/shopping/order/saveGenerateParentOrder') {
+    const x = Array.from(CJX.commandes.values()).find((y) => y.envoi === corps.shipmentOrderId);
+    if (!x) return refus(1603100, 'payment not found');
+    if (CJX.panne.generer) { const r9 = CJX.panne.generer; CJX.panne.generer = null; return ok({ result: r9 }); }
+    x.payId = 'PAY' + (++CJX.paiementsGeneres);
+    if (CJX.hausse) { x.total = Math.round((x.total + CJX.hausse) * 100) / 100; CJX.hausse = 0; }
+    return ok({ result: 0, payId: x.payId, orderMoney: x.total, payExpireTime: new Date(Date.now() + 86400000).toISOString() });
+  }
+  if (p === '/shopping/pay/getBalance') return ok({ amount: CJX.solde, noWithdrawalAmount: null, freezeAmount: null });
+  if (p === '/shopping/pay/payBalanceV2') {
+    const x = Array.from(CJX.commandes.values()).find((y) => y.envoi === corps.shipmentOrderId);
+    if (!x || x.payId !== corps.payId) return refus(1603100, 'payment not found');
+    if (x.bac) return refus(1603001, 'sandbox order');
+    const panne = CJX.panne.payer; CJX.panne.payer = null;
+    if (panne === 'occupe') return refus(1006, 'another request is running');
+    if (panne === 'perdu_avant') throw new Error('ETIMEDOUT');
+    if (x.statut !== 'UNPAID') return refus(1603001, 'pay order fail, order status is not unpaid.');
+    if (CJX.solde < x.total) return refus(1604000, 'Balance is insufficient');
+    CJX.solde = Math.round((CJX.solde - x.total) * 100) / 100; x.statut = 'UNSHIPPED'; CJX.paiements.push({ numero: x.orderNumber, usd: x.total });
+    if (panne === 'perdu_apres') throw new Error('ETIMEDOUT');
+    return ok(x.envoi);
+  }
+  if (p === '/shopping/order/deleteOrder') { const x = trouver(u.searchParams.get('orderId')); if (!x || ['CREATED', 'IN_CART'].indexOf(x.statut) < 0) return refus(1600100, 'Param error'); x.statut = 'TRASH'; return ok(x.orderId); }
+  if (/^\/shopping\/sandbox\//.test(p)) {
+    const x = trouver(corps.orderId);
+    if (!x) return refus(803, 'Order not found');
+    if (!x.bac) return refus(811, 'Not a sandbox order');
+    if (p.endsWith('/simulatePay')) { x.statut = 'UNSHIPPED'; return ok(true); }
+    if (p.endsWith('/updateStatus')) { x.statut = { 400: 'UNSHIPPED', 500: 'SHIPPED', 600: 'DELIVERED', 700: 'CANCELLED' }[corps.targetStatus] || x.statut; return ok(true); }
+    if (p.endsWith('/updateTrackNumber')) { if (x.statut === 'UNPAID' || x.statut === 'CREATED') return refus(819, 'Order is unpaid'); x.suivi = corps.trackNumber; return ok(true); }
+  }
+  if (p === '/logistic/freightCalculate') { const b = JSON.parse(o.body); if (b.endCountryCode === 'GP') return ok([]); return ok(b.startCountryCode === 'DE' ? [{ logisticName: 'DHL DE', logisticPrice: 4.2, logisticAging: '3-6' }] : [{ logisticName: 'CJPacket', logisticPrice: 3.5, logisticAging: '8-15' }, { logisticName: 'Express', logisticPrice: 12, logisticAging: '5-8' }]); }
   return repJson(404, { code: 404, result: false, message: 'non simulé ' + p });
 });
 
@@ -1158,6 +1216,268 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     }
     // on range : les conversations de ce chapitre sont classées (les chapitres suivants comptent les messages)
     for (const x of await filsDe()) await api('POST', { op: 'message', message: x.id, statut: 'clos' });
+  }
+
+  /* 6 quater. Sami, l'approvisionnement : le lien avec la fiche du fournisseur, le devis, la commande, le paiement sur le
+     clic de Louis, le suivi du colis, le mode automatique sous plafond, le bac à sable */
+  {
+    const AP = require('../lib/comptoir/equipe/appro');
+    const acheter = async (lignes, qui, reel) => {
+      await client({ op: 'commander', boutique: 'lumo', lignes });
+      const sid = Array.from(ST.sessions.keys()).pop();
+      payer(sid, qui);
+      await client({ op: 'confirmer', boutique: 'lumo', session: sid });
+      const cm = await db.one('hq_commandes', { eq: { session: sid } });
+      if (reel) await db.update('hq_commandes', { test: false }, { eq: { id: cm.id } });
+      return db.one('hq_commandes', { eq: { id: cm.id } });
+    };
+    const cmdDe = (cid) => db.one('hq_commandes', { eq: { id: cid } });
+    const vueB = async () => (await api('GET', { op: 'boutique', id })).d.boutique;
+    const noir = [{ lot: 1, qte: 2, variante: { Couleur: 'Noir' } }];
+    // au premier paiement, le passage régulier a relié tout seul la fiche retenue par le comparatif (une seule variante
+    // chez le fournisseur pour deux couleurs dans la boutique : aucune correspondance n'est devinée, rien n'est prêt)
+    let ap = (await vueB()).appro;
+    egal([ap.cle, ap.lie, ap.pid, ap.correspondance, ap.confirme, ap.pret, ap.manques.length], [true, true, 'P1001', {}, false, false, 2], 'la fiche CJ retenue par le comparatif se relie seule ; une variante pour deux couleurs : rien n\'est deviné, Louis tranche');
+    r = await api('POST', { op: 'appro_delier', id });
+    ap = r.d.boutique.appro;
+    egal([r.code, ap.lie, ap.pressentie, ap.combinaisons.map((x) => x.cle)], [200, false, 'P1001', ['Couleur=Noir', 'Couleur=Crème']], 'délié : la fiche pressentie reste proposée');
+    // relier : les variantes du fournisseur, la correspondance proposée par Claude et vérifiée par le code
+    CJX.deux = true; CLAUDE.vidFaux = true;
+    r = await api('POST', { op: 'appro_lier', id, pid: 'P1001' });
+    ap = r.d.boutique.appro;
+    egal([r.code, ap.lie, ap.variantes.map((v) => v.vid), ap.correspondance, ap.manques, ap.confirme, ap.pret], [200, true, ['V1001', 'V1002'], { 'Couleur=Noir': 'V1001' }, ['Couleur : Crème'], false, false],
+      'relié : un identifiant inventé et une variante inconnue proposés par l\'IA sont écartés, la variante sans correspondance est signalée');
+    r = await api('POST', { op: 'appro_regler', id, reglage: { confirmer: true } });
+    egal([r.code, /manque une correspondance/.test(r.d.erreur)], [409, true], 'pas de confirmation tant qu\'une variante n\'a pas sa correspondance');
+    r = await api('POST', { op: 'appro_regler', id, reglage: { auto: true } });
+    egal([r.code, /Confirme d'abord/.test(r.d.erreur)], [409, true], 'pas de mode automatique sur une correspondance que Louis n\'a pas confirmée');
+    r = await api('POST', { op: 'appro_regler', id, reglage: { correspondance: { 'Couleur=Crème': 'V1002', 'Couleur=Rouge': 'V1001', 'Couleur=Noir': 'V7777' } } });
+    egal([r.d.boutique.appro.correspondance, r.d.boutique.appro.manques], [{ 'Couleur=Noir': 'V1001', 'Couleur=Crème': 'V1002' }, []], 'Louis complète à la main : une variante ou un identifiant inconnu ne passe pas');
+    r = await api('POST', { op: 'appro_regler', id, reglage: { confirmer: true } });
+    egal([r.code, r.d.boutique.appro.confirme, r.d.boutique.appro.pret, r.d.boutique.appro.auto], [200, true, true, false], 'correspondance confirmée : la boutique est prête, le mode automatique reste éteint');
+    CLAUDE.vidFaux = false;
+
+    // une vraie commande : le devis se fait tout seul, gratuitement, sans rien créer chez le fournisseur
+    const c2 = await acheter(noir, { email: 'bruno@exemple.fr', nom: 'Bruno Petit' }, true);
+    let t = await AP.tick(db, Date.now() + 240000);
+    let cm = await cmdDe(c2.id);
+    egal([t.devis >= 1, cm.appro.etat, cm.appro.lignes, cm.appro.depuis, cm.appro.logistique, cm.appro.devis.produits_usd, cm.appro.devis.port_usd, cm.appro.devis.total_usd, cm.appro.devis.hors_tva_import, CJX.creations.length, cm.statut],
+      [true, 'pret', [{ vid: 'V1001', quantite: 2, nom: 'Black' }], 'DE', 'DHL DE', 8, 4.2, 12.2, false, 0, 'payee'], 'commande payée : deux unités noires, depuis l\'entrepôt européen retenu par le comparatif, le devis en dollars ; rien n\'est créé chez CJ');
+    vrai(/^\d+ commandes? à passer au fournisseur$/.test((await vueB()).chaine.find((x) => x.id === 'approvisionnement').note), 'la chaîne de la boutique le dit');
+    // Louis commande : créée chez CJ sans être payée, jusqu'au montant exact
+    r = await api('POST', { op: 'appro_commander', commande: c2.id });
+    const cr = CJX.creations[0];
+    egal([r.code, r.d.commande.appro.etat, r.d.commande.appro.cj.montant_usd, r.d.commande.appro.cj.ioss_usd, CJX.paiements.length, CJX.solde], [200, 'a_payer', 12.2, 0, 0, 50], 'créée chez CJ, au panier, confirmée : 12,20 $ à payer, rien n\'est débité');
+    egal([cr.orderNumber, cr.payType, cr.isSandbox, cr.shippingCountryCode, cr.shippingCountry, cr.shippingCity, cr.shippingZip, cr.shippingCustomerName, cr.shippingPhone, cr.logisticName, cr.fromCountryCode, cr.products, cr.iossType, cr.email],
+      ['CPT' + id + '-' + c2.numero, 3, 0, 'FR', 'France', 'Lyon', '69003', 'Bruno Petit', '+33600000000', 'DHL DE', 'DE', [{ vid: 'V1001', quantity: 2 }], undefined, undefined],
+      'ce que CJ reçoit : notre numéro, « créer sans payer », l\'adresse de livraison, le transport, les variantes ; pas l\'email du client, pas de TVA d\'import entre deux pays de l\'Union');
+    vrai(!/PAY1|SH26/.test(JSON.stringify(r.d.commande.appro)) && !/PAY1/.test(JSON.stringify((await api('GET', { op: 'commandes' })).d.commandes)), 'les identifiants de paiement ne sortent pas de la tour');
+    // payer : seulement le montant que Louis a sous les yeux
+    r = await api('POST', { op: 'appro_payer', commande: c2.id, montant_usd: 11.5 });
+    egal([r.code, r.d.code, CJX.paiements.length], [409, 'montant', 0], 'un autre montant que celui de CJ : rien ne part');
+    egal([(await api('POST', { op: 'appro_payer', commande: c2.id })).code, (await api('POST', { op: 'appro_payer', commande: c2.id, montant_usd: 'douze' })).code, CJX.paiements.length], [409, 409, 0], 'un montant absent ou illisible : rien ne part non plus');
+    r = await api('POST', { op: 'appro_payer', commande: c2.id, montant_usd: 12.2 });
+    cm = await cmdDe(c2.id);
+    egal([r.code, r.d.commande.appro.etat, CJX.paiements, CJX.solde, cm.statut, cm.appro.cout.usd, cm.appro.cout.eur > 9 && cm.appro.cout.eur < 13, /Payée chez CJ : 12,20 \$/.test(cm.journal[0].quoi)],
+      [200, 'payee', [{ numero: 'CPT' + id + '-' + c2.numero, usd: 12.2 }], 37.8, 'preparation', 12.2, true, true], 'payée sur son clic : un seul débit, la commande passe en préparation, le coût réel est gardé');
+    r = await api('POST', { op: 'appro_payer', commande: c2.id, montant_usd: 12.2 });
+    const r2b = await api('POST', { op: 'appro_commander', commande: c2.id });
+    egal([r.code, r2b.code, CJX.paiements.length, CJX.creations.length], [200, 200, 1, 1], 'recliquer ne paie ni ne commande deux fois');
+
+    // une couleur que l'entrepôt européen n'a pas : départ de Chine, TVA d'import par le guichet de CJ
+    const c3 = await acheter([{ lot: 1, qte: 1, variante: { Couleur: 'Crème' } }], { email: 'dora@exemple.fr', nom: 'Dora Klein' }, true);
+    // CJ ne répond pas à la création : rien n'est perdu, le même numéro repart ; puis CJ occupé au panier : on reprend où on en était
+    CJX.panne.creer = 'injoignable';
+    r = await api('POST', { op: 'appro_commander', commande: c3.id });
+    cm = await cmdDe(c3.id);
+    egal([r.code, cm.appro.etat, !!cm.appro.erreur, CJX.commandes.size], [409, 'pret', true, 1], 'CJ injoignable à la création : la commande reste à commander, avec la raison');
+    CJX.panne.panier = 1006;
+    r = await api('POST', { op: 'appro_commander', commande: c3.id });
+    cm = await cmdDe(c3.id);
+    egal([r.code, r.d.code, cm.appro.etat, !!cm.appro.cj.orderId, CJX.commandes.size], [409, 'occupe', 'creation', true, 2], 'CJ occupé au panier : la commande est créée, on reprendra au panier');
+    const nCreations = CJX.creations.length;
+    CJX.panne.generer = 9;
+    r = await api('POST', { op: 'appro_commander', commande: c3.id });
+    const cr3 = CJX.creations[CJX.creations.length - 1];
+    egal([r.code, r.d.commande.appro.etat, r.d.commande.appro.depuis, r.d.commande.appro.depuis_change, r.d.commande.appro.cj.montant_usd, r.d.commande.appro.cj.ioss_usd, CJX.creations.length - nCreations, CJX.commandes.size, cr3.fromCountryCode, cr3.iossType, cr3.logisticName],
+      [200, 'a_payer', 'CN', true, 9.6, 1.6, 0, 2, 'CN', 3, 'CJPacket'], 'on reprend sans recréer : départ de Chine pour la couleur absente d\'Europe, TVA d\'import comprise (9,60 $), un calcul repris par CJ est rejoué');
+    // le solde ne suffit pas : rien ne part ; la réponse de CJ se perd : on relit la commande, on ne rejoue rien
+    CJX.solde = 5;
+    r = await api('POST', { op: 'appro_payer', commande: c3.id, montant_usd: 9.6 });
+    egal([r.code, r.d.code, (await cmdDe(c3.id)).appro.etat, CJX.paiements.length, CJX.appels.filter((x) => x === '/shopping/pay/payBalanceV2').length], [409, 'solde', 'a_payer', 1, 1], 'solde insuffisant : dit avant même de demander le paiement');
+    CJX.solde = 40; CJX.panne.payer = 'perdu_avant';
+    r = await api('POST', { op: 'appro_payer', commande: c3.id, montant_usd: 9.6 });
+    cm = await cmdDe(c3.id);
+    egal([r.code, cm.appro.etat, /Rien n'a été débité/.test(cm.appro.erreur), CJX.paiements.length, CJX.solde], [409, 'a_payer', true, 1, 40], 'la réponse se perd avant le débit : la commande relue est impayée, on peut repayer');
+    CJX.panne.payer = 'perdu_apres';
+    r = await api('POST', { op: 'appro_payer', commande: c3.id, montant_usd: 9.6 });
+    cm = await cmdDe(c3.id);
+    egal([r.code, cm.appro.etat, CJX.paiements.length, CJX.solde, cm.statut], [200, 'payee', 2, 30.4, 'preparation'], 'la réponse se perd après le débit : la commande relue est payée, un seul débit');
+    // la réponse ET la relecture se perdent : l'état « paiement » reste, et le passage régulier lève le doute sans repayer
+    const c4 = await acheter(noir, { email: 'emma@exemple.fr', nom: 'Emma Roux' }, true);
+    await api('POST', { op: 'appro_commander', commande: c4.id });
+    CJX.panne.payer = 'perdu_apres'; CJX.panne.detail = true;
+    r = await api('POST', { op: 'appro_payer', commande: c4.id, montant_usd: 12.2 });
+    cm = await cmdDe(c4.id);
+    egal([r.code, r.d.code, cm.appro.etat, cm.appro.incertain, CJX.paiements.length], [409, 'incertain', 'paiement', true, 3], 'réponse et relecture perdues : la tour dit qu\'elle ne sait pas, et ne rejoue rien');
+    r = await api('POST', { op: 'appro_payer', commande: c4.id, montant_usd: 12.2 });
+    egal([r.code, CJX.paiements.length], [409, 3], 'recliquer sur payer pendant le doute ne paie pas');
+    await db.update('hq_commandes', { appro: Object.assign({}, cm.appro, { paiement_tente_le: new Date(Date.now() - 300000).toISOString() }) }, { eq: { id: c4.id } });
+    t = await AP.tick(db, Date.now() + 240000);
+    cm = await cmdDe(c4.id);
+    egal([cm.appro.etat, cm.appro.incertain, CJX.paiements.length, cm.statut, /confirmé après relecture/.test(cm.journal[0].quoi)], ['payee', null, 3, 'preparation', true], 'le passage régulier relit la commande chez CJ : elle était payée, rien n\'est repayé');
+
+    // le suivi : CJ donne un numéro de colis, la commande part, le client reçoit son email ; puis elle est livrée
+    const cj2 = CJX.commandes.get('CPT' + id + '-' + c2.numero);
+    cj2.statut = 'SHIPPED'; cj2.suivi = 'LX123456789FR';
+    const avantMails = MAILS.length;
+    // (une commande en route n'est relue que toutes les 45 minutes : on vieillit le dernier regard)
+    const vieillir = async (cid) => { const x = await cmdDe(cid); await db.update('hq_commandes', { appro: Object.assign({}, x.appro, { cj: Object.assign({}, x.appro.cj, { vu_le: new Date(Date.now() - 50 * 60000).toISOString() }) }) }, { eq: { id: cid } }); };
+    await vieillir(c2.id);
+    t = await AP.tick(db, Date.now() + 240000);
+    cm = await cmdDe(c2.id);
+    const exp = MAILS.find((m, k) => k >= avantMails && m.o.to === 'bruno@exemple.fr');
+    egal([t.expediees, cm.statut, cm.appro.etat, cm.suivi, !!exp, exp && /LX123456789FR/.test(exp.o.text) && /laposte\.fr/.test(exp.o.text), /Email d'expédition : envoyé/.test(JSON.stringify(cm.journal))],
+      [1, 'expediee', 'expediee', { numero: 'LX123456789FR', transporteur: 'Colissimo', url: 'https://www.laposte.fr/outils/suivre-vos-envois?code=LX123456789FR' }, true, true, true],
+      'CJ donne le numéro de colis : la commande passe en expédiée, le client reçoit le suivi par email');
+    t = await AP.tick(db, Date.now() + 240000);
+    egal([t.expediees, MAILS.filter((m) => m.o.to === 'bruno@exemple.fr' && /est partie/.test(m.o.subject)).length], [0, 1], 'vue il y a moins de 45 minutes : pas de second regard, pas de second email');
+    cj2.statut = 'DELIVERED';
+    await vieillir(c2.id);
+    await AP.tick(db, Date.now() + 240000);
+    cm = await cmdDe(c2.id);
+    egal([cm.statut, cm.appro.etat], ['livree', 'livree'], 'livrée chez le client : la commande se ferme toute seule');
+    // CJ annule une commande payée : Louis est prévenu, et « recommander » repart avec un nouveau numéro
+    const cj3 = CJX.commandes.get('CPT' + id + '-' + c3.numero);
+    cj3.statut = 'CANCELLED';
+    const avantAlerte = MAILS.length;
+    await vieillir(c3.id);
+    await AP.tick(db, Date.now() + 240000);
+    cm = await cmdDe(c3.id);
+    const alerte = MAILS.slice(avantAlerte).find((m) => /CJ a annulé/.test(m.o.subject));
+    egal([cm.appro.etat, cm.statut, !!alerte, alerte && alerte.o.to, alerte && /comptoir#\/commandes/.test(alerte.o.text)], ['annulee_fournisseur', 'preparation', true, 'contact@novalem.test', true], 'CJ annule : la commande du client reste ouverte, Louis reçoit l\'alerte');
+    r = await api('POST', { op: 'appro_commander', commande: c3.id });
+    egal([r.code, r.d.commande.appro.etat, CJX.creations[CJX.creations.length - 1].orderNumber], [200, 'a_payer', 'CPT' + id + '-' + c3.numero + '-R1'], 'recommander : une nouvelle commande chez CJ, sous un nouveau numéro');
+    r = await api('POST', { op: 'appro_annuler', commande: c3.id });
+    egal([r.code, r.d.commande.appro.etat, /abandonnée|supprimée/.test((await cmdDe(c3.id)).journal[0].quoi)], [200, 'annulee', true], 'Louis abandonne une commande fournisseur pas encore payée');
+    r = await api('POST', { op: 'appro_annuler', commande: c4.id });
+    egal([r.code, /déjà payée/.test(r.d.erreur)], [409, true], 'une commande déjà payée ne s\'annule pas d\'ici');
+
+    // le mode automatique : seulement allumé par Louis, sous son plafond par commande et son plafond du jour
+    r = await api('POST', { op: 'appro_regler', id, reglage: { auto: true, plafond_usd: 10, plafond_jour_usd: 40 } });
+    egal([r.code, r.d.boutique.appro.auto, r.d.boutique.appro.plafond_usd, r.d.boutique.appro.plafond_jour_usd], [200, true, 10, 40], 'mode automatique allumé, plafonds réglés');
+    const nPaye = CJX.paiements.length;
+    const c5 = await acheter([{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }], { email: 'fred@exemple.fr', nom: 'Fred Morel' }, true);
+    const c6 = await acheter(noir, { email: 'gina@exemple.fr', nom: 'Gina Roy' }, true);
+    const avantAuto2 = MAILS.length;
+    t = await AP.tick(db, Date.now() + 240000);
+    let cm5 = await cmdDe(c5.id), cm6 = await cmdDe(c6.id);
+    const arret = MAILS.slice(avantAuto2).find((m) => /des commandes fournisseur t'attendent/.test(m.o.subject));
+    egal([cm5.appro.etat, cm5.appro.par, cm5.appro.cout.usd, /mode automatique/.test(cm5.journal[0].quoi), cm6.appro.etat, CJX.paiements.length - nPaye, !!arret, arret && /12,20 \$ \(plafond 10 \$\)/.test(arret.o.text)],
+      ['payee', 'auto', 8.2, true, 'a_payer', 1, true, true], 'une unité (8,20 $) : commandée et payée seule ; deux unités (12,20 $) dépassent le plafond : elle attend Louis, qui est prévenu');
+    t = await AP.tick(db, Date.now() + 240000);
+    egal([CJX.paiements.length - nPaye, MAILS.slice(avantAuto2).filter((m) => /des commandes fournisseur t'attendent/.test(m.o.subject)).length], [1, 1], 'au passage suivant : toujours pas payée, et pas de second email le même jour');
+    CJX.solde = 60;
+    r = await api('POST', { op: 'appro_payer', commande: c6.id, montant_usd: 12.2 });
+    egal([r.code, r.d.commande.appro.etat, r.d.commande.appro.par], [200, 'payee', 'louis'], 'Louis la paie lui-même');
+    // le plafond du jour (ce que le mode automatique a déjà payé aujourd'hui compte)
+    await api('POST', { op: 'appro_regler', id, reglage: { plafond_jour_usd: 12 } });
+    const c7 = await acheter([{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }], { email: 'hugo@exemple.fr', nom: 'Hugo Blin' }, true);
+    t = await AP.tick(db, Date.now() + 240000);
+    egal([(await cmdDe(c7.id)).appro.etat, await AP.payeAujourdhui(db, await db.one('hq_createurs', { eq: { identifiant: 'louis' } }))], ['a_payer', 8.2], 'plafond du jour atteint (8,20 $ déjà payés seuls, 12 $ au plus) : la suivante attend');
+    // le solde ne suit plus : le mode automatique s'arrête et prévient
+    await api('POST', { op: 'appro_regler', id, reglage: { plafond_jour_usd: 100 } });
+    CJX.solde = 2;
+    const avantSolde = MAILS.length;
+    t = await AP.tick(db, Date.now() + 240000);
+    const mSolde = MAILS.slice(avantSolde).find((m) => /solde CJ insuffisant/.test(m.o.subject));
+    egal([(await cmdDe(c7.id)).appro.etat, !!mSolde, t.payees], ['a_payer', true, 0], 'solde insuffisant : rien ne part, Louis reçoit « solde CJ insuffisant »');
+    CJX.solde = 60;
+    t = await AP.tick(db, Date.now() + 240000);
+    egal([(await cmdDe(c7.id)).appro.etat, t.payees], ['payee', 1], 'solde rechargé : Sami reprend tout seul');
+    await api('POST', { op: 'appro_regler', id, reglage: { auto: false } });
+    // le mode automatique se revérifie au moment de payer (Louis l'a éteint entre-temps, ou a baissé le plafond)
+    {
+      const cA = await acheter([{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }], { email: 'lea@exemple.fr', nom: 'Léa Faure' }, true);
+      await api('POST', { op: 'appro_commander', commande: cA.id });
+      const cL2 = await db.one('hq_createurs', { eq: { identifiant: 'louis' } }), bA = await db.one('hq_boutiques', { eq: { id } }), nP = CJX.paiements.length;
+      const e1 = await AP.payer(db, cL2, bA, await cmdDe(cA.id), { par: 'auto' }).then(() => null, (x) => x);
+      await api('POST', { op: 'appro_regler', id, reglage: { auto: true, plafond_usd: 5 } });
+      const e2 = await AP.payer(db, cL2, bA, await cmdDe(cA.id), { par: 'auto' }).then(() => null, (x) => x);
+      await api('POST', { op: 'appro_regler', id, reglage: { auto: false, plafond_usd: 10 } });
+      egal([e1 && e1.code, e2 && e2.code, CJX.paiements.length - nP, (await cmdDe(cA.id)).appro.etat], ['auto', 'plafond', 0, 'a_payer'], 'un paiement automatique se revérifie sur la boutique relue : éteint ou au-dessus du plafond, rien ne part');
+      await api('POST', { op: 'appro_annuler', commande: cA.id });
+    }
+
+    // le bac à sable : une commande payée en mode test Stripe se répète de bout en bout sans rien débiter
+    const soldeAvant = CJX.solde, payAvant = CJX.appels.filter((x) => x === '/shopping/pay/payBalanceV2').length;
+    const c8 = await acheter(noir, { email: 'ines.t@exemple.fr', nom: 'Inès Test' }, false);
+    r = await api('POST', { op: 'appro_commander', commande: c8.id });
+    const cr8 = CJX.creations[CJX.creations.length - 1];
+    egal([c8.test, r.code, r.d.commande.appro.etat, r.d.commande.appro.bac_a_sable, cr8.isSandbox, CJX.appels.slice(-3).indexOf('/shopping/order/addCart')], [true, 200, 'a_payer', true, 1, -1], 'commande d\'essai : créée dans le bac à sable de CJ, sans panier ni paiement réel');
+    r = await api('POST', { op: 'appro_payer', commande: c8.id, montant_usd: 12.2 });
+    cm = await cmdDe(c8.id);
+    egal([r.code, cm.appro.etat, cm.appro.cout, CJX.solde, CJX.appels.filter((x) => x === '/shopping/pay/payBalanceV2').length - payAvant, CJX.appels.indexOf('/shopping/sandbox/simulatePay') >= 0, /bac à sable/.test(cm.journal[0].quoi)],
+      [200, 'payee', null, soldeAvant, 0, true, true], 'son paiement est simulé : le solde ne bouge pas, aucun coût n\'est compté');
+    const avantEssai = MAILS.length;
+    r = await api('POST', { op: 'appro_simuler', commande: c8.id, quoi: 'expediee' });
+    egal([r.code, r.d.commande.statut, r.d.commande.suivi.numero, r.d.email, MAILS.slice(avantEssai).some((m) => m.o.to === 'ines.t@exemple.fr' && /ESSAI/.test(m.o.text))], [200, 'expediee', 'ESSAI' + String(c8.id).padStart(6, '0') + 'FR', 'envoyé', true],
+      'simuler l\'expédition : le numéro de colis d\'essai remonte, la commande part, l\'email d\'expédition arrive');
+    r = await api('POST', { op: 'appro_simuler', commande: c8.id, quoi: 'livree' });
+    egal([r.code, r.d.commande.statut], [200, 'livree'], 'simuler la livraison : la commande se ferme');
+    r = await api('POST', { op: 'appro_simuler', commande: c4.id, quoi: 'expediee' });
+    egal([r.code, /bac à sable/.test(r.d.erreur)], [409, true], 'une vraie commande ne se simule pas');
+
+    // ce qui bloque, dit clairement : une adresse incomplète, un pays que CJ ne livre pas, une variante sans correspondance
+    const c9 = await acheter(noir, { email: 'jules.p@exemple.fr', nom: 'Jules Pons' }, true);
+    await db.update('hq_commandes', { client: Object.assign({}, c9.client, { adresse: Object.assign({}, c9.client.adresse, { ville: '' }) }) }, { eq: { id: c9.id } });
+    r = await api('POST', { op: 'appro_preparer', commande: c9.id });
+    egal([r.code, r.d.commande.appro.etat, r.d.commande.appro.code, /la ville/.test(r.d.commande.appro.raison)], [200, 'bloque', 'adresse', true], 'adresse incomplète : bloquée, avec ce qui manque');
+    r = await api('POST', { op: 'appro_commander', commande: c9.id });
+    egal([r.code, /la ville/.test(r.d.erreur), CJX.creations.filter((x) => /Pons/.test(x.shippingCustomerName)).length], [409, true, 0], 'rien ne part chez le fournisseur avec une adresse incomplète');
+    await db.update('hq_commandes', { client: Object.assign({}, c9.client, { adresse: Object.assign({}, c9.client.adresse, { pays: 'GP', ville: 'Petit-Bourg', cp: '97170' }) }) }, { eq: { id: c9.id } });
+    r = await api('POST', { op: 'appro_preparer', commande: c9.id });
+    egal([r.d.commande.appro.code, /aucune livraison vers Guadeloupe/.test(r.d.commande.appro.raison)], ['transport', true], 'un pays que CJ ne livre pas : dit en clair');
+    await db.update('hq_commandes', { client: c9.client }, { eq: { id: c9.id } });
+    await api('POST', { op: 'appro_regler', id, reglage: { correspondance: { 'Couleur=Noir': '' } } });
+    r = await api('POST', { op: 'appro_preparer', commande: c9.id });
+    egal([r.d.commande.appro.code, (await vueB()).appro.pret, (await vueB()).appro.auto], ['lien', false, false], 'une correspondance retirée : la boutique n\'est plus prête, les commandes attendent (et le mode automatique reste éteint)');
+    await api('POST', { op: 'appro_regler', id, reglage: { correspondance: { 'Couleur=Noir': 'V1001' }, confirmer: true } });
+    // Louis épingle un transport : il est pris tant que CJ le propose
+    await api('POST', { op: 'appro_regler', id, reglage: { depuis: 'CN', logistique: 'Express' } });
+    r = await api('POST', { op: 'appro_preparer', commande: c9.id });
+    egal([r.d.commande.appro.etat, r.d.commande.appro.logistique, r.d.commande.appro.devis.port_usd, r.d.commande.appro.devis.hors_tva_import, r.d.commande.appro.transports.map((x) => x.nom)], ['pret', 'Express', 12, true, ['CJPacket', 'Express']], 'un transport épinglé par Louis est pris, les autres restent listés');
+    await api('POST', { op: 'appro_regler', id, reglage: { depuis: 'DE', logistique: null } });
+
+    // un autre fournisseur, à la main : la commande est notée « commandée », avec le coût payé
+    r = await api('POST', { op: 'appro_manuel', commande: c9.id, cout_eur: '9,50', reference: 'AE-8842 <b>' });
+    cm = await cmdDe(c9.id);
+    egal([r.code, cm.appro.fournisseur, cm.appro.etat, cm.appro.cout.eur, cm.appro.reference, cm.statut], [200, 'manuel', 'commandee', 9.5, 'AE-8842 b', 'preparation'], 'commandée à la main : le coût payé et la référence sont gardés');
+    r = await api('POST', { op: 'appro_manuel', commande: c4.id, cout_eur: 5 });
+    egal(r.code, 409, 'une commande déjà passée par CJ ne se note pas à la main');
+
+    // le rappel du jour : un client a payé depuis plus d'un jour, rien n'est commandé
+    const c10 = await acheter(noir, { email: 'karl@exemple.fr', nom: 'Karl Vidal' }, true);
+    await db.update('hq_commandes', { created_at: new Date(Date.now() - 2 * 86400000).toISOString() }, { eq: { id: c10.id } });
+    const avantRappel = MAILS.length;
+    t = await AP.tick(db, Date.now() + 240000);
+    const rappel = MAILS.slice(avantRappel).find((m) => /attend le fournisseur|attendent le fournisseur/.test(m.o.subject));
+    egal([t.rappels, !!rappel, rappel && new RegExp(c10.numero + ' \\(Lumo\\), payée il y a 2 jours : à commander').test(rappel.o.text)], [1, true, true], 'payée depuis deux jours, pas commandée : Louis reçoit le rappel du jour');
+    t = await AP.tick(db, Date.now() + 240000);
+    egal(t.rappels || 0, 0, 'un seul rappel par jour');
+
+    // la fiche à chercher dans le catalogue, le solde, un autre compte
+    r = await api('POST', { op: 'appro_chercher', id, mots: 'clip book light' });
+    egal([r.code, r.d.fiches.map((x) => x.pid)], [200, ['P1001']], 'chercher une fiche dans le catalogue du fournisseur');
+    r = await api('POST', { op: 'appro_solde' });
+    egal([r.code, r.d.solde.usd], [200, CJX.solde], 'le solde du compte CJ');
+    const cookieL = COOKIE;
+    await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
+    egal([(await api('POST', { op: 'appro_payer', commande: c10.id, montant_usd: 12.2 })).code, (await api('POST', { op: 'appro_commander', commande: c10.id })).code, (await api('POST', { op: 'appro_lier', id, pid: 'P1001' })).code], [404, 404, 404], 'un autre compte ne commande, ne paie ni ne relie rien ici');
+    COOKIE = cookieL;
+    // on range : les commandes de ce chapitre sont fermées (les chapitres suivants regardent LUM-1001)
+    for (const x of await db.select('hq_commandes', { eq: { boutique_id: id } })) if (x.numero !== 'LUM-1001' && ['payee', 'preparation', 'expediee'].indexOf(x.statut) >= 0 && x.id >= c2.id) await db.update('hq_commandes', { statut: 'livree' }, { eq: { id: x.id } });
+    CJX.deux = false;
   }
 
   // les essais en rafale

@@ -626,3 +626,20 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .fil-consigne .champ { flex: 1 1 260px; }
 @media (max-width: 560px) { .fil-tete { grid-template-columns: minmax(0, 1fr); } .fil-pills { justify-content: flex-start; } .bulle { max-width: 100%; } }
 a.mini { display: inline-flex; align-items: center; color: inherit; text-decoration: none; }
+
+/* ── Sami, l'approvisionnement : le bloc fournisseur d'une commande, l'onglet Fournisseur de la boutique ── */
+.ap-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+.ap-manuel { margin-top: 8px; }
+.titre-bloc .pill { margin-left: 6px; vertical-align: 2px; }
+.ap-recherche { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.ap-recherche .champ { flex: 1 1 240px; }
+.ap-fiches { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ap-fiches li, .ap-fiche { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--ligne); border-radius: 12px; }
+.ap-table select { width: 100%; max-width: 360px; }
+.ap-table td { vertical-align: middle; }
+.ap-plafonds { align-items: end; margin-top: 4px; }
+.ap-plafonds .btn { justify-self: start; }
+.fournisseur .interrupteur { align-items: flex-start; font-weight: 560; line-height: 1.4; }
+.fournisseur .interrupteur .doux { font-weight: 450; }
+.fournisseur .interrupteur .glissiere { flex: 0 0 38px; margin-top: 1px; }
+@media (max-width: 560px) { .ap-fiches li, .ap-fiche { grid-template-columns: minmax(0, 1fr); } .ap-fiches li .btn, .ap-fiche .btn { justify-self: start; } }

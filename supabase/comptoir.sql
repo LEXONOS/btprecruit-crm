@@ -194,3 +194,9 @@ alter table public.hq_comptoir_messages add column if not exists sav jsonb;     
 alter table public.hq_comptoir_messages add column if not exists message_id text;                            -- l'identifiant de l'email (fil des réponses)
 create index if not exists hq_comptoir_messages_fil on public.hq_comptoir_messages (fil, id);
 create index if not exists hq_comptoir_messages_client on public.hq_comptoir_messages (boutique_id, email, id desc);
+
+-- Sami, l'approvisionnement (18 décembre 2026) : le lien de la boutique avec la fiche du fournisseur (variantes,
+-- correspondance, mode automatique et ses plafonds), et l'état de chaque commande chez le fournisseur (devis, commande,
+-- paiement, suivi, coût réel). Deux colonnes en plus, rien d'autre ne change.
+alter table public.hq_boutiques add column if not exists appro jsonb;
+alter table public.hq_commandes add column if not exists appro jsonb;

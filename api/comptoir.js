@@ -34,6 +34,7 @@ const M3 = require('../lib/comptoir/equipe/modele3d');
 const RU = require('../lib/comptoir/equipe/rushes');
 const RX = require('../lib/comptoir/equipe/reseaux');
 const SAV = require('../lib/comptoir/equipe/sav');
+const AP = require('../lib/comptoir/equipe/appro');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -112,13 +113,22 @@ async function vue(db, c, b) {
   const reseaux = RX.publique(b, c, urlBoutique);
   reseaux.visites = reseaux.posts.length ? await RX.visites(db, b) : {};
   const out = K.publique(b, {
-    liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux,
+    liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: AP.vueBoutique(b, c),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
   // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
   const alma = out.chaine.find((x) => x.id === 'sav');
   if (alma) { alma.etat = nm ? 'en_cours' : 'fait'; alma.note = nm ? nm + ' conversation' + (nm > 1 ? 's' : '') + ' à traiter' : null; }
+  // la ligne de Sami : les commandes payées de cette boutique qui ne sont pas encore parties chez le fournisseur
+  const sami = out.chaine.find((x) => x.id === 'approvisionnement');
+  if (sami) {
+    const ouvertes = await db.select('hq_commandes', { eq: { boutique_id: b.id }, in: { statut: ['payee', 'preparation'] }, select: 'id,statut,appro', limit: 300 }).catch(() => []);
+    const attente = ouvertes.filter((x) => ['paiement', 'payee', 'expediee', 'livree', 'commandee'].indexOf((x.appro || {}).etat) < 0).length;
+    sami.etat = attente ? 'en_cours' : out.appro.pret || nb ? 'fait' : 'attente';
+    sami.note = attente ? attente + ' commande' + (attente > 1 ? 's' : '') + ' à passer au fournisseur' : !out.appro.lie && out.appro.cle ? 'Produit à relier à sa fiche chez le fournisseur' : null;
+    out.appro.attente = attente;
+  }
   return out;
 }
 async function contexteApercu(db, c, b) {
@@ -242,16 +252,18 @@ async function lecture(req, res, db, q) {
     const filtre = { createur_id: c.id };
     if (okId(q.id)) filtre.boutique_id = Number(q.id);
     const liste = await db.select('hq_commandes', { eq: filtre, order: ['created_at.desc'], limit: 300 });
-    const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug' });
+    const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug,appro,produit' });
     const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
+    // ce que la page doit savoir du fournisseur de chaque boutique (relié à CJ et prêt, ou à commander à la main)
+    const fournisseurs = Object.fromEntries(bs.map((x) => { const f = (x.produit || {}).fournisseur; return [x.id, { lie: !!AP.reglageDe(x).pid, pret: AP.pretPour(x), auto: AP.reglageDe(x).auto, manuel: f ? { nom: f.nom || null, url: f.url || null } : null }]; }));
     // les rétractations : celles à traiter d'abord, puis les 60 dernières traitées
     const ouvertes = await db.select('hq_comptoir_retractations', { eq: Object.assign({ statut: 'recue' }, filtre), order: ['recue_le.asc'], limit: 200 });
     const faites = await db.select('hq_comptoir_retractations', { eq: Object.assign({ statut: 'traitee' }, filtre), order: ['recue_le.desc'], limit: 60 });
     const rets = ouvertes.concat(faites).map((x) => vueRetractationPro(x, noms));
     const parCommande = new Map(rets.filter((x) => x.commande_id).map((x) => [x.commande_id, x]));
     return json(res, 200, {
-      commandes: liste.map((x) => Object.assign({}, x, { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
-      retractations: rets
+      commandes: liste.map((x) => Object.assign({}, x, { appro: AP.publique(x), boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
+      retractations: rets, fournisseurs, cj: CJ.branche(c)
     });
   }
   // Les messages des clients, rangés en fils (un client, une boutique, une conversation) : ceux qui attendent d'abord
@@ -504,9 +516,38 @@ async function action(req, res, db, e) {
     let email = null;
     if (patch.statut === 'expediee' && e.prevenir !== false) {
       const bc = await db.one('hq_boutiques', { eq: { id: cmd.boutique_id } });
-      email = bc ? await prevenirExpedition(db, bc, Object.assign({}, cmd, patch)).catch((x) => 'non parti : ' + court(x.message, 120)) : null;
+      email = bc ? await CMD.prevenirExpedition(db, bc, Object.assign({}, cmd, patch)).catch((x) => 'non parti : ' + court(x.message, 120)) : null;
     }
-    return json(res, 200, { ok: true, email, commande: await db.one('hq_commandes', { eq: { id: cmd.id } }) });
+    const apres = await db.one('hq_commandes', { eq: { id: cmd.id } });
+    return json(res, 200, { ok: true, email, commande: Object.assign({}, apres, { appro: AP.publique(apres) }) });
+  }
+  // Sami, l'approvisionnement : le devis, la commande chez le fournisseur, son paiement (le clic de Louis, le montant
+  // qu'il a sous les yeux), l'annulation, la saisie à la main, le bac à sable
+  if (/^appro_(preparer|commander|payer|annuler|manuel|simuler|suivre)$/.test(op)) {
+    let cmd = okId(e.commande) ? await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }) : null;
+    if (!cmd) return json(res, 404, { erreur: 'commande introuvable' });
+    const bq = await db.one('hq_boutiques', { eq: { id: cmd.boutique_id, createur_id: c.id } });
+    if (!bq) return json(res, 404, { erreur: 'boutique introuvable' });
+    let extra = {};
+    try {
+      if (op === 'appro_preparer') cmd = await AP.preparer(db, c, bq, cmd);
+      else if (op === 'appro_commander') cmd = await AP.commander(db, c, bq, cmd, 'louis');
+      else if (op === 'appro_payer') cmd = await AP.payer(db, c, bq, cmd, { montant_usd: Number(e.montant_usd), par: 'louis' });
+      else if (op === 'appro_annuler') cmd = await AP.annuler(db, c, cmd);
+      else if (op === 'appro_manuel') cmd = await AP.manuel(db, cmd, e);
+      else if (op === 'appro_simuler') { await AP.simuler(db, c, cmd, String(e.quoi || '')); const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.prevenirExpedition(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
+      else if ((cmd.appro || {}).etat === 'paiement') cmd = await AP.leverDoute(db, c, cmd);
+      else { const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.prevenirExpedition(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
+    } catch (x) {
+      const apres = await db.one('hq_commandes', { eq: { id: cmd.id } }).catch(() => null);
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null, commande: apres ? Object.assign({}, apres, { appro: AP.publique(apres) }) : null });
+    }
+    cmd = cmd || await db.one('hq_commandes', { eq: { id: Number(e.commande) } });
+    return json(res, 200, Object.assign({ ok: true, commande: Object.assign({}, cmd, { appro: AP.publique(cmd) }) }, extra));
+  }
+  if (op === 'appro_solde') {
+    if (!CJ.branche(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé CJ (Réglages du Comptoir).' });
+    try { return json(res, 200, { ok: true, solde: await CJ.solde(db, c) }); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
   }
   // (« retractation » tout court est la porte publique des boutiques)
   if (op === 'gerer_retractation') return json(res, ...(await agirRetractation(db, c, e)));
@@ -580,6 +621,24 @@ async function action(req, res, db, e) {
     } catch (x) {
       if (x && x.code && /^fal/.test(x.code)) return json(res, 409, { erreur: x.message });
       return json(res, 409, { erreur: court(x.message, 300) });
+    }
+  }
+  // Sami : relier le produit à sa fiche chez le fournisseur, régler la correspondance et le mode automatique
+  if (/^appro_(chercher|lier|regler|delier)$/.test(op)) {
+    try {
+      let extra = {};
+      if (op === 'appro_chercher') {
+        if (!CJ.branche(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé CJ (Réglages du Comptoir).' });
+        const mots = texte(e.mots, 80) || ((b.dossier || {}).fournisseurs || {}).mots_cles_en || '';
+        if (mots.length < 3) return json(res, 400, { erreur: 'Donne deux ou trois mots en anglais (comme dans le catalogue du fournisseur).' });
+        return json(res, 200, { ok: true, mots, fiches: (await CJ.chercher(db, c, mots, 12)).map((p) => ({ pid: p.pid, nom: p.nom, url: CJ.urlFiche(p.nom, p.pid), prix_usd: p.prix_usd, listes: p.listes })) });
+      }
+      if (op === 'appro_lier') { const r = await AP.lier(db, c, b, e.pid); b = r.b; extra = { cout: r.cout }; }
+      else if (op === 'appro_regler') b = await AP.regler(db, c, b, e.reglage || {});
+      else b = await AP.delier(db, b);
+      return json(res, 200, Object.assign({ ok: true, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) }, extra));
+    } catch (x) {
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null });
     }
   }
   // Yann, les réseaux : régler la boutique, écrire ou corriger les textes, programmer, annuler, suivre
@@ -713,21 +772,6 @@ async function action(req, res, db, e) {
   }
   return json(res, 400, { erreur: 'opération inconnue' });
 }
-// L'email « votre commande est partie » (avec le suivi quand il y en a un)
-async function prevenirExpedition(db, b, cmd) {
-  const M = require('../lib/mail');
-  const email = (cmd.client || {}).email;
-  if (!M.branchee() || !email) return 'pas d\'email';
-  const nom = (b.marque || {}).nom || b.nom, sv = cmd.suivi || {};
-  const base = PUB.url(await PUB.lireEtat(db).catch(() => ({})), b);
-  const texteMail = 'Bonjour' + ((cmd.client || {}).nom ? ' ' + cmd.client.nom.split(' ')[0] : '') + ',\n\nVotre commande ' + cmd.numero + ' est partie.' +
-    (sv.numero ? '\n\nNuméro de suivi : ' + sv.numero + (sv.transporteur ? ' (' + sv.transporteur + ')' : '') + (sv.url ? '\nSuivre le colis : ' + sv.url : '') : '') +
-    '\n\nVous changez d\'avis ? Vous avez ' + K.reglagesDe(b).retours_jours + ' jours après la réception pour vous rétracter' + (base ? ', en ligne : ' + base + 'retractation/' : ', en répondant à cet email') + '.' +
-    '\n\nUne question ? Répondez simplement à cet email.\n\n' + nom;
-  await M.envoyer({ to: email, subject: 'Votre commande ' + cmd.numero + ' est partie', text: texteMail, nom, transactionnel: true, messageId: SAV.idMessage(M, b.id, 'c' + cmd.id) });
-  return 'envoyé';
-}
-
 /* ── les rétractations, côté vendeur ── */
 function vueRetractationPro(x, noms) {
   const limite = new Date(Date.parse(x.recue_le) + 14 * 86400000).toISOString();

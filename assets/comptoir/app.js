@@ -309,7 +309,7 @@
         '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ((ETAT_SERVICE[e.id] || ETAT_SERVICE.reseaux)[e.etat] || e.etat) : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
         (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot || e.service ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
         (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') +
-        (e.service ? (e.id === 'sav' ? '<a class="mini" href="#/messages" title="Ouvrir les messages des clients">Ouvrir</a>' : '<button class="mini" data-onglet="' + esc(e.id) + '" title="Ouvrir son onglet">Ouvrir</button>') : '') + '</li>';
+        (e.service ? (e.id === 'sav' ? '<a class="mini" href="#/messages" title="Ouvrir les messages des clients">Ouvrir</a>' : '<button class="mini" data-onglet="' + esc(e.id === 'approvisionnement' ? 'fournisseur' : e.id) + '" title="Ouvrir son onglet">Ouvrir</button>') : '') + '</li>';
     };
     const av = b.avancement || {}, ancien = $('.chaine', z), garde = ancien ? ancien.scrollLeft : 0;
     z.innerHTML = '<div class="chaine-tete"><span class="doux petit">' + (av.missions || 0) + ' missions faites sur ' + (av.total_missions || b.chaine.length) + ' · IA ' + usd(b.cout_usd || 0) + '</span><button type="button" class="btn petit" data-action="ouvrir-dossier">Le dossier de la marque</button></div>' +
@@ -463,11 +463,11 @@
   });
 
   /* ── les onglets d'édition ── */
-  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['commandes', 'Commandes']];
+  const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['fournisseur', 'Fournisseur'], ['commandes', 'Commandes']];
   function majOnglets() {
     const z = $('.onglets');
     if (!z) return;
-    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + (id === 'reseaux' && (S.b.reseaux || {}).attente ? ' <span class="compte" title="Publications programmées">' + S.b.reseaux.attente + '</span>' : '') + '</button>').join('');
+    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'fournisseur' && (S.b.appro || {}).attente ? ' <span class="compte" title="Commandes à passer au fournisseur">' + S.b.appro.attente + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + (id === 'reseaux' && (S.b.reseaux || {}).attente ? ' <span class="compte" title="Publications programmées">' + S.b.reseaux.attente + '</span>' : '') + '</button>').join('');
   }
   function majPanneau() {
     const z = $('#panneau'), b = S.b;
@@ -479,6 +479,7 @@
     else if (S.onglet === 'pub') { z.innerHTML = panneauPub(b); chargerAudience(b); }
     else if (S.onglet === 'videos') z.innerHTML = panneauVideos(b);
     else if (S.onglet === 'reseaux') z.innerHTML = panneauReseaux(b);
+    else if (S.onglet === 'fournisseur') z.innerHTML = panneauFournisseur(b);
     else if (S.onglet === 'textes') z.innerHTML = pret ? panneauTextes(b) : attenteEquipe('Basile écrit les textes après la marque et le SEO.');
     else if (S.onglet === 'produit') z.innerHTML = b.offre && b.offre.prix ? panneauProduit(b) : attenteEquipe('Nils lit le produit, puis Ava fixe l\'offre.');
     else if (S.onglet === 'design') z.innerHTML = b.da && b.da.direction ? panneauDesign(b) : attenteEquipe('Salomé pose la charte après la plateforme de marque et le nom.');
@@ -698,16 +699,17 @@
   const ETAT_SERVICE = {
     reseaux: { attente: 'Prêt', en_cours: 'Publie', fait: 'Actif', erreur: 'Une publication arrêtée' },
     sav: { attente: 'Prête', en_cours: 'Des clients attendent', fait: 'À jour', erreur: 'À voir' },
+    approvisionnement: { attente: 'Prêt', en_cours: 'Des commandes attendent', fait: 'À jour', erreur: 'À voir' },
   };
   const STATUT_CMD_CLASSE = { payee: 'bleu', preparation: 'jaune', expediee: 'vert', livree: 'vert-plein', remboursee: 'gris', annulee: 'gris' };
   function tableCommandes(liste, dansBoutique) {
     if (!liste.length) return '<div class="vide"><p>Pas encore de commande.' + (dansBoutique ? ' Elles arrivent ici dès que les ventes sont ouvertes.' : '') + '</p></div>';
     return '<div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th>' + (dansBoutique ? '' : '<th>Boutique</th>') + '<th>Client</th><th class="droite">Montant</th><th>Statut</th></tr></thead><tbody>' +
-      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
+      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + pillAppro(c) + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
   }
   async function chargerCommandes() {
     try {
-      const r = await lire('commandes'); S.commandes = r.commandes; S.retractations = r.retractations || []; const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(r.commandes, false);
+      const r = await lire('commandes'); S.commandes = r.commandes; S.retractations = r.retractations || []; S.fournisseurs = r.fournisseurs || {}; S.cj = !!r.cj; const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(r.commandes, false);
       const zr = $('#retractations'); if (zr) { const h = blocRetractations(S.retractations, false); zr.innerHTML = h; zr.hidden = !h; }
       if (S.tiroirCmd && $('#tiroir') && !$('#tiroir').hidden) ouvrirCommande(S.tiroirCmd);
       if (S.cmdOuvrir) { ouvrirCommande(S.cmdOuvrir); S.cmdOuvrir = null; }
@@ -726,6 +728,7 @@
       '<div class="tiroir-corps">' + (ret ? '<ul class="retractations">' + carteRetractation(ret, true) + '</ul>' : '') + '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payée le</span><span>' + esc(quand(c.created_at)) + (c.test ? ' (test)' : '') + '</span></div><div class="fiche-ligne"><span class="doux">Montant</span><strong class="mono">' + eur(c.montant) + '</strong></div><div class="fiche-ligne"><span class="doux">dont livraison</span><span class="mono">' + eur(c.livraison) + '</span></div></div>' +
       '<h3 class="titre-bloc">Articles</h3><ul class="articles">' + (c.lignes || []).map((l) => '<li><span>' + esc(l.produit) + (l.detail ? '<br><span class="doux petit">' + esc(l.detail) + '</span>' : '') + '</span><span class="mono">× ' + l.quantite + '</span><span class="mono">' + eur(l.total) + '</span></li>').join('') + '</ul>' +
       '<h3 class="titre-bloc">Livrer à</h3><p class="adresse">' + esc((c.client || {}).nom || '') + '<br>' + esc(a.ligne1 || '') + (a.ligne2 ? '<br>' + esc(a.ligne2) : '') + '<br>' + esc((a.cp || '') + ' ' + (a.ville || '')) + '<br>' + esc(a.pays || '') + '</p><p class="petit"><a href="mailto:' + esc((c.client || {}).email || '') + '">' + esc((c.client || {}).email || '') + '</a>' + ((c.client || {}).telephone ? ' · ' + esc(c.client.telephone) : '') + '</p>' +
+      blocAppro(c) +
       '<form data-form="commande" data-id="' + c.id + '" class="formulaire"><label class="champ"><span>Statut</span><select name="statut">' + Object.keys(S.d.statuts_commande).map((k) => '<option value="' + k + '"' + (c.statut === k ? ' selected' : '') + '>' + esc(S.d.statuts_commande[k]) + '</option>').join('') + '</select></label>' +
       '<div class="grille-2"><label class="champ"><span>Numéro de suivi</span><input name="numero" value="' + esc(sv.numero || '') + '"></label><label class="champ"><span>Transporteur</span><input name="transporteur" value="' + esc(sv.transporteur || '') + '" placeholder="La Poste, Colissimo, Cainiao…"></label></div>' +
       '<label class="champ"><span>Lien de suivi</span><input name="url" type="url" value="' + esc(sv.url || '') + '" placeholder="https://…"></label>' +
@@ -746,6 +749,118 @@
       if (r.commande && r.commande.statut === 'remboursee' && (S.retractations || []).some((x) => x.commande_id === id && x.statut === 'recue')) await chargerCommandes();
       charger().then(majCoquille).catch(() => null);
     } catch (e) { toast(e.message, 'ko'); }
+  }
+
+  /* ── Sami, l'approvisionnement : la commande chez le fournisseur ── */
+  const usd2 = (n) => Number(n || 0).toFixed(2).replace('.', ',') + ' $';
+  const AP_CLASSE = { pret: 'contour', bloque: 'rouge', creation: 'jaune', a_payer: 'jaune', paiement: 'jaune', payee: 'vert', expediee: 'vert', livree: 'vert-plein', annulee: 'gris', annulee_fournisseur: 'rouge', commandee: 'vert', erreur: 'rouge' };
+  const paysFr = (code) => { try { return new Intl.DisplayNames(['fr'], { type: 'region', fallback: 'none' }).of(String(code || '').toUpperCase()) || code; } catch (e) { return code; } };
+  const ouverteCmd = (c) => ['payee', 'preparation'].indexOf(c.statut) >= 0;
+  // la pastille de la liste : seulement ce qui demande un geste, ou ce qui est en route
+  function pillAppro(c) {
+    const ap = c.appro;
+    if (!ap) return ouverteCmd(c) && c.statut === 'payee' ? ' <span class="pill contour" title="Pas encore passée au fournisseur">Fournisseur : à commander</span>' : '';
+    if (['livree', 'expediee'].indexOf(ap.etat) >= 0 || !ouverteCmd(c) && ap.etat !== 'annulee_fournisseur') return '';
+    const texte = ap.etat === 'a_payer' && ap.cj ? 'À payer ' + usd2(ap.cj.montant_usd) : ap.etat === 'pret' ? 'À commander' : ap.etat === 'payee' || ap.etat === 'commandee' ? 'Commandée' : ap.etat_nom;
+    return ' <span class="pill ' + (AP_CLASSE[ap.etat] || 'gris') + '" title="Chez le fournisseur">' + esc(texte) + '</span>';
+  }
+  function blocAppro(c) {
+    const ap = c.appro, f = (S.fournisseurs || {})[c.boutique_id] || {};
+    const titre = (pill) => '<h3 class="titre-bloc">Fournisseur' + (pill || '') + '</h3>';
+    const ligne = (a, b2) => '<div class="fiche-ligne"><span class="doux">' + a + '</span><span>' + b2 + '</span></div>';
+    const bouton = (op, texte, classe, extra) => '<button type="button" class="btn ' + (classe || '') + '" data-action="appro" data-op="' + op + '" data-id="' + c.id + '"' + (extra || '') + '>' + texte + '</button>';
+    const manuel = '<form data-form="appro-manuel" data-id="' + c.id + '" class="formulaire ap-manuel"><div class="grille-2"><label class="champ"><span>Coût payé au fournisseur <span class="doux">en euros, port compris</span></span><input name="cout_eur" inputmode="decimal" placeholder="9,50"></label><label class="champ"><span>Sa référence <span class="doux">facultatif</span></span><input name="reference" maxlength="80"></label></div><button class="btn" type="submit">Noter comme commandée</button></form>';
+    if (!ap) {
+      if (!ouverteCmd(c)) return '';
+      if (S.cj && f.lie) return titre() + '<p class="petit doux">Sami prépare le devis de cette commande à son prochain passage (toutes les cinq minutes).</p><div class="ap-actions">' + bouton('appro_preparer', 'Préparer maintenant') + '</div>';
+      return titre(' <span class="pill contour">À commander</span>') + '<p class="petit">' + (f.manuel && f.manuel.url ? 'À commander chez <a href="' + esc(f.manuel.url) + '" target="_blank" rel="noopener noreferrer">' + esc(f.manuel.nom || 'le fournisseur') + '</a>, avec l\'adresse du client ci-dessus.' : 'À commander chez ton fournisseur, avec l\'adresse du client ci-dessus.') +
+        (S.cj ? ' Pour que Sami le fasse, relie le produit à sa fiche CJ dans l\'onglet Fournisseur de la boutique.' : '') + '</p>' + manuel;
+    }
+    const cj = ap.cj || {}, lignes = (ap.lignes || []).map((l) => l.quantite + ' × ' + esc(l.nom)).join(', ');
+    const pill = ' <span class="pill ' + (AP_CLASSE[ap.etat] || 'gris') + '">' + esc(ap.etat_nom) + '</span>' + (ap.bac_a_sable ? ' <span class="pill contour" title="Commande payée en mode test : rien n\'est débité, rien ne part">bac à sable</span>' : '');
+    const transport = ap.logistique ? esc(ap.logistique) + ' · départ ' + esc(paysFr(ap.depuis)) + (ap.delai ? ' (' + esc(ap.delai) + ' jours)' : '') : '';
+    const erreur = ap.erreur ? '<p class="petit rouge-texte">' + esc(ap.erreur) + '</p>' : '';
+    let h = titre(pill);
+    if (ap.fournisseur === 'manuel') return h + '<div class="fiche">' + (ap.cout ? ligne('Coût payé', '<strong class="mono">' + eur(ap.cout.eur) + '</strong>') : '') + (ap.reference ? ligne('Référence', esc(ap.reference)) : '') + '</div>';
+    if (ap.etat === 'bloque') return h + '<p class="petit rouge-texte">' + esc(ap.raison || ap.erreur || 'Cette commande ne peut pas partir chez le fournisseur.') + '</p><div class="ap-actions">' + (cj.orderId ? bouton('appro_annuler', 'Abandonner chez CJ') : bouton('appro_preparer', 'Refaire le devis')) + '</div>' + (cj.orderId ? '' : manuel);
+    if (ap.etat === 'pret' || ap.etat === 'annulee') {
+      const d = ap.devis;
+      h += d ? '<div class="fiche">' + ligne('Chez CJ', lignes) + ligne('Transport', transport) + ligne('Devis', '<strong class="mono">' + usd2(d.total_usd) + '</strong> <span class="doux">environ ' + eur(d.total_eur) + '</span>') + '</div>' : '<p class="petit doux">' + (ap.etat === 'annulee' ? 'Commande fournisseur abandonnée.' : '') + '</p>';
+      if (d && d.hors_tva_import) h += '<p class="petit doux">Hors TVA d\'import : CJ l\'ajoute au moment de créer la commande, tu verras le montant exact avant de payer.</p>';
+      if (ap.lent) h += '<p class="petit rouge-texte">Ce transport est plus lent que la livraison promise sur ta boutique.</p>';
+      if (ap.depuis_change) h += '<p class="petit doux">Cette variante n\'est pas en stock dans l\'entrepôt de la boutique : elle part de Chine.</p>';
+      const autres = (ap.transports || []).filter((t) => t.nom !== ap.logistique);
+      if (autres.length) h += '<p class="petit doux">Autres transports : ' + autres.map((t) => esc(t.nom) + ' ' + usd2(t.prix_usd) + (t.delai ? ' (' + esc(t.delai) + ' j)' : '') + ' <button type="button" class="lien" data-action="appro-transport" data-id="' + c.id + '" data-nom="' + esc(t.nom) + '">prendre</button>').join(' · ') + '</p>';
+      return h + erreur + '<div class="ap-actions">' + bouton('appro_commander', 'Commander chez CJ', 'noir') + bouton('appro_preparer', 'Refaire le devis') + '</div><p class="petit doux">Créer la commande chez CJ ne coûte rien : tu vois le montant exact, puis tu paies.</p>';
+    }
+    if (ap.etat === 'creation') return h + '<p class="petit">La commande se crée chez CJ' + (cj.numero ? ' (' + esc(cj.numero) + ')' : '') + '.</p>' + erreur + '<div class="ap-actions">' + bouton('appro_commander', 'Reprendre', 'noir') + bouton('appro_annuler', 'Abandonner') + '</div>';
+    if (ap.etat === 'a_payer') {
+      h += '<div class="fiche">' + ligne('Chez CJ', lignes + (cj.numero ? ' <span class="doux petit mono">' + esc(cj.numero) + '</span>' : '')) + ligne('Transport', transport) + (cj.produits_usd != null ? ligne('Produits', '<span class="mono">' + usd2(cj.produits_usd) + '</span>') : '') + (cj.port_usd != null ? ligne('Port', '<span class="mono">' + usd2(cj.port_usd) + '</span>') : '') +
+        (cj.ioss_usd ? ligne('TVA d\'import', '<span class="mono">' + usd2(cj.ioss_usd) + '</span>') : '') + ligne('À payer', '<strong class="mono">' + usd2(cj.montant_usd) + '</strong>') + '</div>' + erreur;
+      return h + '<div class="ap-actions">' + '<button type="button" class="btn noir" data-action="appro-payer" data-id="' + c.id + '" data-montant="' + esc(cj.montant_usd) + '"' + (ap.bac_a_sable ? ' data-bac="1"' : '') + '>' + (ap.bac_a_sable ? 'Payer (bac à sable, rien n\'est débité)' : 'Payer ' + usd2(cj.montant_usd) + ' avec mon solde CJ') + '</button>' + bouton('appro_annuler', 'Abandonner') + '</div>';
+    }
+    if (ap.etat === 'paiement') return h + '<p class="petit">Le paiement est parti chez CJ et la réponse n\'est pas revenue. Rien n\'est rejoué : la tour relit la commande (dans les deux minutes) pour savoir s\'il est passé.</p><div class="ap-actions">' + bouton('appro_suivre', 'Relire maintenant') + '</div>';
+    if (ap.etat === 'annulee_fournisseur') return h + '<p class="petit rouge-texte">CJ a annulé cette commande. Ton client, lui, a payé : recommande, ou rembourse-le.</p><div class="ap-actions">' + bouton('appro_commander', 'Recommander chez CJ', 'noir') + '</div>';
+    // commandée, expédiée, livrée
+    h += '<div class="fiche">' + ligne('Chez CJ', lignes + (cj.numero ? ' <span class="doux petit mono">' + esc(cj.numero) + '</span>' : '')) + (ap.cout ? ligne('Payé', '<strong class="mono">' + usd2(ap.cout.usd) + '</strong> <span class="doux">' + eur(ap.cout.eur) + (ap.par === 'auto' ? ', par Sami' : '') + '</span>') : '') +
+      (cj.statut ? ligne('Chez le fournisseur', esc({ UNSHIPPED: 'En préparation', PENDING: 'En préparation', PROCESSING: 'En préparation', SHIPPED: 'Expédiée', DELIVERED: 'Livrée', UNPAID: 'Impayée' }[cj.statut] || cj.statut)) : '') + (cj.vu_le ? ligne('Dernier regard', esc(quand(cj.vu_le))) : '') + '</div>';
+    return h + (ap.etat !== 'livree' ? '<div class="ap-actions">' + bouton('appro_suivre', 'Relire chez CJ') + (ap.bac_a_sable && ap.etat === 'payee' ? bouton('appro_simuler', 'Simuler l\'expédition', '', ' data-quoi="expediee"') : '') + (ap.bac_a_sable && ap.etat === 'expediee' ? bouton('appro_simuler', 'Simuler la livraison', '', ' data-quoi="livree"') : '') + '</div>' : '');
+  }
+  // une action sur la commande fournisseur : la réponse (même refusée) porte l'état à jour
+  async function agirAppro(op, corps, bouton) {
+    if (bouton) bouton.disabled = true;
+    try {
+      const r = await fetch(API, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify(Object.assign({ op }, corps)) });
+      const d = await r.json().catch(() => ({}));
+      if (r.status === 401 && d.connexion) { S.etat = { connecte: false }; rendre(); return; }
+      if (d.commande) {
+        const i = (S.commandes || []).findIndex((x) => x.id === d.commande.id);
+        if (i >= 0) S.commandes[i] = Object.assign({}, S.commandes[i], d.commande);
+        const z = $('#commandes'); if (z) z.innerHTML = tableCommandes(S.commandes, false);
+        if (S.tiroirCmd === d.commande.id) ouvrirCommande(d.commande.id);
+      }
+      if (!r.ok) toast(d.erreur || 'Le Comptoir ne répond pas (' + r.status + ').', 'ko');
+      else toast({ appro_commander: (d.commande.appro || {}).etat === 'a_payer' ? 'Commande créée chez CJ : vérifie le montant, puis paie' : 'Commande fournisseur à jour', appro_payer: (d.commande.appro || {}).bac_a_sable ? 'Paiement simulé (bac à sable) : rien n\'est débité' : 'Payée chez CJ', appro_annuler: 'Commande fournisseur abandonnée', appro_manuel: 'Notée comme commandée', appro_preparer: 'Devis refait', appro_simuler: 'Simulé' + (d.email ? ' · email ' + d.email : ''), appro_suivre: 'Relue chez CJ' + (d.email ? ' · email ' + d.email : '') }[op] || 'Fait', 'ok');
+      charger().then(majCoquille).catch(() => null);
+      return d;
+    } catch (x) { toast(x.message, 'ko'); }
+    finally { if (bouton && bouton.isConnected) bouton.disabled = false; }
+  }
+
+  /* ── l'onglet Fournisseur de la boutique ── */
+  function panneauFournisseur(b) {
+    const a = b.appro;
+    if (!a) return attenteEquipe('Sami arrive.');
+    let h = '<div class="reseaux fournisseur"><p class="surtitre">Le fournisseur</p><p class="petit doux">Sami prépare chaque commande payée chez le fournisseur et suit le colis jusqu\'au client. Le paiement reste ton clic, le montant sous les yeux, sauf si tu allumes le mode automatique.</p>';
+    if (!a.cle) {
+      return h + '<div class="rx-bloc"><h3 class="titre-bloc">À la main pour l\'instant</h3><p class="petit">' + (a.manuel && a.manuel.url ? 'Chaque commande s\'ouvre avec l\'adresse du client, à recopier chez <a href="' + esc(a.manuel.url) + '" target="_blank" rel="noopener noreferrer">' + esc(a.manuel.nom || 'ton fournisseur') + '</a>. Tu y notes le coût payé et le numéro de suivi : le client est prévenu.' : 'Chaque commande s\'ouvre avec l\'adresse du client, à recopier chez ton fournisseur. Tu y notes le coût payé et le numéro de suivi : le client est prévenu.') + '</p>' +
+        '<p class="petit">Avec une clé CJ Dropshipping (gratuite), Sami fait le devis, crée la commande, te montre le montant exact et suit le colis tout seul.</p><div class="video-actions"><a class="btn" href="#/reglages">Brancher ma clé CJ</a></div></div></div>';
+    }
+    if (!a.lie) {
+      h += '<div class="rx-bloc"><h3 class="titre-bloc">Relier le produit à sa fiche CJ</h3>' + (a.pressentie ? '<p class="petit">Le comparatif de Sami a retenu une fiche CJ pour ce produit.</p><div class="video-actions"><button type="button" class="btn noir" data-action="ap-lier" data-pid="' + esc(a.pressentie) + '">Relier cette fiche</button></div>' : '<p class="petit">Cherche le produit dans le catalogue de CJ (en anglais, comme le catalogue).</p>') +
+        '<form data-form="ap-chercher" class="ap-recherche" data-sans-sale><label class="champ"><span>Mots-clés en anglais</span><input name="mots" value="' + esc((S.apFiches && S.apFiches.mots) || a.mots_cles || '') + '" maxlength="80" required></label><button class="btn" type="submit">Chercher</button></form>';
+      if (S.apFiches && S.apFiches.id === b.id) h += S.apFiches.fiches.length ? '<ul class="ap-fiches">' + S.apFiches.fiches.map((f) => '<li><span><strong>' + esc(f.nom) + '</strong><br><span class="doux petit">' + (f.prix_usd ? usd2(f.prix_usd) : '') + (f.listes ? ' · ' + milliers(f.listes) + ' boutiques la vendent' : '') + ' · <a href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a></span></span><button type="button" class="btn petit" data-action="ap-lier" data-pid="' + esc(f.pid) + '">Relier</button></li>').join('') + '</ul>' : '<p class="petit doux">Rien dans le catalogue pour ces mots.</p>';
+      return h + '</div></div>';
+    }
+    // reliée : la fiche, la correspondance, les réglages
+    h += '<div class="rx-bloc"><h3 class="titre-bloc">La fiche chez CJ ' + (a.pret ? '<span class="pill vert">Prête</span>' : '<span class="pill jaune">À confirmer</span>') + '</h3><div class="ap-fiche"><span><strong>' + esc(a.nom || 'Fiche ' + a.pid) + '</strong><br><span class="doux petit">' + (a.url ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a>' : esc(a.pid)) + '</span></span><button type="button" class="btn petit" data-action="ap-delier">Délier</button></div>';
+    if (a.trop) h += '<p class="petit rouge-texte">Trop de variantes pour une correspondance automatique : ce produit se commande à la main.</p>';
+    else {
+      h += '<form data-form="ap-correspondance" data-sans-sale><table class="table ap-table"><thead><tr><th>Dans ta boutique</th><th>Chez le fournisseur</th></tr></thead><tbody>' + a.combinaisons.map((x) => '<tr><td>' + esc(x.texte) + '</td><td><select name="v" data-cle="' + esc(x.cle) + '"><option value="">À choisir</option>' + a.variantes.map((v) => '<option value="' + esc(v.vid) + '"' + (a.correspondance[x.cle] === v.vid ? ' selected' : '') + '>' + esc(v.nom) + (v.prix_usd ? ' · ' + usd2(v.prix_usd) : '') + '</option>').join('') + '</select></td></tr>').join('') + '</tbody></table>' +
+        '<p class="petit doux">' + (a.confirme ? 'Correspondance confirmée. Si tu la changes, elle se confirme de nouveau.' : 'Vérifie chaque ligne : c\'est ce que le client recevra. Rien ne se commande tant que tu n\'as pas confirmé.') + '</p><div class="video-actions"><button class="btn ' + (a.confirme ? '' : 'noir') + '" type="submit">' + (a.confirme ? 'Enregistrer' : 'Confirmer la correspondance') + '</button></div></form>';
+    }
+    h += '</div><div class="rx-bloc"><h3 class="titre-bloc">L\'expédition</h3><div class="grille-2"><label class="champ"><span>Départ</span><select data-ap-reglage="depuis">' + a.entrepots.map((p) => '<option value="' + esc(p) + '"' + (a.depuis === p ? ' selected' : '') + '>' + esc(paysFr(p)) + '</option>').join('') + '</select></label>' +
+      '<label class="champ"><span>TVA d\'import <span class="doux">colis venant de hors d\'Europe</span></span><select data-ap-reglage="ioss"><option value="cj"' + (a.ioss === 'cj' ? ' selected' : '') + '>Payée par le guichet de CJ (rien à régler pour le client)</option><option value="mien"' + (a.ioss === 'mien' ? ' selected' : '') + '>Mon propre numéro IOSS</option><option value="aucun"' + (a.ioss === 'aucun' ? ' selected' : '') + '>Aucune (le client la paie à la livraison)</option></select></label></div>' +
+      (a.ioss === 'mien' ? '<form data-form="ap-ioss" class="ap-recherche" data-sans-sale><label class="champ"><span>Mon numéro IOSS</span><input name="numero" value="' + esc(a.ioss_numero || '') + '" maxlength="12" placeholder="IM2500000000"></label><button class="btn" type="submit">Enregistrer</button></form>' : '') +
+      '<p class="petit doux">Le transport pris est le moins cher que CJ propose' + (a.logistique ? ' ; tu as épinglé <strong>' + esc(a.logistique) + '</strong> <button type="button" class="lien" data-action="ap-desepingler">revenir au moins cher</button>' : '') + '. La TVA d\'import : à valider avec ton comptable.</p></div>';
+    h += '<div class="rx-bloc"><h3 class="titre-bloc">Le mode automatique</h3><label class="interrupteur"><input type="checkbox" data-ap-auto' + (a.auto ? ' checked' : '') + (a.pret ? '' : ' disabled') + '><span class="glissiere" aria-hidden="true"></span><span>Sami commande et paie seul <span class="doux">avec le solde de ton compte CJ, sous tes plafonds. Éteint au départ.</span></span></label>' +
+      '<form data-form="ap-plafonds" class="grille-2 ap-plafonds" data-sans-sale><label class="champ"><span>Plafond par commande <span class="doux">en dollars</span></span><input name="plafond_usd" inputmode="decimal" value="' + esc(a.plafond_usd) + '"></label><label class="champ"><span>Plafond par jour <span class="doux">en dollars</span></span><input name="plafond_jour_usd" inputmode="decimal" value="' + esc(a.plafond_jour_usd) + '"></label><button class="btn" type="submit">Enregistrer les plafonds</button></form>' +
+      '<p class="petit doux">Au-dessus d\'un plafond, ou si le solde ne suffit pas, la commande t\'attend et tu reçois un email.</p><div class="video-actions"><button type="button" class="btn" data-action="ap-solde">Voir mon solde CJ</button>' + (S.apSolde != null ? '<span class="mono">' + usd2(S.apSolde) + '</span>' : '') + '</div></div>';
+    return h + '</div>';
+  }
+  async function apRegler(reglage, texte) {
+    const r = await agir('appro_regler', { id: S.b.id, reglage });
+    S.sale = false; appliquer(r.boutique); majOnglets(); if (texte) toast(texte, 'ok');
   }
 
   /* ── les rétractations (« Renoncer au contrat ici ») ── */
@@ -918,6 +1033,18 @@
       return;
     }
     if (t === 'commande') return enregistrerCommande(f);
+    if (t === 'appro-manuel') return agirAppro('appro_manuel', { commande: Number(f.dataset.id), cout_eur: f.cout_eur.value.trim(), reference: f.reference.value.trim() }, $('button[type="submit"]', f));
+    if (t === 'ap-chercher' || t === 'ap-correspondance' || t === 'ap-ioss' || t === 'ap-plafonds') {
+      const bt = $('button[type="submit"]', f);
+      bt.disabled = true;
+      try {
+        if (t === 'ap-chercher') { const r = await agir('appro_chercher', { id: S.b.id, mots: f.mots.value.trim() }); S.apFiches = { id: S.b.id, mots: r.mots, fiches: r.fiches }; majPanneau(); }
+        else if (t === 'ap-correspondance') { const corr = {}; $$('select[data-cle]', f).forEach((x) => { corr[x.dataset.cle] = x.value; }); await apRegler({ correspondance: corr, confirmer: true }, 'Correspondance confirmée : Sami peut préparer les commandes'); }
+        else if (t === 'ap-ioss') await apRegler({ ioss_numero: f.numero.value.trim() }, 'Numéro IOSS enregistré');
+        else await apRegler({ plafond_usd: Number(String(f.plafond_usd.value).replace(',', '.')), plafond_jour_usd: Number(String(f.plafond_jour_usd.value).replace(',', '.')) }, 'Plafonds enregistrés');
+      } catch (x) { toast(x.message, 'ko'); if (bt.isConnected) bt.disabled = false; }
+      return;
+    }
     if (t === 'rattacher') return agirRetractation(Number(f.dataset.id), { rattacher: f.numero.value.trim().toUpperCase() }, $('button', f));
     if (t === 'radar') return lancerRadar(f);
     if (t === 'cj') {
@@ -985,6 +1112,19 @@
     if (e.target.matches('[data-videos-auto]')) {
       try { const r = await agir('videos_auto', { actif: e.target.checked }); S.d.moi.videos_auto = r.videos_auto; toast(r.videos_auto ? 'Kenza préparera les pubs sans attendre' : 'Kenza attendra ton accord', 'ok'); }
       catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-ap-reglage]')) {
+      const t0 = e.target;
+      try { await apRegler({ [t0.dataset.apReglage]: t0.value }, t0.dataset.apReglage === 'depuis' ? 'Départ : ' + paysFr(t0.value) : 'TVA d\'import réglée'); }
+      catch (x) { toast(x.message, 'ko'); majPanneau(); }
+      return;
+    }
+    if (e.target.matches('[data-ap-auto]')) {
+      const t0 = e.target, a0 = S.b.appro;
+      if (t0.checked && !(await confirmer('Laisser Sami commander et payer seul ?', 'Chaque commande payée par un client sera créée chez CJ et payée avec le solde de ton compte CJ, sans ton clic, jusqu\'à ' + usd2(a0.plafond_usd) + ' par commande et ' + usd2(a0.plafond_jour_usd) + ' par jour. Au-dessus, ou si le solde ne suffit pas, la commande t\'attend et tu reçois un email.', 'Allumer'))) { t0.checked = false; return; }
+      try { await apRegler({ auto: t0.checked }, t0.checked ? 'Sami commande et paie seul, sous tes plafonds' : 'Sami prépare, tu paies'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
       return;
     }
     if (e.target.matches('[data-sav-prevenir]')) {
@@ -1063,6 +1203,30 @@
       marquerSale(); return;
     }
     if (act === 'fermer-tiroir') { const t = $('#tiroir'); if (t) t.hidden = true; return; }
+    if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
+    if (act === 'appro-payer') {
+      const montant = Number(a.dataset.montant);
+      if (!a.dataset.bac && !(await confirmer('Payer ' + usd2(montant) + ' à CJ ?', 'Le montant est débité du solde de ton compte CJ, et la commande part en préparation chez le fournisseur. Une commande payée ne s\'annule plus d\'ici.', 'Payer ' + usd2(montant)))) return;
+      return agirAppro('appro_payer', { commande: Number(a.dataset.id), montant_usd: montant }, a);
+    }
+    if (act === 'appro-transport') {
+      const cmd = (S.commandes || []).find((x) => x.id === Number(a.dataset.id));
+      if (!cmd) return;
+      try { await agir('appro_regler', { id: cmd.boutique_id, reglage: { logistique: a.dataset.nom } }); } catch (x) { return toast(x.message, 'ko'); }
+      return agirAppro('appro_preparer', { commande: cmd.id }, a);
+    }
+    if (act === 'ap-lier' || act === 'ap-delier' || act === 'ap-desepingler' || act === 'ap-solde') {
+      try {
+        if (act === 'ap-solde') { a.disabled = true; const r = await agir('appro_solde'); S.apSolde = r.solde.usd; majPanneau(); return; }
+        if (act === 'ap-desepingler') return await apRegler({ logistique: null }, 'Transport : le moins cher');
+        if (act === 'ap-delier' && !(await confirmer('Délier cette fiche ?', 'Sami ne préparera plus les commandes de cette boutique chez CJ tant qu\'elle n\'est pas reliée de nouveau. Les commandes déjà passées ne changent pas.', 'Délier'))) return;
+        a.disabled = true;
+        if (act === 'ap-lier') a.textContent = 'Sami relie la fiche…';
+        const r = await agir(act === 'ap-lier' ? 'appro_lier' : 'appro_delier', { id: S.b.id, pid: a.dataset.pid });
+        S.apFiches = null; S.sale = false; appliquer(r.boutique); majOnglets(); toast(act === 'ap-lier' ? 'Fiche reliée : vérifie la correspondance des variantes' : 'Fiche déliée', 'ok');
+      } catch (x) { toast(x.message, 'ko'); if (a.isConnected) a.disabled = false; }
+      return;
+    }
     if (act === 'fil-ouvrir') return ouvrirFil(Number(a.dataset.id));
     if (act === 'fil-statut') {
       try { await agir('message', { message: Number(a.dataset.id), statut: a.dataset.statut }); S.filOuvert = null; S.fil = null; S.saleFil = false; await chargerMessages(); charger().then(majCoquille).catch(() => null); toast(a.dataset.statut === 'clos' ? 'Conversation classée' : 'Conversation rouverte', 'ok'); }
