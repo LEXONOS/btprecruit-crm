@@ -102,11 +102,12 @@ function enFlux(d) {
   const ev = [{ type: 'message_start', message: { id: 'msg', type: 'message', role: 'assistant', model: d.model, content: [], stop_reason: null, usage: { input_tokens: 1200, output_tokens: 1 } } }];
   d.content.forEach((b, i) => {
     ev.push({ type: 'content_block_start', index: i, content_block: { type: 'tool_use', id: 'tu_' + i, name: b.name, input: {} } });
-    const j = JSON.stringify(b.input);
+    // (b.json : le texte brut de l'entrée, pour un outil coupé en plein milieu)
+    const j = b.json != null ? b.json : JSON.stringify(b.input);
     for (let k = 0; k < j.length; k += 41) ev.push({ type: 'content_block_delta', index: i, delta: { type: 'input_json_delta', partial_json: j.slice(k, k + 41) } });
     ev.push({ type: 'content_block_stop', index: i });
   });
-  ev.push({ type: 'message_delta', delta: { stop_reason: 'tool_use' }, usage: { output_tokens: 900 } });
+  ev.push({ type: 'message_delta', delta: { stop_reason: d.stop_reason || 'tool_use' }, usage: { output_tokens: d.ecrits || 900 } });
   ev.push({ type: 'message_stop' });
   const octets = new TextEncoder().encode(ev.map((e) => 'event: ' + e.type + '\ndata: ' + JSON.stringify(e) + '\n\n').join(''));
   let pos = 0;
@@ -219,7 +220,9 @@ CL.forcer(async (url, o) => {
   if (CLAUDE.panne > 0) { CLAUDE.panne--; return repJson(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }); }
   const outil = body.tools[0].name;
   const prompt = (body.messages[0].content || []).map ? [].concat(body.messages[0].content).map((b) => (typeof b === 'string' ? b : b.text || (b.type === 'image' ? '[image ' + b.source.url + ']' : ''))).join('\n') : String(body.messages[0].content);
-  CLAUDE.appels.push({ outil, prompt, model: body.model });
+  CLAUDE.appels.push({ outil, prompt, model: body.model, max_tokens: body.max_tokens });
+  // des réponses écrites d'avance, une par appel (null laisse passer la réponse ordinaire)
+  if (CLAUDE.suite && CLAUDE.suite.length) { const d = CLAUDE.suite.shift()(body, outil, prompt); if (d) return enFlux(Object.assign({ model: body.model }, d)); }
   return enFlux({ model: body.model, content: [{ name: outil, input: sortieDe(outil, prompt) }] });
 });
 
@@ -4305,6 +4308,113 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal(r.d.selection, 0, 'une fiche retirée de la sélection');
   r = await api('POST', { op: 'archiver', id: id10 });
   CJX.catalogue = false;
+
+  /* 11. Une réponse coupée ou vide n'est jamais un travail rendu. La boutique Moufli (18 déc.) a gardé, et payé, une
+        stratégie SEO et un plan Google Ads vides : Sonnet 5.5 réfléchit d'office, cette réflexion compte dans max_tokens,
+        la réponse arrivait coupée en plein outil et son entrée vide passait pour le travail. Désormais : la place de la
+        réflexion s'ajoute au plafond, une réponse coupée est redemandée une fois puis c'est une erreur, une mission qui
+        finit sans son essentiel n'est pas « faite », ce qu'elle a coûté reste compté, et les missions déjà faites à vide
+        se reprennent seules, sans rien rembobiner. */
+  {
+    const CH11 = require('../lib/comptoir/chaine'), CL11 = require('../lib/createurs/claude');
+    const r4 = (x) => Math.round(x * 10000) / 10000;
+    const hier = '2026-12-18T20:00:00.000Z';
+    b = await db.one('hq_boutiques', { eq: { id } });
+    // la boutique telle que Moufli : tout est « fait », la stratégie SEO, les guides et le plan Google Ads sont vides
+    const fait = (cout, note) => ({ etat: 'fait', le: hier, depuis: hier, cout, duree: 30, passages: 1, essais: 0, note });
+    const ch11 = Object.fromEntries(K.MISSIONS.map((m) => [m, fait(0.1, 'Fait')]));
+    ch11.mots_cles = fait(0.3857, '«  », 0 secondaires, 0 guides prévus');
+    ch11.guides = fait(0, 'Pas de sujet de guide (stratégie SEO à refaire)');
+    ch11.pub_google = fait(0.1827, '0 groupes d\'annonces, 27 € par jour');
+    const seoVide = { principal: { mot_cle: '', intention: 'commerciale', volume: 'moyen', difficulte: 3, pourquoi: '' }, secondaires: [], longue_traine: [], questions: [], serp: { resultats: [], lecture: '' }, balises: { title: '', description: '', h1: '' }, guides: [], sources: [], le: hier };
+    await db.update('hq_boutiques', { chaine: ch11, guides: [], statut: 'en_ligne', etape: 'mise_en_ligne', cout_usd: 4.05, dossier: Object.assign({}, b.dossier, { mots_cles: seoVide, pub_google: Object.assign({}, b.dossier.pub_google, { strategie: '', groupes: [], accroches: [] }), rapport: { resume: 'Le point de lancement.', decisions: [], plan: [] } }) }, { eq: { id } });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const v11 = b.version;
+    egal([K.vides(b), CH11.aReprendre(b), K.prochaine(b)], [['mots_cles', 'pub_google'], ['mots_cles', 'guides', 'pub_google'], null], 'les missions faites à vide se voient ; la stratégie SEO entraîne les guides, qui s\'écrivent d\'après elle');
+    egal([K.rendue({ dossier: { mots_cles: { principal: { mot_cle: 'x' }, guides: [{ titre: 'a' }] } }, guides: [] }, 'guides'), K.rendue({ dossier: { mots_cles: { principal: { mot_cle: 'x' }, guides: [] } }, guides: [] }, 'guides'), K.rendue({}, 'logo'), K.rendue({ dossier: { pub_google: { groupes: [{}] } } }, 'pub_google')], [false, true, true, true], 'des guides prévus et aucun écrit : vide ; aucun guide prévu : rien à écrire ; une mission sans essentiel déclaré n\'est jamais dite vide');
+    r = await api('GET', { op: 'boutique', id });
+    // (55 000 jetons lus et 9 000 écrits, trois recherches ; 9 000 et 15 000 ; 8 000 et 10 000 ; au prix de Sonnet 5.5, arrondi aux cinq centimes au-dessus)
+    egal([r.d.boutique.reprise, r.d.boutique.chaine.filter((x) => x.vide).map((x) => x.id), r.d.boutique.prochaine], [{ missions: ['mots_cles', 'guides', 'pub_google'], devis: 0.55 }, ['mots_cles', 'pub_google'], null], 'la page dit quelles missions sont vides et ce que les reprendre coûte à peu près');
+    r = await api('POST', { op: 'reprendre', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([r.code, r.d.boutique.prochaine, b.statut, b.etape, ['mots_cles', 'guides', 'pub_google'].map((m) => b.chaine[m].etat + ':' + b.chaine[m].reprise + ':' + b.chaine[m].cout), !b.dossier.mots_cles && !b.dossier.pub_google, !!b.dossier.pub_social, r.d.boutique.reprise],
+      [200, 'mots_cles', 'en_ligne', 'mise_en_ligne', ['attente:true:0.3857', 'attente:true:0', 'attente:true:0.1827'], true, true, null], 'reprendre : ces trois missions repartent seules, la boutique reste en ligne, leur coût passé reste compté, le reste du dossier ne bouge pas');
+    egal(K.MISSIONS.filter((m) => ['mots_cles', 'guides', 'pub_google'].indexOf(m) < 0).every((m) => b.chaine[m].etat === 'fait' && b.chaine[m].le === hier), true, 'aucune autre mission n\'est rembobinée');
+    const c11 = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const coupee = (body, outil) => ({ content: [{ name: outil, json: '{"principal":{"mot_cle":"lampe de lec' }], stop_reason: 'max_tokens', ecrits: body.max_tokens });
+    const n11 = CLAUDE.appels.length, deps11 = VC.deploiements.length;
+    // 1. la réponse revient coupée, deux fois : la mission n'est pas « faite », rien n'est gardé, les deux réponses sont comptées
+    CLAUDE.suite = [coupee, coupee];
+    let r11 = await CH11.avancer(db, c11, b);
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const coupes = ((1200 * 2 + (3500 + CL11.MARGE_REFLEXION) * 10) + (1200 * 2 + CL11.JETONS_MAX * 10)) / 1e6;
+    egal([r11.avance, b.chaine.mots_cles.etat, b.chaine.mots_cles.essais, /coupée par sa longueur/.test(b.chaine.mots_cles.erreur), b.chaine.mots_cles.reprise, !b.dossier.mots_cles, b.chaine.mots_cles.cout, b.cout_usd, CLAUDE.appels.slice(n11).map((x) => x.max_tokens)],
+      [false, 'attente', 1, true, true, true, r4(0.3857 + coupes), r4(4.05 + coupes), [3500 + CL11.MARGE_REFLEXION, CL11.JETONS_MAX]], 'coupée deux fois : une erreur dite, un essai compté, rien de gardé, le prix des deux réponses compté sur la mission et sur la boutique');
+    vrai(Math.abs(coupes - 0.4598) < 1e-9, 'le prix des deux réponses coupées : ' + coupes);
+    // 2. la réponse revient entière mais creuse (aucun mot-clé principal) : pas « faite » non plus, et rien dans le dossier
+    const SEO11 = sortieDe('strategie_seo', '');
+    CLAUDE.suite = [(body, outil) => ({ content: [{ name: outil, input: Object.assign({}, SEO11, { principal: { mot_cle: '', intention: 'transactionnelle' } }) }] })];
+    r11 = await CH11.avancer(db, c11, b, { forcer: true });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const un = (1200 * 2 + 900 * 10) / 1e6;
+    egal([r11.avance, b.chaine.mots_cles.etat, b.chaine.mots_cles.essais, /La stratégie SEO : le travail est revenu vide/.test(b.chaine.mots_cles.erreur), !b.dossier.mots_cles, b.chaine.mots_cles.cout, b.statut, b.etape],
+      [false, 'attente', 2, true, true, r4(0.3857 + coupes + un), 'en_ligne', 'mise_en_ligne'], 'une stratégie sans mot-clé principal n\'est pas un travail rendu : elle ne reste pas dans le dossier');
+    // 3. au troisième échec la mission s'arrête et le dit ; « Relancer » la reprend
+    CLAUDE.suite = [coupee, coupee];
+    r11 = await CH11.avancer(db, c11, b, { forcer: true });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([b.chaine.mots_cles.etat, b.chaine.mots_cles.essais, K.prochaine(b), b.chaine.pub_google.etat], ['erreur', 3, 'mots_cles', 'attente'], 'trois échecs : Sofia s\'arrête, et le dit');
+    r = await api('GET', { op: 'boutique', id });
+    egal([r.d.boutique.chaine.find((x) => x.id === 'mots_cles').etat, r.d.boutique.reprise], ['erreur', null], 'la page montre la mission arrêtée');
+    r = await api('POST', { op: 'relancer', id });
+    egal([r.d.boutique.chaine.find((x) => x.id === 'mots_cles').etat, r.d.boutique.chaine.find((x) => x.id === 'mots_cles').reprise, r.d.boutique.prochaine], ['attente', true, 'mots_cles'], 'relancée, elle reste une reprise seule');
+    // 4. la bonne réponse : la stratégie est gardée, puis les guides (la boutique en ligne se republie), puis Google Ads
+    r = await api('POST', { op: 'avancer', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([b.chaine.mots_cles.etat, b.chaine.mots_cles.reprise, b.dossier.mots_cles.principal.mot_cle, b.dossier.mots_cles.guides.length, b.statut, b.etape, b.version, r.d.boutique.prochaine, VC.deploiements.length],
+      ['fait', undefined, 'lampe de lecture à pince', 3, 'en_ligne', 'mise_en_ligne', v11, 'guides', deps11], 'la stratégie SEO est faite ; rien n\'est republié pour elle (elle ne se voit pas sur la boutique)');
+    vrai(Math.abs(b.chaine.mots_cles.cout - (0.3857 + 2 * coupes + 2 * un)) < 2e-4, 'la mission porte tout ce qu\'elle a coûté, échecs compris : ' + b.chaine.mots_cles.cout);
+    r = await api('POST', { op: 'avancer', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([b.chaine.guides.etat, b.guides.length, b.version, b.statut, b.etape, r.d.boutique.prochaine], ['fait', 3, v11 + 1, 'en_ligne', 'mise_en_ligne', 'pub_google'], 'les guides sont écrits, la boutique en ligne change de version');
+    await PUB.suivre(db);
+    vrai(VC.deploiements.length > deps11 && fichierDeploye('b/lumo/guides/' + b.guides[0].slug + '/index.html') !== null, 'et elle est republiée avec ses guides');
+    r = await api('POST', { op: 'avancer', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([b.chaine.pub_google.etat, b.dossier.pub_google.groupes.length, b.chaine.pub_google.cout, r.d.boutique.prochaine, r.d.boutique.reprise, K.vides(b), b.statut, b.etape, b.version], ['fait', 1, r4(0.1827 + un), null, null, [], 'en_ligne', 'mise_en_ligne', v11 + 1], 'le plan Google Ads est fait ; plus rien de vide, la chaîne est complète');
+    egal(CLAUDE.appels.slice(n11).map((x) => x.outil), ['strategie_seo', 'strategie_seo', 'strategie_seo', 'strategie_seo', 'strategie_seo', 'strategie_seo', 'guides', 'google_ads'], 'seules ces trois missions ont travaillé (la stratégie six fois : quatre réponses coupées, une creuse, la bonne)');
+    egal(K.MISSIONS.filter((m) => ['mots_cles', 'guides', 'pub_google'].indexOf(m) < 0).every((m) => b.chaine[m].le === hier), true, 'les autres missions n\'ont pas bougé');
+    // 5. un plan Google Ads dont aucun groupe ne tient (tous les titres dépassent 30 caractères) n'est pas un plan
+    await db.update('hq_boutiques', { chaine: Object.assign({}, b.chaine, { pub_google: { etat: 'attente' } }) }, { eq: { id } });
+    const GG11 = sortieDe('google_ads', '');
+    CLAUDE.suite = [(body, outil) => ({ content: [{ name: outil, input: Object.assign({}, GG11, { groupes: GG11.groupes.map((g) => Object.assign({}, g, { titres: g.titres.map(() => 'Un titre beaucoup trop long pour une annonce Google') })) }) }] })];
+    r = await api('POST', { op: 'avancer', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([b.chaine.pub_google.etat, /Les campagnes Google : le travail est revenu vide/.test(b.chaine.pub_google.erreur), !b.dossier.pub_google], ['attente', true, true], 'un plan sans groupe d\'annonces n\'est pas gardé');
+    r11 = await CH11.avancer(db, c11, b, { forcer: true });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([b.chaine.pub_google.etat, b.dossier.pub_google.groupes.length, CLAUDE.suite.length], ['fait', 1, 0], 'redemandé, le plan revient entier');
+    // la reprise ne touche qu'à ce qui est vide ; elle demande une boutique en fabrication ou en ligne
+    r = await api('POST', { op: 'reprendre', id });
+    egal([r.code, JSON.stringify((await db.one('hq_boutiques', { eq: { id } })).chaine) === JSON.stringify(b.chaine)], [200, true], 'rien de vide : reprendre ne change rien');
+    egal([K.prochaine({ statut: 'fabrication', etape: 'controle', chaine: { marche: { etat: 'attente', reprise: true } } }), K.prochaine({ statut: 'fabrication', etape: 'controle', chaine: { marche: { etat: 'fait' } } }), K.prochaine({ statut: 'pause', chaine: { marche: { etat: 'attente', reprise: true } } })], ['marche', 'controle', null], 'une mission reprise passe avant la suite de la fabrication ; une boutique en pause ne travaille pas');
+    // la carte d'une mission porte son état comme classe (« etape creuse ») : une règle générale du même nom (« .vide »,
+    // le style des écrans vides, avec ses 36 px de marge) agrandissait la carte et toutes celles de son pôle. Aucune
+    // règle de la feuille ne doit viser un état de carte à lui seul, hors les deux déjà là et sans effet sur les cartes
+    // (l'erreur de la page de connexion, un interligne).
+    {
+      const fs11 = require('fs'), dossier11 = require('path').join(__dirname, '..', 'assets', 'comptoir');
+      const css11 = fs11.readFileSync(dossier11 + '/style.css', 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+      const app11 = fs11.readFileSync(dossier11 + '/app.js', 'utf8');
+      const etats11 = Object.keys(new Function('return ' + /const ETAT_NOM = (\{[^;]+\});/.exec(app11)[1])()).concat(['courante']);
+      const nus = new Set();
+      // (le sujet d'un sélecteur est son dernier composé : « .x .vide » vise tout élément « vide » placé dans « .x »)
+      for (const m of css11.matchAll(/([^{}]+)\{[^{}]*\}/g)) m[1].split(',').forEach((sel) => { const sujet = sel.trim().split(/\s*[>+~]\s*|\s+/).pop().replace(/::?[a-z-]+(\([^)]*\))?/g, ''); if (sujet[0] === '.' && etats11.indexOf(sujet.slice(1)) >= 0) nus.add(sel.trim()); });
+      egal([etats11.indexOf('creuse') >= 0, etats11.indexOf('vide') < 0, Array.from(nus).sort()], [true, true, ['.carte-seule .erreur', '.fait']], 'aucune règle CSS ne vise un état de carte de mission à lui seul : ' + Array.from(nus).join(' | '));
+      vrai(/\.etape\.creuse \{/.test(css11) && /e\.vide \? 'creuse'/.test(app11), 'la mission rendue vide a son état à elle, « creuse »');
+    }
+    await assert.rejects(CH11.reprendre(db, Object.assign({}, b, { statut: 'pause', chaine: Object.assign({}, b.chaine, { pub_google: fait(0.1, '') }), dossier: Object.assign({}, b.dossier, { pub_google: { groupes: [] } }) })), /Remets la boutique en ligne/);
+  }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');
 })().catch((e) => { console.error(e); process.exit(1); });

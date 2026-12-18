@@ -145,9 +145,12 @@ async function vue(db, c, b) {
   const urlBoutique = b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null;
   const reseaux = RX.publique(b, c, urlBoutique);
   reseaux.visites = reseaux.posts.length ? await RX.visites(db, b) : {};
+  // les missions faites dont le livrable est vide, et ce que les reprendre coûte à peu près
+  const vides = CH.aReprendre(b);
   const out = K.publique(b, {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
+    reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
     verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
   // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
@@ -1060,6 +1063,11 @@ async function action(req, res, db, e) {
     b = Object.assign({}, b, { identite });
     const r = await enLigneTouchee(db, b, 'logo');
     return json(res, 200, { ok: true, publication: r ? r.resume : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  // les missions « faites » dont le livrable est vide : reprises seules, sans rien rembobiner (le devis est dans la vue)
+  if (op === 'reprendre') {
+    try { b = await CH.reprendre(db, b); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+    return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
   }
   if (op === 'relancer') {
     b = await CH.relancer(db, b);

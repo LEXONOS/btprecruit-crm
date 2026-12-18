@@ -340,7 +340,7 @@
   }
 
   /* ── la chaîne : l'équipe au travail ── */
-  const ETAT_NOM = { attente: 'En attente', en_cours: 'En cours', fait: 'Fait', erreur: 'Arrêtée', bloque: 'Bloquée', bientot: 'Mission suivante' };
+  const ETAT_NOM = { attente: 'En attente', en_cours: 'En cours', fait: 'Fait', creuse: 'Rendue vide', erreur: 'Arrêtée', bloque: 'Bloquée', bientot: 'Mission suivante' };
   function majChaine() {
     const b = S.b, z = $('#b-chaine');
     if (!z) return;
@@ -356,11 +356,12 @@
     const carte = ([e, k]) => {
       const a = S.d.equipe[e.agent] || { prenom: '?', couleur: '#999' };
       const courante = e.id === actuelle || (e.id === 'mise_en_ligne' && e.etat === 'en_cours');
-      const etat = e.etat === 'attente' && courante && (S.pompe || b.statut === 'fabrication') ? 'attente' : e.etat;
+      // une mission « faite » dont le livrable est vide ne porte pas la coche : elle le dit
+      const etat = e.vide ? 'creuse' : e.etat === 'attente' && courante && (S.pompe || b.statut === 'fabrication') ? 'attente' : e.etat;
       const refaire = e.etat === 'fait' && !e.bientot && !e.service && e.id !== 'mise_en_ligne' && (e.apres || b.statut !== 'fabrication');
       return '<li class="etape ' + esc(etat) + (courante ? ' courante' : '') + '" style="--c:' + esc(a.couleur) + '"' + (courante ? ' data-courante' : '') + '>' +
-        '<span class="avatar" aria-hidden="true">' + (e.etat === 'fait' ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>' : esc(a.prenom[0])) + '</span>' +
-        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ((ETAT_SERVICE[e.id] || ETAT_SERVICE.reseaux)[e.etat] || e.etat) : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
+        '<span class="avatar" aria-hidden="true">' + (e.etat === 'fait' && !e.vide ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>' : esc(a.prenom[0])) + '</span>' +
+        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ((ETAT_SERVICE[e.id] || ETAT_SERVICE.reseaux)[e.etat] || e.etat) : e.vide ? ETAT_NOM.creuse : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
         (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot || e.service ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
         (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') +
         (e.service ? (e.id === 'sav' ? '<a class="mini" href="#/messages" title="Ouvrir les messages des clients">Ouvrir</a>' : '<button class="mini" data-onglet="' + esc(e.id === 'approvisionnement' ? 'fournisseur' : e.id === 'visite' ? 'reglages' : e.id) + '" title="Ouvrir son onglet">Ouvrir</button>') : '') + '</li>';
@@ -386,6 +387,13 @@
     }
     const enAttente = b.prochaine && b.chaine.find((x) => x.id === b.prochaine && x.etat === 'attente' && x.erreur);
     if (enAttente) { z.innerHTML = '<div class="bandeau jaune"><p>' + esc(enAttente.erreur) + '</p></div>'; return; }
+    // des missions « faites » dont le travail est vide : elles se reprennent seules, au prix dit sur le bouton
+    if (b.reprise && b.reprise.missions.length) {
+      const noms = b.reprise.missions.map((id) => (b.chaine.find((x) => x.id === id) || {}).nom).filter(Boolean).map((x) => x.replace(/^./, (m) => m.toLowerCase()));
+      const n = noms.length;
+      z.innerHTML = '<div class="bandeau jaune"><div><strong>' + (n > 1 ? n + ' missions ont rendu un travail vide' : 'Une mission a rendu un travail vide') + '</strong><p>À refaire : ' + esc(noms.join(', ')) + '. L\'équipe les reprend seules, sans toucher au reste' + (b.statut === 'en_ligne' ? ' : la boutique reste en ligne.' : '.') + '</p></div><div class="bandeau-actions"><button class="btn noir" data-action="reprendre">Reprendre (environ ' + usd(b.reprise.devis) + ')</button></div></div>';
+      return;
+    }
     if (b.prochaine && b.statut !== 'fabrication') {
       const x = b.chaine.find((y) => y.id === b.prochaine) || {};
       const a = S.d.equipe[x.agent] || { prenom: 'L\'équipe' };
@@ -2347,6 +2355,7 @@
         await sauver({ marque: { nom: a.dataset.nom } }, 'Nom changé'); return;
       }
       if (act === 'relancer') { const r = await agir('relancer', { id: b.id }); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); return; }
+      if (act === 'reprendre') { const r = await agir('reprendre', { id: b.id }); S.b = null; appliquer(r.boutique, true); toast('L\'équipe reprend ces missions', 'ok'); demarrerSuivi(); return; }
       if (act === 'refaire') {
         const etape = a.dataset.etape, e2 = b.chaine.find((x) => x.id === etape), ag = S.d.equipe[e2.agent];
         if (!(await confirmer('Refaire « ' + e2.nom + ' » ?', ag.prenom + ' recommence, puis toutes les étapes suivantes.' + (b.publie_le ? ' La boutique reste en ligne telle quelle et se met à jour à la fin.' : '') + ' Tes retouches à la main sur ces étapes seront remplacées.', 'Refaire'))) return;

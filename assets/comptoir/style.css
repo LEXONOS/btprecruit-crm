@@ -200,6 +200,11 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .etape.courante .avatar, .etape.en_cours .avatar { background: color-mix(in oklab, var(--c) 16%, var(--surface)); color: color-mix(in oklab, var(--c) 80%, var(--encre)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 45%, transparent); animation: travail 1.6s ease-in-out infinite; }
 .etape.erreur, .etape.bloque { border-color: color-mix(in oklab, var(--rouge) 50%, transparent); background: var(--rouge-pale); }
 .etape.erreur .avatar, .etape.bloque .avatar { background: var(--rouge); color: #fff; box-shadow: none; }
+/* une mission « faite » dont le livrable est vide : ni la coche ni le rouge d'une panne, le jaune d'un travail à reprendre.
+   (L'état s'appelle « creuse » : « .vide » est déjà le style des écrans vides, ses marges agrandissaient la carte.) */
+.etape.creuse { border-color: color-mix(in oklab, var(--jaune) 45%, transparent); background: var(--jaune-pale); }
+.etape.creuse .avatar { background: var(--jaune); color: #fff; box-shadow: none; }
+.etape.creuse .etape-agent { color: var(--jaune); }
 .etape.bientot { background: transparent; border-style: dashed; border-color: var(--ligne-2); }
 .etape.bientot .avatar { opacity: .55; }
 .etape.bientot .etape-texte { opacity: .7; }
