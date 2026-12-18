@@ -7,6 +7,27 @@ Une entreprise entièrement faite d'agents IA, organisée comme une vraie socié
 
 Derrière une porte : le mot de passe de Louis.
 
+## Depuis le 18 décembre 2026 (nuit) : la chasse de Diane, et les titres recoupés
+
+- **Diane, le bureau des emballements** (`lib/bourse/chasse.js`) : une cascade, c'est au moins 3 % de chute et 12 fois
+  l'amplitude normale d'une bougie de 5 minutes en une heure au plus, un volume moyen triplé avec une bougie à 6 fois la
+  normale, au moins 55 % de vendeurs pressés, puis une bougie de rebond sans nouveau plus bas. La chasse : entrée au prix
+  suivant, stop deux amplitudes sous le plus bas, objectif la moitié de la chute, sécurisée à +1 R, 8 heures au plus.
+- **La mesure, avant de brancher quoi que ce soit** : un an de bougies de 5 minutes (18/12/2025 au 17/12/2026, données
+  publiques de Binance) sur huit contrats perpétuels (BTC, ETH, SOL, XRP, DOGE, AVAX, WIF, TRUMP), règles fixées avant,
+  frais et glissement comptés. 207 chasses : -0,42 % par chasse en moyenne, 44 % gagnantes ; mise au point (décembre à
+  juillet) -0,29 %, validation (août à décembre) -0,76 % ; des entrées au hasard avec exactement les mêmes sorties :
+  -0,35 %. Une variante plus stricte (4 % et 15 amplitudes) tient à peu près sur la mise au point (-0,05 %) et perd en
+  validation (-0,70 %). Filtrer sur la fonte des positions ouvertes ne change rien. Conclusion : pas de gain après frais.
+- **Donc Diane observe sans acheter** : toutes les 5 minutes (`passage.js`, étape 7), elle relève les bougies de 5 minutes
+  des paires de la salle (en dollars, plus profondes), note chaque cascade, d'où venait la panique (rumeur isolée,
+  nouvelle recoupée, annonce officielle de Binance, ou rien) et suit ce que la chasse aurait donné, exactement comme au
+  banc (rejouer l'année dans `observer` redonne les 207 chasses à l'identique). Elle ne passera à l'achat que si sa mesure
+  en direct devient positive sur au moins 50 chasses (`SEUIL_ACHAT`). Panneau « La chasse · Diane », pupitre dans la ville.
+- **Les titres recoupés** (principe A6, `veille.recoupement`) : chaque titre est « officiel » (annonce de Binance),
+  « recoupe » (une autre rédaction dit la même chose sur les mêmes jetons dans les 6 heures) ou « seul ». Le stratège IA
+  le reçoit avec la règle 9 : un titre seul est une rumeur, il ne grossit jamais une mise. La page l'affiche aussi.
+
 ## Depuis le 18 décembre 2026 : la Ville devient une île
 
 La maquette est redessinée de fond en comble, sans rien changer à ce qu'elle raconte (mêmes agents, mêmes bâtiments, mêmes étiquettes, mêmes gestes). La ville est posée sur une île découpée comme un diorama : lagon turquoise avec ses fonds et ses reflets qui bougent, vagues et écume sur les plages de sable, roche en couches sur la tranche. Au nord, un volcan couvert de forêt qui fume ; à l'ouest, la marina avec ses pontons, ses voiliers, vedettes et catamarans, la capitainerie et un phare dont le faisceau tourne la nuit ; tout autour, des plages avec cocotiers, parasols, transats et une paillote, des bateaux qui naviguent avec leur sillage, des mouettes. La Bourse a son îlot et son pont à arches. Les lots libres deviennent des quartiers créoles (cases à galerie et volets, jardin, carbet). Les palmiers et les arbres bougent au vent, les voitures ont leurs phares la nuit, les lampadaires font des flaques de lumière, la tour s'éclaire étage par étage. Lumière du soleil selon l'heure, reflets du ciel, lueur douce (bloom) et léger flou de maquette quand on regarde de loin. L'E-commerce Lab, qui n'avait pas de place sur l'ancien socle, a maintenant son lot à l'ouest, près de la marina. Sur un téléphone ou un appareil qui peine, la qualité baisse d'elle-même (résolution, puis lueur, puis ombres).
