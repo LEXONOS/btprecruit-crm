@@ -648,6 +648,8 @@ export function creerBatisseur(X) {
     });
     tapis.boite(W - 2.6, 0.02, D - 2.6, bx, niv[3] + 0.02, bz, pastel);
     pupitreZ(bx - 0.7, niv[3], etage3);
+    // au dernier étage, de part et d'autre de la gérante : Héloïse (la Mémoire) et Apolline (la pilote)
+    pupitreZ(x0 + 1.7, niv[3], etage3); pupitreZ(x0 + 7.3, niv[3], etage3);
     [[xf - 2.0, bz - 1.6], [xf - 2.0, bz - 3.2]].forEach(function (p) { a.boite(1.0, 0.5, 1.0, p[0], niv[3], p[1], '#FFFFFF'); a.boite(0.2, 0.7, 1.0, p[0] + 0.42, niv[3] + 0.5, p[1], '#FFFFFF'); });
     a.boite(0.9, 0.42, 0.9, xf - 3.2, niv[3], bz - 2.4, '#E9D7BC');
     plante(a, xf - 1.2, niv[3], zf - 1.2, 1.1);
@@ -687,7 +689,7 @@ export function creerBatisseur(X) {
     const sb = X.surbrillance(g, new THREE.PlaneGeometry(W + 3, D + 3)); sb.position.x = bx; sb.position.z = bz;
     X.monde.add(g);
     const v3 = function (px, py, pz) { return new THREE.Vector3(x + px, SOL + py, z + pz); };
-    const postes = [etage3[0], etage2[0]].concat(etage1, etage2.slice(1));
+    const postes = [etage3[0], etage2[0]].concat(etage1, etage2.slice(1), etage3.slice(1));
     const b = { id: co.id, type: 'company', groupe: g, survol: sb, hauteur: toit + 7.5, coul: coul,
       ancre: v3(bx, toit + 8.2, bz), ancreHaut: v3(bx, toit + 8.2, bz), etages: postes, w: W, d: D, x: x + bx, z: z + bz,
       centre: new THREE.Vector3(x + bx + 1, 8.5, z + bz + 1), zoomVue: 1.3, toit: toit, niveaux: niv.map(function (y) { return SOL + y; }) };

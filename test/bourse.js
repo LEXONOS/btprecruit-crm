@@ -144,6 +144,13 @@ global.fetch = async function (url, o) {
       return rep(200, out);
     }
     if (!SERIES[s]) return rep(400, { code: -1121, msg: 'Invalid symbol.' });
+    if (iv === '5m') {
+      const fin = Math.floor(t / 300000) * 300000;
+      const d0 = depuis ? Math.floor(depuis / 300000) * 300000 : fin - (lim - 1) * 300000;
+      const out = [];
+      for (let t0 = Math.max(d0, DEBUT); t0 + 300000 <= t && out.length < lim; t0 += 300000) out.push(fmt(bougie5(s, s, t0), 300000));
+      return rep(200, out);
+    }
     if (iv === '1h') {
       const out = SERIES[s].filter((b) => b.t + H <= t && b.t >= depuis).map((b) => { const f = facteur(s, b.t); return Object.assign({}, b, { o: b.o * f, h: b.h * f, l: b.l * f, c: b.c * f }); });
       return rep(200, (depuis ? out.slice(0, lim) : out.slice(-lim)).map((b) => fmt(b, H)));
@@ -323,12 +330,13 @@ async function avancer(c, heures) {
   egal(r.code, 400, 'moins de 6 € : refusé (le minimum de Binance, avec la réserve)');
 
   /* 7. la salle en simulation */
-  r = await api('POST', { op: 'creer', capital: 10, profil: 'equilibre' });
+  // ce scénario règle la salle à la main (la pilote automatique a sa partie, plus bas)
+  r = await api('POST', { op: 'creer', capital: 10, profil: 'equilibre', pilote: false });
   egal(r.code, 200, 'la salle ouvre');
   const v = r.d.salle;
   egal([v.salle.mode, v.resume.mise], ['simulation', 10], 'en simulation, avec 10 €');
   vrai(v.resume.capital > 9.9 && v.resume.capital <= 10, 'au départ, seuls les frais et l\'écart du carnet entament le capital (' + v.resume.capital + ' €)');
-  egal(Object.keys(v.equipe).length, 14, 'quatorze agents');
+  egal(Object.keys(v.equipe).length, 15, 'quinze agents');
   egal(v.ordre_bureaux.length, 6, 'six bureaux d\'analyse');
   vrai(!!(v.analyse && v.decision), 'la première décision est prise tout de suite');
   vrai(v.analyse.regime.etat === 'haussier', 'le marché simulé monte : le régime est haussier');
@@ -425,9 +433,9 @@ async function avancer(c, heures) {
   r = await api('POST', { op: 'mode', mode: 'simulation' });
   egal([r.code, r.d.salle.salle.mode], [200, 'simulation'], 'retour en simulation');
 
-  /* 13. la ville : l'île de la Bourse, ses quatorze agents, les vrais chiffres */
+  /* 13. la ville : l'île de la Bourse, ses quinze agents, les vrais chiffres */
   const ville = await VILLE.etat(db);
-  egal([ville.company.id, ville.agents.length, ville.resume.ouverte], ['bourse', 14, true], 'la Bourse a son bâtiment et ses quatorze agents');
+  egal([ville.company.id, ville.agents.length, ville.resume.ouverte], ['bourse', 15, true], 'la Bourse a son bâtiment et ses quinze agents');
   vrai(ville.agents.every((x) => /^bsr_/.test(x.id) && x.company_id === 'bourse'), 'des agents à elle');
   const monde = await W.monde();
   vrai(monde.companies.some((x) => x.id === 'bourse') && monde.bourse && monde.bourse.ouverte, 'la ville de la tour reçoit la Bourse et ses chiffres');
@@ -653,7 +661,183 @@ async function avancer(c, heures) {
     const VI = require('../lib/bourse/ville');
     const w = await VI.etat(db);
     const ag = (w.agents || []).find((x) => x.id === 'bsr_diane');
-    vrai(!!ag && ag.status === 'working' && /Chasse notée sur SOL/.test(ag.current_task || '') && w.agents.length === 14, 'Diane a son pupitre dans la ville : « ' + (ag && ag.current_task) + ' »');
+    vrai(!!ag && ag.status === 'working' && /Chasse notée sur SOL/.test(ag.current_task || '') && w.agents.length === 15, 'Diane a son pupitre dans la ville : « ' + (ag && ag.current_task) + ' »');
+  }
+
+  /* 16. la pilote automatique : Apolline règle tout, juge les voies sur son témoin, apprend ses leçons et les lève */
+  const PI = require('../lib/bourse/pilote');
+  {
+    // ce qu'elle règle tout de suite : huit paires, le rythme suit le sprint (en observation : toutes les 5 minutes), le témoin
+    const e = MO.nouvelEtat({ capital: 10, profil: 'offensif', paires: ['BTCEUR', 'XRPEUR', 'ADAEUR'], t: HORLOGE });
+    e.rythme = 'minute';
+    PI.regler(e, HORLOGE, { paires: K.PAIRES, audace: K.VOLATILES_AUDACE });
+    vrai(e.pilote.actif && e.paires.length === 8 && e.rythme === 'heure' && e.sprint === false && e.apprend_ailleurs === true, 'Apolline suit les huit paires, garde le sprint en observation et le rythme de 5 minutes (' + e.paires.length + ' paires)');
+    vrai(e.pilote.temoin && e.pilote.temoin.etat.capital_actuel === 1000 && e.pilote.decisions.some((d) => /prend les commandes/.test(d.texte)) && e.journal.some((x) => x.type === 'pilote'), 'son témoin démarre avec 1 000 € fictifs, ses décisions vont au journal');
+    egal([PI.facteur(e, 'fond'), PI.facteur(e, 'sprint')], [0.5, 1], 'sans mesure, le fond joue à demi-mise');
+    const f = PI.filtre(e);
+    vrai(/observation/.test(f('sprint', { paire: 'SOLEUR', t: HORLOGE, regime: 'haussier', tags: {} })) && f('fond', { paire: 'SOLEUR', t: HORLOGE, regime: 'haussier', tags: {} }) === null, 'le sprint en observation est filtré, le fond passe');
+
+    // le hasard n'apprend rien : 240 trades de bruit par voie, aucune leçon (la barre est à t = −3)
+    let graine = 7;
+    const alea = () => (graine = graine * 16807 % 2147483647) / 2147483647;
+    const gauss = () => Math.sqrt(-2 * Math.log(alea() + 1e-12)) * Math.cos(2 * Math.PI * alea());
+    const PAIRES8 = ['BTC', 'ETH', 'SOL', 'XRP', 'BNB', 'ADA', 'LINK', 'DOGE'];
+    const t0 = Math.floor(HORLOGE / 1000) - 80 * 86400;
+    const trade = (k, v, paire, moy, et, src, tg) => { const t = (t0 + k * 1800) * 1000; return { ouverte_le: new Date(t).toISOString(), voie: v, paire: paire + 'EUR', regime: ['haussier', 'neutre', 'baissier'][k % 3], tags: tg || { m: k % 7 === 0 ? 1 : 0, n: 'aucune' }, pnl_pct: moy + et * gauss(), conviction: 0.4, r: 0 }; };
+    const bruit = [];
+    for (let k = 0; k < 240; k++) { bruit.push(trade(k, 'fond', PAIRES8[k % 8], 0, 0.01, 't')); bruit.push(trade(k, 'sprint', PAIRES8[(k * 3) % 8], 0, 0.01, 't')); }
+    const e2 = MO.nouvelEtat({ capital: 10, profil: 'offensif', paires: K.PAIRES.slice(), t: HORLOGE });
+    PI.regler(e2, HORLOGE, { paires: K.PAIRES });
+    PI.apprendre(e2, bruit, 't');
+    for (let k = 0; k < 6; k++) PI.revue(e2, HORLOGE + k * H, { cle: false });
+    egal(e2.pilote.lecons.length, 0, 'sur du pur hasard, Apolline n\'apprend aucune leçon');
+    // et sur des trades comme les vrais (deux tiers perdent 1 %, un tiers gagne 2 %) : le test de Student s'y tromperait
+    let fausses = 0;
+    for (let u = 0; u < 40; u++) {
+      const eu = MO.nouvelEtat({ capital: 10, profil: 'offensif', paires: K.PAIRES.slice(), t: HORLOGE });
+      PI.regler(eu, HORLOGE, { paires: K.PAIRES });
+      const bu = [];
+      for (let k = 0; k < 300; k++) { const tr = trade(k, 'sprint', PAIRES8[Math.floor(alea() * 8)], 0, 0, 't', { m: alea() < 0.15 ? 1 : 0, n: alea() < 0.2 ? 'seul' : 'aucune' }); tr.pnl_pct = alea() < 2 / 3 ? -0.01 : 0.02; tr.regime = ['haussier', 'neutre', 'baissier'][Math.floor(alea() * 3)]; bu.push(tr); }
+      PI.apprendre(eu, bu, 't'); PI.revue(eu, HORLOGE, { cle: false });
+      if (eu.pilote.lecons.length) fausses++;
+    }
+    vrai(fausses <= 2, 'sur 40 salles de hasard aux trades asymétriques, ' + fausses + ' fausse(s) leçon(s) : la permutation tient la barre de 2 %');
+
+    // une vraie erreur : les sprints sur DOGE perdent nettement ; la leçon naît, la salle n'y entre plus, le fond si
+    const e3 = MO.nouvelEtat({ capital: 10, profil: 'offensif', paires: K.PAIRES.slice(), t: HORLOGE });
+    PI.regler(e3, HORLOGE, { paires: K.PAIRES });
+    const err = [];
+    for (let k = 0; k < 200; k++) err.push(trade(k, 'sprint', k % 5 === 0 ? 'DOGE' : PAIRES8[k % 4], k % 5 === 0 ? -0.009 : 0.002, 0.006, 'h'));
+    PI.apprendre(e3, err, 'h');
+    PI.revue(e3, HORLOGE, { cle: false });
+    const lec = e3.pilote.lecons.find((l) => l.etat === 'active');
+    vrai(!!lec && lec.voie === 'sprint' && lec.cle === 'p' && lec.val === 'DOGE' && lec.preuve.n >= 25 && lec.preuve.hasard <= 0.02 && lec.preuve.conditions >= 8, 'la leçon naît : ' + (lec && PI.texteLecon(lec)) + ' (' + (lec && lec.preuve.n) + ' trades ; le hasard ferait aussi mal ' + (lec && (lec.preuve.hasard * 100).toFixed(1)) + ' fois sur 100, ' + (lec && lec.preuve.conditions) + ' conditions comptées)');
+    const f3 = PI.filtre(e3);
+    vrai(/leçon d'Apolline/.test(f3('sprint', { paire: 'DOGEEUR', t: HORLOGE, regime: 'neutre', tags: {} }) || '') && f3('fond', { paire: 'DOGEEUR', t: HORLOGE, regime: 'neutre', tags: {} }) === null, 'la salle ne sprinte plus sur DOGE, la voie de fond y reste libre');
+    vrai(e3.pilote.voies.sprint.etat === 'demi' && e3.pilote.voies.sprint.mesure.moy > 0, 'sans DOGE, le sprint gagne : il sort de l\'observation à demi-mise (' + (e3.pilote.voies.sprint.mesure.moy * 100).toFixed(2) + ' % par trade)');
+    // le témoin y retourne et ne perd plus : la leçon tombe
+    const apres = [];
+    for (let k = 0; k < 18; k++) { const t = HORLOGE + (k + 1) * 3 * H; apres.push({ ouverte_le: new Date(t).toISOString(), voie: 'sprint', paire: 'DOGEEUR', regime: 'neutre', tags: { m: 0, n: 'aucune' }, pnl_pct: 0.004 + 0.002 * Math.sin(k), conviction: 0, r: 0 }); }
+    PI.apprendre(e3, apres, 't');
+    PI.revue(e3, HORLOGE + 60 * H, { cle: false });
+    const lev = e3.pilote.lecons.find((l) => l.id === lec.id);
+    vrai(lev.etat === 'levee' && /témoin/.test(lev.raison_levee) && PI.filtre(e3)('sprint', { paire: 'DOGEEUR', t: HORLOGE, regime: 'neutre', tags: {} }) === null, 'le témoin dément la leçon : elle tombe et la salle y retourne (' + lev.raison_levee + ')');
+
+    // une voie qui perd passe en observation ; quand ses 15 derniers trades gagnent, elle revient à demi-mise, puis pleine mise
+    const e4 = MO.nouvelEtat({ capital: 10, profil: 'offensif', paires: K.PAIRES.slice(), t: HORLOGE });
+    PI.regler(e4, HORLOGE, { paires: K.PAIRES });
+    const perd = []; for (let k = 0; k < 30; k++) perd.push(trade(k, 'fond', PAIRES8[k % 8], -0.006, 0.008, 't'));
+    PI.apprendre(e4, perd, 't'); PI.revue(e4, HORLOGE, { cle: false });
+    egal(e4.pilote.voies.fond.etat, 'observation', 'le fond perd : en observation, seul le témoin le joue');
+    vrai(/observation/.test(PI.filtre(e4)('fond', { paire: 'BTCEUR', t: HORLOGE, regime: 'haussier', tags: {} })), 'la salle n\'achète plus en fond');
+    const gagne = []; for (let k = 0; k < 15; k++) gagne.push(trade(200 + k, 'fond', PAIRES8[k % 8], 0.03, 0.006, 't'));
+    PI.apprendre(e4, gagne, 't'); PI.revue(e4, HORLOGE + H, { cle: false });
+    egal(e4.pilote.voies.fond.etat, 'demi', 'ses 15 derniers trades gagnent : retour à demi-mise');
+    const fort = []; for (let k = 0; k < 40; k++) fort.push(trade(300 + k, 'fond', PAIRES8[k % 8], 0.012, 0.006, 't'));
+    PI.apprendre(e4, fort, 't'); PI.revue(e4, HORLOGE + 2 * H, { cle: false });
+    egal([e4.pilote.voies.fond.etat, PI.facteur(e4, 'fond')], ['jeu', 1], 'un gain solide : pleine mise');
+
+    // la mise dans le creux, rendue quand la baisse est reprise
+    e4.pic = 100; e4.capital_actuel = 86;
+    PI.revue(e4, HORLOGE + 3 * H, { cle: false });
+    egal(PI.facteur(e4, 'fond'), 0.5, 'à −14 % du plus haut (seuil de pause : 25 %), la mise est divisée par deux');
+    e4.capital_actuel = 95;
+    PI.revue(e4, HORLOGE + 4 * H, { cle: false });
+    egal(PI.facteur(e4, 'fond'), 1, 'la baisse reprise sous 6,25 % : la mise revient entière');
+
+    // le stratège IA : trop cher à 10 €, à l'essai à 100 € (avec l'ombre), gardé s'il rapporte plus qu'il ne coûte
+    const e5 = MO.nouvelEtat({ capital: 10, profil: 'offensif', paires: K.PAIRES.slice(), t: HORLOGE });
+    PI.regler(e5, HORLOGE, { paires: K.PAIRES });
+    e5.pilote.voies.fond.etat = 'demi';
+    PI.revue(e5, HORLOGE, { cle: true });
+    vrai(e5.pilote.ia.etat === 'trop_cher' && !(e5.ia && e5.ia.actif) && /dès \d+ € de capital/.test(e5.pilote.ia.texte), 'à 10 €, l\'IA coûterait trop : ' + e5.pilote.ia.texte);
+    e5.capital_actuel = e5.caisse = e5.pic = 100;
+    PI.revue(e5, HORLOGE + H, { cle: true });
+    vrai(e5.pilote.ia.etat === 'essai' && e5.ia.actif && e5.ia.budget_eur === 1 && e5.ombre && e5.ombre.etat.capital_actuel === 100, 'à 100 €, un essai de 14 jours contre l\'ombre, budget 1 € par mois');
+    e5.ia.verdicts = Array.from({ length: 9 }, (x, k) => ({ t: new Date(HORLOGE + (k + 2) * H).toISOString(), decision: 'passer' }));
+    e5.ia.cout_total_usd = 0.4; e5.capital_actuel = 103; e5.ombre.etat.capital_actuel = 100;
+    PI.revue(e5, HORLOGE + 15 * 24 * H, { cle: true });
+    vrai(e5.pilote.ia.etat === 'gardee' && e5.ia.actif && e5.ia.budget_eur === 3 && e5.pilote.ia.bilan.apport_eur === 3, 'l\'IA a rapporté 3 € pour 0,36 € de facture : gardée, budget 3 € par mois');
+    const e6 = JSON.parse(JSON.stringify(e5));
+    e6.pilote.ia = { etat: 'essai', essai: { debut: new Date(HORLOGE).toISOString(), cout0_usd: 0 } };
+    e6.capital_actuel = 100; e6.ombre.etat.capital_actuel = 100.5; e6.ia.cout_total_usd = 0.6;
+    PI.revue(e6, HORLOGE + 15 * 24 * H, { cle: true });
+    vrai(e6.pilote.ia.etat === 'coupee' && !e6.ia.actif && !e6.ombre && Date.parse(e6.pilote.ia.retente) > HORLOGE + 40 * 24 * H, 'l\'IA n\'a rien rapporté : coupée, nouvel essai dans 30 jours');
+
+    // le disjoncteur : en simulation, la salle repart seule au bout de 24 heures, à demi-mise ; en réel, non
+    const e7 = MO.nouvelEtat({ capital: 10, profil: 'offensif', paires: K.PAIRES.slice(), t: HORLOGE });
+    PI.regler(e7, HORLOGE, { paires: K.PAIRES });
+    e7.actif = false; e7.capital_actuel = 5; e7.protections.arret = { le: new Date(HORLOGE - 25 * H).toISOString(), raison: 'perte de 50 % depuis le plus haut (seuil 45 %)' };
+    const e8 = JSON.parse(JSON.stringify(e7)); e8.mode = 'reel';
+    PI.regler(e7, HORLOGE, { paires: K.PAIRES }); PI.regler(e8, HORLOGE, { paires: K.PAIRES });
+    vrai(e7.actif && !e7.protections.arret && e7.pic === 5 && PI.facteur(e7, 'fond') === 0.25 && e7.pilote.decisions.some((d) => /Relance/.test(d.texte)), 'en simulation, la salle repart 24 heures après le disjoncteur, à demi-mise');
+    vrai(!e8.actif && !!e8.protections.arret, 'en réel, seul Louis relance');
+
+    // en réel, une voie dont les 12 derniers trades de la salle perdent plus de 0,5 % s'arrête
+    e8.pilote.voies.fond.etat = 'jeu';
+    PI.vivre(e8, Array.from({ length: 12 }, () => ({ voie: 'fond', pnl_pct: -0.008 })));
+    PI.revue(e8, HORLOGE, { cle: false });
+    vrai(e8.pilote.voies.fond.etat === 'observation' && /en réel/.test(e8.pilote.voies.fond.raison), 'en réel, une voie qui fait moins bien que le témoin passe sur papier');
+  }
+  {
+    // une salle neuve, par l'API : la pilote par défaut
+    const marc = await compte('marc', 'Marc', 'mot de passe de marc 2026', { bourse: true });
+    await api('POST', { op: 'deconnexion' });
+    r = await api('POST', { op: 'connexion', identifiant: 'marc', mdp: 'mot de passe de marc 2026' });
+    egal(r.code, 200, 'Marc se connecte');
+    delete process.env.ANTHROPIC_API_KEY;
+    r = await api('POST', { op: 'creer', capital: 10, profil: 'offensif', paires: ['BTCEUR', 'XRPEUR', 'ADAEUR'] });
+    egal(r.code, 200, 'la salle de Marc ouvre');
+    const sv = r.d.salle;
+    vrai(sv.pilote && sv.pilote.actif && sv.salle.paires.length === 8 && sv.salle.rythme === 'heure' && !(sv.ia && sv.ia.actif), 'Apolline aux commandes dès l\'ouverture : huit paires, rythme de 5 minutes, pas d\'IA tant qu\'elle ne peut pas se payer');
+    vrai(sv.pilote.voies.fond.etat === 'demi' && sv.pilote.voies.sprint.etat === 'observation' && sv.pilote.decisions.length >= 2, 'le fond à demi-mise, le sprint en observation, ses décisions sur la page');
+    // le premier passage du cron rejoue l'histoire : 90 jours de fond, 30 de sprint ; Héloïse part avec ce qu'elle y a appris
+    let lm = await salleDe(marc);
+    HORLOGE += 6 * 60000;
+    let pas = await P.salle(db, lm, { histoire: true });
+    lm = await salleDe(marc);
+    const h = lm.etat.pilote.histoire;
+    vrai(pas.ok && h && !h.erreur && h.fond.n > 0 && lm.etat.pilote.mesures.some((x) => x[9] === 'h') && lm.battement.histoire && lm.battement.histoire.fond === h.fond.n, 'l\'histoire est rejouée : ' + (h && h.fond.n) + ' trades de fond, ' + (h && h.sprint.n) + ' sprints');
+    vrai(lm.etat.memoire.jugees > 100 && h.heloise === lm.etat.memoire.jugees, 'Héloïse part avec ' + lm.etat.memoire.jugees + ' heures d\'avis jugés');
+    vrai(!!lm.etat.pilote.revue_le && lm.battement.pilote && ['jeu', 'demi', 'observation'].indexOf(lm.battement.pilote.fond) >= 0, 'la revue suit l\'histoire : le fond est ' + lm.battement.pilote.fond);
+    pas = await P.salle(db, await salleDe(marc), { histoire: true });
+    lm = await salleDe(marc);
+    egal(lm.etat.pilote.histoire.le, h.le, 'l\'histoire ne se rejoue pas deux fois');
+    // les heures passent : le témoin joue, ses trades fermés deviennent des mesures, avec leurs conditions
+    const avant = lm.etat.pilote.mesures.filter((x) => x[9] === 't').length;
+    for (let k = 0; k < 320 && (await salleDe(marc)).etat.pilote.mesures.filter((x) => x[9] === 't').length === avant; k++) { HORLOGE += 15 * 60000; await P.salle(db, await salleDe(marc), {}); }
+    lm = await salleDe(marc);
+    const tm = lm.etat.pilote.mesures.filter((x) => x[9] === 't');
+    vrai(tm.length > avant && lm.battement.temoin && lm.etat.pilote.temoin.etat.stats.positions > 0, 'le témoin a fermé ' + tm.length + ' trade(s) sur papier, rangés par Apolline');
+    vrai(tm.every((x) => [0, 1].indexOf(x[6]) >= 0 && ['a', 's', 'r', 'o'].indexOf(x[7]) >= 0), 'chaque trade du témoin porte ses conditions : chiffre américain proche, mauvaise nouvelle');
+    // la voie de fond en observation : la salle n'achète plus, la décision le dit, le témoin continue
+    lm.etat.pilote.voies.fond = { etat: 'observation', depuis: new Date(HORLOGE).toISOString(), raison: 'test', mesure: null };
+    lm.etat.pilote.revue_le = new Date(HORLOGE + 10 * H).toISOString();
+    await db.update('hq_bourse', { etat: lm.etat }, { eq: { id: lm.id } });
+    const achatsAvant = lm.etat.journal.filter((x) => x.type === 'achat' && !/Sprint/.test(x.texte)).length;
+    let vuObs = false;
+    for (let k = 0; k < 24 && !vuObs; k++) { HORLOGE += H; await P.salle(db, await salleDe(marc), {}); lm = await salleDe(marc); vuObs = /en observation/.test((lm.etat.decision || {}).refus || ''); }
+    vrai(vuObs && lm.etat.journal.filter((x) => x.type === 'achat' && !/Sprint/.test(x.texte)).length === achatsAvant, 'le fond en observation : la salle n\'achète plus (« ' + (lm.etat.decision || {}).refus + ' »)');
+    // la page et la ville
+    r = await api('GET', { op: 'salle' });
+    const pv = r.d.salle.pilote;
+    vrai(pv && pv.voies.fond.etat === 'observation' && pv.histoire && pv.temoin && pv.temoin.capital > 0 && pv.reel && pv.reel.criteres.length === 3 && pv.ia.capital_min > 10, 'la page reçoit la pilote : les voies, l\'histoire, le témoin, les critères du réel, le seuil de l\'IA');
+    const VI = require('../lib/bourse/ville');
+    // Marc n'est pas Louis : la ville montre la salle de Louis, où la pilote est coupée
+    const w = await VI.etat(db);
+    const ap = w.agents.find((x) => x.id === 'bsr_apolline');
+    vrai(!!ap && w.agents.length === 15 && ap.title === 'Pilote automatique' && /coupée|Rejoue|Fond/.test(ap.current_task || ''), 'Apolline a son pupitre dans la ville : « ' + (ap && ap.current_task) + ' »');
+    // couper la pilote : les réglages à la main reviennent ; la rallumer
+    r = await api('POST', { op: 'reglages', pilote: false, sprint: true, rythme: 'minute' });
+    lm = await salleDe(marc);
+    vrai(r.code === 200 && lm.etat.pilote.actif === false && lm.etat.sprint === true && lm.etat.rythme === 'minute' && !lm.etat.apprend_ailleurs, 'la pilote coupée, Marc règle le sprint et le rythme à la main');
+    r = await api('POST', { op: 'reglages', pilote: true, sprint: false, rythme: 'rafale', ia: true });
+    lm = await salleDe(marc);
+    vrai(r.code === 200 && lm.etat.pilote.actif && lm.etat.rythme === 'minute' && !(lm.etat.ia && lm.etat.ia.actif), 'la pilote rallumée, les réglages à la main sont ignorés (elle les reprend au passage suivant)');
+    HORLOGE += 6 * 60000;
+    await P.salle(db, lm, {});
+    lm = await salleDe(marc);
+    vrai(lm.etat.rythme === (lm.etat.pilote.voies.sprint.etat === 'observation' ? 'heure' : 'minute') && !!lm.etat.pilote.temoin, 'au passage suivant, Apolline remet son rythme et son témoin');
   }
 
   console.log('Bourse : ' + OK + ' vérifications passées');
