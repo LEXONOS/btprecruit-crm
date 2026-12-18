@@ -9,6 +9,7 @@ const elEtq = new Map(), elNoms = new Map(), elSec = new Map();
 // la couleur franche de chaque service du campus (son tapis au sol en est la version pâle)
 const TON = { direction: '#D9A43A', production: '#8B6CF6', prospection: '#22A673', ecriture: '#4C74F5' };
 const px = (v) => (Math.round(v * 10) / 10) + 'px';
+const eur2 = (n) => (Number(n) || 0).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' €';
 const tailles = new Map();
 
 export function monter(el) {
@@ -82,6 +83,12 @@ function contenuEtiquette(c) {
     const r = S.m.comptoir || {};
     return { cls: 'large', html: '<span class="etq-n"><i></i>' + esc(c.name) + '</span><span class="etq-g">' + (r.ventes_30j ? eur(r.ventes_30j) + '<small>sur 30 jours</small>' : pluriel(r.boutiques || 0, 'boutique') + '<small>' + (r.en_ligne || 0) + ' en ligne</small>') + '</span><span class="etq-l">' + (r.fabrication ? pluriel(r.fabrication, 'boutique') + ' en fabrication' : 'Aucune boutique en fabrication') + (r.alertes ? ', ' + pluriel(r.alertes, 'alerte') : '') + '</span>' + activite };
   }
+  if (c.id === 'bourse') {
+    const r = S.m.bourse || {};
+    if (!r.ouverte) return { cls: 'large', html: '<span class="etq-n"><i></i>' + esc(c.name) + '</span><span class="etq-g">10 €<small>pour commencer</small></span><span class="etq-l">La salle n\'est pas encore ouverte</span>' + activite };
+    const v = r.gain_pct || 0, signe = v > 0 ? '+' : v < 0 ? '−' : '';
+    return { cls: 'large', html: '<span class="etq-n"><i></i>' + esc(c.name) + '</span><span class="etq-g">' + eur2(r.capital) + '<small class="' + (v > 0 ? 'etq-hausse' : v < 0 ? 'etq-baisse' : '') + '">' + signe + Math.abs(v * 100).toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %</small></span><span class="etq-l">' + esc(r.actif === false ? (r.arret ? 'Disjoncteur coupé' : 'En pause') + ', ' + (r.mode === 'reel' ? 'en réel' : 'en simulation') : r.ligne || '') + '</span>' + activite };
+  }
   if (c.id === 'groupe') {
     const n = decisions().length;
     return { cls: n ? 'board' : '', html: '<span class="etq-n"><i></i>' + esc(c.name) + '</span>' + (n ? '<span class="etq-g">' + pluriel(n, 'décision') + '<small>pour toi</small></span><span class="etq-l">IA aujourd\'hui : ' + usd(j.cost_usd) + ' sur ' + usd(b.jour_usd) + '</span>' : '<span class="etq-g">' + usd(j.cost_usd) + '<small>sur ' + usd(b.jour_usd) + '</small></span><span class="etq-l">Coût de l\'IA aujourd\'hui</span>') + activite };
@@ -120,7 +127,7 @@ function majSecteurs() {
 }
 // appelé par la scène après chaque image : chaque étiquette suit son bâtiment. Les plus importantes d'abord ; une
 // étiquette qui en chevaucherait une autre se fait petite, et disparaît si ça ne suffit pas (jamais de pile illisible).
-const PRIORITE = ['novalemo', 'groupe', 'comptoir', 'studio3d', 'ecom', 'labo'];
+const PRIORITE = ['novalemo', 'groupe', 'comptoir', 'bourse', 'studio3d', 'ecom', 'labo'];
 function rang(id) { const i = PRIORITE.indexOf(id); return i < 0 ? 50 : i; }
 function taille(el, id, compact) {
   const k = id + (compact ? ':c' : '');
@@ -241,6 +248,14 @@ function remplirPanneau() {
     const r = S.m.comptoir || {};
     h += '<div class="mini-kpi">' + kpi('Boutiques', nb(r.boutiques || 0)) + kpi('En ligne', nb(r.en_ligne || 0)) + kpi('En fabrication', nb(r.fabrication || 0)) + kpi('Ventes 30 j', eur(r.ventes_30j || 0)) + kpi('Commandes', nb(r.commandes_30j || 0)) + kpi('IA dépensée', usd(r.cout_ia_usd || 0)) + '</div>';
     h += '<div class="f-sec ligne-actions"><a class="btn btn-primaire" href="/comptoir">' + ico('gestion') + 'Ouvrir le Comptoir</a><a class="btn btn-second" href="/comptoir#/radar">Le radar de produits</a><button class="btn btn-second" data-ouvrir="comptoir">Les boutiques</button></div>';
+  } else if (c.id === 'bourse') {
+    const r = S.m.bourse || {};
+    if (r.ouverte) {
+      const v = r.gain_pct || 0;
+      h += '<div class="mini-kpi">' + kpi('Capital', eur2(r.capital)) + kpi('Depuis le départ', (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(v * 100).toLocaleString('fr-FR', { maximumFractionDigits: 1 }) + ' %') + kpi('Mise', eur2(r.mise)) + kpi('Positions ouvertes', nb((r.positions || []).length)) + kpi('Fermées', nb(r.fermees || 0)) + kpi('Mode', r.mode === 'reel' ? 'Réel' : 'Simulation') + '</div>';
+      if (r.phrase) h += '<div class="f-sec"><div class="texte">' + esc(r.phrase) + '</div></div>';
+    } else h += '<div class="f-sec"><div class="texte">La salle n\'est pas encore ouverte. Elle s\'ouvre en simulation, sur les vrais cours, avec le capital de ton choix (10 € par exemple).</div></div>';
+    h += '<div class="f-sec ligne-actions"><a class="btn btn-primaire" href="/bourse">' + ico('gestion') + 'Ouvrir la Bourse</a></div>';
   } else if (c.id === 'groupe') {
     const j = S.m.jour || {}, b = S.m.budget || {};
     h += '<div class="mini-kpi">' + kpi('IA aujourd\'hui', usd(j.cost_usd)) + kpi('Plafond', usd(b.jour_usd)) + kpi('Passages', nb(j.runs)) + '</div>';

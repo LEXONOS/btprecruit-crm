@@ -49,7 +49,9 @@ const ARBRES_PELOUSE = [160, 186, 262, 286];
 
 // Où va chaque entreprise : la tour au centre, Novalemo devant, les chantiers sur les îlots du fond et des côtés
 // (le Comptoir, la machine à boutiques, prend l'îlot à gauche du Studio : ils se parlent par-dessus la rue)
-const LOTS = { groupe: [0, 0], novalemo: [CAMPUS.x, CAMPUS.z], studio3d: [0, ESPACE], comptoir: [-ESPACE, ESPACE], labo: [-ESPACE, 0], conformite: [0, -ESPACE], leads: [ESPACE, -ESPACE], fiches: [ESPACE, 0], recover: [-ESPACE, -ESPACE] };
+const LOTS = { groupe: [0, 0], novalemo: [CAMPUS.x, CAMPUS.z], studio3d: [0, ESPACE], comptoir: [-ESPACE, ESPACE], labo: [-ESPACE, 0], conformite: [0, -ESPACE], leads: [ESPACE, -ESPACE], fiches: [ESPACE, 0], recover: [-ESPACE, -ESPACE], bourse: [66, ESPACE / 2] };
+// la Bourse a sa propre île, posée à côté du socle dans le prolongement de l'avenue ; une passerelle y mène
+const BOURSE = { ile: 19, w: 11, d: 11, bx: 0.5, bz: 0, socle: 0.15, rdc: 4.4, etage: 4.0, dalle: 0.32, rayon: 5.05, bande: 2.2 };
 const LIBRES = [[-ESPACE, -ESPACE * 1.6], [ESPACE * 1.6, -ESPACE], [-ESPACE * 1.6, ESPACE]];
 
 const C = {
@@ -155,6 +157,81 @@ const textureEnseigne = (texte) => toile(1024, 104, (g) => {
   g.fillText(texte, 512, 56);
 });
 
+// La Bourse : la couronne de cours (un bandeau blanc qui tourne sur le toit, avec les vrais chiffres de la salle), le
+// mur des cours du hall, le cerveau de la Gérante, et les courbes des seconds écrans des pupitres
+const frN = (x, d) => (Number(x) || 0).toLocaleString('fr-FR', { minimumFractionDigits: d, maximumFractionDigits: d }).replace(/\u202f|\u00a0/g, ' ');
+const prixCourt = (v) => frN(v, v >= 1000 ? 0 : v >= 100 ? 1 : v >= 1 ? 2 : 4);
+const MONO = '"Geist Mono", "SF Mono", Menlo, Consolas, monospace';
+function dessinerCouronne(g, W, H, r) {
+  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#1F4DFF'; g.fillRect(0, 6, W, 4); g.fillRect(0, H - 10, W, 4);
+  const m = [['LA BOURSE', '#0A0F1A']];
+  if (!r || !r.ouverte) m.push(['SALLE DES MARCHÉS', '#697284'], ['10 € AU DÉPART', '#1F4DFF'], ['TOUT CE QUI EST GAGNÉ EST RÉINVESTI', '#3A4252']);
+  else {
+    m.push(['CAPITAL ' + frN(r.capital, 2) + ' €', '#0A0F1A']);
+    m.push([(r.gain_pct > 0 ? '+' : r.gain_pct < 0 ? '−' : '') + frN(Math.abs(r.gain_pct) * 100, 1) + ' %', r.gain_pct > 0.0005 ? '#078C5F' : r.gain_pct < -0.0005 ? '#D9363E' : '#697284']);
+    if (r.regime) m.push(['RÉGIME ' + r.regime.toUpperCase(), r.regime === 'haussier' ? '#078C5F' : r.regime === 'baissier' ? '#D9363E' : '#697284']);
+    (r.cours || []).forEach(function (c) { m.push([c.paire + ' ' + prixCourt(c.prix), '#3A4252']); });
+    m.push([r.mode === 'reel' ? 'EN RÉEL' : 'EN SIMULATION', r.mode === 'reel' ? '#0A0F1A' : '#1F4DFF']);
+  }
+  let fs = Math.round(H * 0.56), sep = Math.round(H * 0.7), larg = [], cycle = 0;
+  const mesurer = function () { g.font = '600 ' + fs + 'px ' + MONO; if (g.letterSpacing !== undefined) g.letterSpacing = '3px'; larg = m.map(function (x) { return g.measureText(x[0]).width; }); cycle = larg.reduce(function (s, w) { return s + w; }, 0) + sep * m.length; };
+  mesurer();
+  if (cycle > W) { fs = Math.floor(fs * W / cycle * 0.97); sep = Math.round(sep * W / cycle); mesurer(); }
+  // autant de tours complets que possible, l'espace réparti : le bandeau se referme sans couture
+  const k = Math.max(1, Math.floor(W / cycle)), pas = sep + (W - k * cycle) / (k * m.length);
+  g.textBaseline = 'middle';
+  let xx = pas / 2;
+  for (let j = 0; j < k; j++) m.forEach(function (x, i) {
+    g.fillStyle = x[1]; g.fillText(x[0], xx, H / 2 + 2);
+    xx += larg[i];
+    g.fillStyle = '#1F4DFF'; g.fillRect(xx + pas / 2 - 7, H / 2 - 5, 14, 14);
+    xx += pas;
+  });
+}
+function dessinerMurCours(g, W, H, r) {
+  g.fillStyle = '#0B1220'; g.fillRect(0, 0, W, H);
+  g.fillStyle = '#8FA3C7'; g.font = '600 20px ' + MONO; g.textBaseline = 'middle';
+  g.fillText('LA BOURSE  ·  COURS EN EUROS', 26, 30);
+  g.fillStyle = '#1F4DFF'; g.fillRect(26, 50, W - 52, 2);
+  const cours = (r && r.cours) || [];
+  if (!cours.length) { g.fillStyle = '#C8D3E6'; g.font = '500 24px ' + MONO; g.fillText(r && r.ouverte ? 'En attente du prochain passage' : 'La salle ouvre en simulation', 26, H / 2 + 10); return; }
+  cours.slice(0, 8).forEach(function (c, i) {
+    const col = i < 4 ? 0 : 1, row = i % 4, x0 = 26 + col * (W / 2), y = 86 + row * 46;
+    g.fillStyle = '#8FA3C7'; g.font = '600 22px ' + MONO; g.textAlign = 'left'; g.fillText(c.paire, x0, y);
+    g.fillStyle = '#FFFFFF'; g.font = '500 24px ' + MONO; g.textAlign = 'right'; g.fillText(prixCourt(c.prix), x0 + W / 2 - 60, y);
+  });
+  g.textAlign = 'left';
+  if (r && r.ouverte) {
+    g.fillStyle = r.gain_pct >= 0 ? '#2EE3AF' : '#FF7A80'; g.font = '600 22px ' + MONO;
+    g.fillText('CAPITAL ' + frN(r.capital, 2) + ' €  ' + (r.gain_pct >= 0 ? '+' : '−') + frN(Math.abs(r.gain_pct) * 100, 1) + ' %', 26, H - 24);
+  }
+}
+// le cerveau : six secteurs de particules autour d'un cœur, comme dans la salle
+const textureCerveau = () => toile(512, 288, function (g) {
+  g.fillStyle = '#FFFFFF'; g.fillRect(0, 0, 512, 288);
+  const COUL = ['#1F4DFF', '#0EA5E9', '#7C3AED', '#D97706', '#DB2777', '#0D9488'], CENTRES = [270, 210, 330, 150, 30, 90];
+  const r = hasard(11);
+  for (let i = 0; i < 2600; i++) {
+    const s = i % 6, f = (CENTRES[s] + (r() - 0.5) * 58) * RAD, rr = 34 * Math.sqrt(0.25 + 0.75 * r()), ph = r() * Math.PI * 2;
+    const R = 150 + rr * Math.cos(ph);
+    g.fillStyle = COUL[s]; g.globalAlpha = 0.25 + 0.55 * r();
+    g.fillRect(256 + R * Math.cos(f) - 1, 150 + R * Math.sin(f) * 0.42 + rr * Math.sin(ph) * 0.5 - 1, 2.2, 2.2);
+  }
+  for (let i = 0; i < 700; i++) { const a = r() * Math.PI * 2, d = 30 * Math.sqrt(r()); g.fillStyle = '#1F4DFF'; g.globalAlpha = 0.35 + 0.5 * r(); g.fillRect(256 + Math.cos(a) * d * 1.3 - 1, 150 + Math.sin(a) * d - 1, 2, 2); }
+  g.globalAlpha = 1;
+});
+// les seconds écrans des pupitres : une courbe sur fond sombre
+const textureGraphe = () => toile(256, 152, function (g) {
+  g.fillStyle = '#121A2C'; g.fillRect(0, 0, 256, 152);
+  g.strokeStyle = 'rgba(143,163,199,.18)'; g.lineWidth = 1;
+  for (let y = 24; y < 152; y += 32) { g.beginPath(); g.moveTo(0, y); g.lineTo(256, y); g.stroke(); }
+  const r = hasard(5); let v = 90; g.beginPath();
+  for (let x = 8; x <= 248; x += 6) { v += (r() - 0.47) * 14; v = Math.max(26, Math.min(130, v)); if (x === 8) g.moveTo(x, v); else g.lineTo(x, v); }
+  g.strokeStyle = '#2EE3AF'; g.lineWidth = 3; g.stroke();
+  [[30, 60, 40], [70, 52, 30], [110, 70, 26], [150, 44, 36], [190, 58, 30], [226, 40, 34]].forEach(function (c, i) { g.fillStyle = i % 3 === 1 ? '#FF7A80' : '#2EE3AF'; g.globalAlpha = 0.55; g.fillRect(c[0], 152 - c[2] - 6, 10, c[2]); });
+  g.globalAlpha = 1;
+});
 const easeOutBack = (x) => { const c1 = 1.5, c3 = c1 + 1; return 1 + c3 * Math.pow(x - 1, 3) + c1 * Math.pow(x - 1, 2); };
 const easeInOut = (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 const hasard = (graine) => { let s = graine % 2147483647; if (s <= 0) s += 2147483646; return () => (s = s * 16807 % 2147483647) / 2147483647; };
@@ -198,7 +275,7 @@ export function creerVille(conteneur, rappels) {
   const soleil = new THREE.DirectionalLight(0xffffff, 2.3);
   soleil.castShadow = true;
   soleil.shadow.mapSize.set(petit ? 1024 : 2048, petit ? 1024 : 2048);
-  const sc = soleil.shadow.camera; sc.left = -70; sc.right = 70; sc.top = 70; sc.bottom = -70; sc.near = 10; sc.far = 280;
+  const sc = soleil.shadow.camera; sc.left = -82; sc.right = 82; sc.top = 82; sc.bottom = -82; sc.near = 10; sc.far = 300;
   soleil.shadow.bias = -0.0004; soleil.shadow.normalBias = 0.035; soleil.shadow.radius = 3;
   scene.add(soleil, soleil.target);
   const appoint = new THREE.DirectionalLight(0xdfe8ff, 0.45); appoint.position.set(-60, 40, 50); scene.add(appoint);
@@ -310,7 +387,7 @@ export function creerVille(conteneur, rappels) {
     for (let t = -DEMI + 8; t < DEMI - 6; t += 7) {
       lampes.push({ x: t + 3.5, z: ESPACE / 2 + 3.4 }, { x: ESPACE / 2 + 3.4, z: t + 3.5 });
     }
-    bosquet(arbres, statique);
+    bosquet(arbres.filter(function (p) { return !(p.x > 43 && Math.abs(p.z - ESPACE / 2) < 3.6); }), statique);
     const m = new THREE.Matrix4();
     const pied = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.07, 0.09, 3.4, 6), new THREE.MeshStandardMaterial({ color: '#C9D2E0', roughness: 0.6 }), lampes.length);
     const tete = new THREE.InstancedMesh(new THREE.SphereGeometry(0.26, 10, 8), matLampe, lampes.length);
@@ -590,7 +667,7 @@ export function creerVille(conteneur, rappels) {
     Object.keys(lotDe).forEach(function (k) { delete lotDe[k]; });
     const pris = new Set();
     cos.forEach(function (c) { if (LOTS[c.id]) { lotDe[c.id] = LOTS[c.id]; pris.add(LOTS[c.id].join(',')); } });
-    const libres = Object.keys(LOTS).filter(function (k) { return k !== 'novalemo' && !pris.has(LOTS[k].join(',')); }).map(function (k) { return LOTS[k]; }).concat(LIBRES);
+    const libres = Object.keys(LOTS).filter(function (k) { return k !== 'novalemo' && k !== 'bourse' && !pris.has(LOTS[k].join(',')); }).map(function (k) { return LOTS[k]; }).concat(LIBRES);
     cos.forEach(function (c) { if (!lotDe[c.id]) lotDe[c.id] = libres.shift() || [0, -ESPACE * 1.6]; });
   }
   function construirePiece(co, agentsCo) {
@@ -769,6 +846,173 @@ export function creerVille(conteneur, rappels) {
       balise.material.emissiveIntensity = 0.9 + 0.7 * (0.5 + 0.5 * Math.sin(t * 2.2));
       anneau.rotation.z = t * 0.6; anneau.scale.setScalar(1 + 0.04 * Math.sin(t * 1.7));
       ecranPub.material.color.setScalar(0.8 + 0.2 * Math.sin(t * 1.3));
+    });
+    return b;
+  }
+
+  // La Bourse, la salle des marchés : une tour blanche sur son île, reliée au socle par une passerelle en arc. Au
+  // rez-de-chaussée, le hall et le mur des cours ; au premier étage, les six bureaux d'analyse ; au deuxième, le relevé
+  // des cours, le débat, le risque, l'exécution et la mémoire ; au troisième, la Gérante devant le cerveau. Sur le
+  // toit, la couronne de cours tourne avec les vrais chiffres de la salle, et la balise du mât est verte quand la
+  // salle gagne, rouge quand elle perd.
+  function construireBourse(co, agentsCo) {
+    const [x, z] = lotDe[co.id];
+    const K = BOURSE, W = K.w, D = K.d, bx = K.bx, bz = K.bz;
+    const g = new THREE.Group(); g.position.set(x, SOL, z);
+    const a = new Assemblage(), sols = new Assemblage(), lum = new Assemblage(), tapis = new Assemblage();
+    const coul = new THREE.Color(co.color || '#0E9F6E'), coulHex = '#' + coul.getHexString();
+    const pastel = '#' + coul.clone().lerp(new THREE.Color('#ffffff'), 0.8).getHexString();
+    // l'île : une dalle comme le socle (dessus clair, flancs blancs), son trottoir et son parvis
+    const L = K.ile / 2 + 0.6, Rc = 3.2, sh = new THREE.Shape();
+    sh.moveTo(-L + Rc, -L); sh.lineTo(L - Rc, -L); sh.quadraticCurveTo(L, -L, L, -L + Rc); sh.lineTo(L, L - Rc); sh.quadraticCurveTo(L, L, L - Rc, L); sh.lineTo(-L + Rc, L); sh.quadraticCurveTo(-L, L, -L, L - Rc); sh.lineTo(-L, -L + Rc); sh.quadraticCurveTo(-L, -L, -L + Rc, -L);
+    const ex = new THREE.ExtrudeGeometry(sh, { depth: 3, bevelEnabled: true, bevelThickness: 0.6, bevelSize: 0.6, bevelSegments: 3, curveSegments: 8 });
+    ex.rotateX(-Math.PI / 2); ex.translate(0, -3.6 - SOL, 0);
+    (function () {
+      const cs = new THREE.Color(C.sol), cm = new THREE.Color(C.socle), cb = new THREE.Color(C.socleBas), pos = ex.attributes.position, cols = [];
+      for (let i = 0; i < pos.count; i++) { const y = pos.getY(i) + SOL; const c = y > -0.05 ? cs : y < -3.2 ? cb : cm; cols.push(c.r, c.g, c.b); }
+      ex.setAttribute('color', new THREE.Float32BufferAttribute(cols, 3));
+    })();
+    const ile = new THREE.Mesh(ex, matBase); ile.receiveShadow = true; g.add(ile);
+    a.boite(K.ile, SOL, K.ile, 0, -SOL, 0, C.trottoir);
+    a.boite(K.ile - 0.9, 0.05, K.ile - 0.9, 0, 0, 0, C.pave);
+    // la passerelle : du bout de l'avenue au trottoir de l'île, en arc, avec ses garde-corps
+    const p0 = 46 - x, p1 = -K.ile / 2 + 0.5, larg = 4.4, N = 16;
+    const haut = function (f) { return -SOL + 0.07 + (SOL - 0.02) * f + 0.6 * Math.sin(Math.PI * f); };
+    const incline = function (w, h, d, cx, cy, cz, couleur, rz) { a.ajouter(BOITE, new THREE.Matrix4().compose(new THREE.Vector3(cx, cy, cz), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0, rz)), new THREE.Vector3(w, h, d)), couleur); };
+    for (let i = 0; i < N; i++) {
+      const f0 = i / N, f1 = (i + 1) / N, xa = p0 + (p1 - p0) * f0, xb = p0 + (p1 - p0) * f1, ya = haut(f0), yb = haut(f1);
+      const lx = Math.hypot(xb - xa, yb - ya) + 0.02, rz = Math.atan2(yb - ya, xb - xa), cx = (xa + xb) / 2, cy = (ya + yb) / 2;
+      incline(lx, 0.42, larg, cx, cy - 0.21, 0, '#FFFFFF', rz);
+      incline(lx, 0.03, larg - 0.6, cx, cy + 0.01, 0, C.allee, rz);
+      incline(lx, 0.07, 0.09, cx, cy + 1.0, larg / 2 - 0.12, '#FFFFFF', rz); incline(lx, 0.07, 0.09, cx, cy + 1.0, -larg / 2 + 0.12, '#FFFFFF', rz);
+      if (i % 2 === 0) [1, -1].forEach(function (sz) { a.boite(0.07, 0.98, 0.07, xa, ya, sz * (larg / 2 - 0.12), '#FFFFFF'); });
+    }
+    [1, -1].forEach(function (sz) { a.boite(0.07, 0.98, 0.07, p1, haut(1), sz * (larg / 2 - 0.12), '#FFFFFF'); });
+    // la tour : un socle, quatre niveaux, deux murs pleins au fond, et devant un mur-rideau à montants fins
+    const xf = bx + W / 2, zf = bz + D / 2, x0 = bx - W / 2, z0 = bz - D / 2;
+    const niv = [K.socle, K.socle + K.rdc, K.socle + K.rdc + K.etage, K.socle + K.rdc + 2 * K.etage];
+    const toit = K.socle + K.rdc + 3 * K.etage, hv = toit - K.socle;
+    a.boite(W + 0.6, K.socle, D + 0.6, bx, 0, bz, '#FFFFFF');
+    niv.forEach(function (y, k) { if (k) a.boite(W, K.dalle, D, bx, y - K.dalle, bz, C.blanc); sols.boite(W - 0.3, 0.02, D - 0.3, bx, y, bz, k ? '#F4F7FB' : '#EEF2F8'); });
+    a.boite(W + 0.2, K.dalle, D + 0.2, bx, toit - K.dalle, bz, C.blanc);
+    a.boite(0.4, hv, D, x0 + 0.2, K.socle, bz, C.mur); a.boite(W, hv, 0.4, bx, K.socle, z0 + 0.2, C.mur);
+    for (let i = 0; i <= 12; i++) { a.boite(0.06, hv, 0.12, x0 + i * W / 12, K.socle, zf, '#FFFFFF'); a.boite(0.12, hv, 0.06, xf, K.socle, z0 + i * D / 12, '#FFFFFF'); }
+    niv.slice(1).concat([toit]).forEach(function (y) { a.boite(W + 0.26, 0.36, 0.22, bx, y - 0.36, zf + 0.04, '#FFFFFF'); a.boite(0.22, 0.36, D + 0.26, xf + 0.04, y - 0.36, bz, '#FFFFFF'); });
+    a.boite(0.3, hv, 0.3, xf, K.socle, zf, '#FFFFFF');
+    // l'entrée, côté passerelle : les portes et l'auvent à la couleur de la maison
+    a.boite(0.18, 0.22, 3.4, x0 - 0.05, K.socle + 3.1, bz, '#2A3346'); [-1.66, 1.66].forEach(function (d) { a.boite(0.18, 3.1, 0.16, x0 - 0.05, K.socle, bz + d, '#2A3346'); });
+    a.boite(1.5, 0.14, 4.2, x0 - 0.7, 3.6, bz, coulHex); a.boite(0.08, 0.28, 4.2, x0 - 1.42, 3.46, bz, coulHex);
+    [-2.7, 2.7].forEach(function (d) { a.cylindre(0.42, 0.7, x0 - 1.1, 0, bz + d, C.pot); a.boule(0.7, x0 - 1.1, 1.35, bz + d, C.plante, 1.2, true); });
+    // le hall : l'accueil, deux fauteuils, une plante ; le mur des cours sur le mur du fond
+    a.boite(3.2, 1.05, 0.9, bx - 0.6, K.socle, bz + 1.6, '#FFFFFF'); a.boite(3.3, 0.08, 1.0, bx - 0.6, K.socle + 1.05, bz + 1.6, coulHex);
+    [[xf - 2.2, zf - 2.0], [xf - 3.6, zf - 2.0]].forEach(function (p) { a.boite(1.0, 0.5, 1.0, p[0], K.socle, p[1], pastel); a.boite(1.0, 0.7, 0.2, p[0], K.socle + 0.5, p[1] - 0.42, pastel); });
+    a.cylindre(0.36, 0.6, xf - 1.0, K.socle, zf - 3.6, C.pot); a.boule(0.66, xf - 1.0, K.socle + 1.3, zf - 3.6, C.plante, 1.25, true);
+    // les pupitres : un bureau, deux écrans (le premier s'allume quand l'agent travaille, le second montre une courbe)
+    const graphes = [];
+    const pupitreZ = function (px, y, liste) {
+      const zd = zf - 2.1;
+      a.boite(2.1, 0.12, 1.0, px, y + 1.0, zd, C.bureau); a.boite(0.1, 1.0, 0.8, px - 0.95, y, zd, C.pied); a.boite(0.1, 1.0, 0.8, px + 0.95, y, zd, C.pied);
+      a.boite(0.98, 0.6, 0.06, px - 0.5, y + 1.18, zd - 0.32, C.ecran); a.boite(0.98, 0.6, 0.06, px + 0.5, y + 1.18, zd - 0.32, C.ecran);
+      a.boite(0.14, 0.2, 0.14, px - 0.5, y + 1.0, zd - 0.34, C.ecran); a.boite(0.14, 0.2, 0.14, px + 0.5, y + 1.0, zd - 0.34, C.ecran);
+      a.boite(0.8, 0.12, 0.8, px, y + 0.52, zd + 0.85, C.chaise); a.boite(0.8, 0.8, 0.12, px, y + 0.6, zd + 1.3, C.chaise);
+      a.boite(0.03, 1.0, 0.03, px, y + K.etage - 1.25, zf - 0.95, C.pied); lum.cylindre(0.3, 0.14, px, y + K.etage - 1.39, zf - 0.95, '#FFF4E2');
+      graphes.push({ x: x + px + 0.5, y: SOL + y + 1.48, z: z + zd - 0.275, ry: 0 });
+      liste.push({ x: x + px, y: SOL + y, z: z + zd + 0.8, ry: Math.PI, dx: x + px + 1.05, dz: z + zd + 0.8, ecran: { x: x + px - 0.5, y: SOL + y + 1.48, z: z + zd - 0.275, ry: 0 } });
+    };
+    const pupitreX = function (pz, y, liste) {
+      const xd = xf - 2.1;
+      a.boite(1.0, 0.12, 2.1, xd, y + 1.0, pz, C.bureau); a.boite(0.8, 1.0, 0.1, xd, y, pz - 0.95, C.pied); a.boite(0.8, 1.0, 0.1, xd, y, pz + 0.95, C.pied);
+      a.boite(0.06, 0.6, 0.98, xd - 0.32, y + 1.18, pz + 0.5, C.ecran); a.boite(0.06, 0.6, 0.98, xd - 0.32, y + 1.18, pz - 0.5, C.ecran);
+      a.boite(0.14, 0.2, 0.14, xd - 0.34, y + 1.0, pz + 0.5, C.ecran); a.boite(0.14, 0.2, 0.14, xd - 0.34, y + 1.0, pz - 0.5, C.ecran);
+      a.boite(0.8, 0.12, 0.8, xd + 0.85, y + 0.52, pz, C.chaise); a.boite(0.12, 0.8, 0.8, xd + 1.3, y + 0.6, pz, C.chaise);
+      a.boite(0.03, 1.0, 0.03, xf - 0.95, y + K.etage - 1.25, pz, C.pied); lum.cylindre(0.3, 0.14, xf - 0.95, y + K.etage - 1.39, pz, '#FFF4E2');
+      graphes.push({ x: x + xd - 0.275, y: SOL + y + 1.48, z: z + pz - 0.5, ry: Math.PI / 2 });
+      liste.push({ x: x + xd + 0.8, y: SOL + y, z: z + pz, ry: -Math.PI / 2, dx: x + xd + 0.8, dz: z + pz - 1.05, ecran: { x: x + xd - 0.275, y: SOL + y + 1.48, z: z + pz + 0.5, ry: Math.PI / 2 } });
+    };
+    const xsZ = [x0 + 1.7, x0 + 4.3, x0 + 6.9], zsX = [z0 + 1.7, z0 + 4.3, z0 + 6.9];
+    const etage1 = [], etage2 = [], etage3 = [];
+    [[1, etage1], [2, etage2]].forEach(function (e) {
+      const y = niv[e[0]];
+      tapis.boite(W - 3.4, 0.02, 2.6, bx - 1.7, y + 0.02, zf - 1.75, pastel); tapis.boite(2.6, 0.02, D - 3.4, xf - 1.75, y + 0.02, bz - 1.7, pastel);
+      xsZ.forEach(function (px) { pupitreZ(px, y, e[1]); }); zsX.forEach(function (pz) { pupitreX(pz, y, e[1]); });
+      a.boite(1.0, 0.5, 1.0, xf - 1.1, y, zf - 1.1, pastel); a.boite(1.0, 0.7, 0.2, xf - 1.1, y + 0.5, zf - 1.52, pastel);
+    });
+    // le troisième : le pupitre de la Gérante face au cerveau, un salon près du vitrage
+    tapis.boite(W - 2.6, 0.02, D - 2.6, bx, niv[3] + 0.02, bz, pastel);
+    pupitreZ(bx - 0.7, niv[3], etage3);
+    [[xf - 2.0, bz - 1.6], [xf - 2.0, bz - 3.2]].forEach(function (p) { a.boite(1.0, 0.5, 1.0, p[0], niv[3], p[1], '#FFFFFF'); a.boite(0.2, 0.7, 1.0, p[0] + 0.42, niv[3] + 0.5, p[1], '#FFFFFF'); });
+    a.boite(0.9, 0.42, 0.9, xf - 3.2, niv[3], bz - 2.4, C.bureau);
+    a.cylindre(0.36, 0.6, xf - 1.2, niv[3], zf - 1.2, C.pot); a.boule(0.66, xf - 1.2, niv[3] + 1.3, zf - 1.2, C.plante, 1.25, true);
+    // le toit : l'acrotère, les poteaux de la couronne, le mât
+    [[bx, zf - 0.12, W + 0.2, 0.24], [bx, z0 + 0.12, W + 0.2, 0.24], [xf - 0.12, bz, 0.24, D + 0.2], [x0 + 0.12, bz, 0.24, D + 0.2]].forEach(function (p) { a.boite(p[2], 0.8, p[3], p[0], toit, p[1], '#FFFFFF'); });
+    for (let i = 0; i < 12; i++) { const f = (i + 0.5) / 12 * Math.PI * 2; a.boite(0.12, 1.25, 0.12, bx + Math.cos(f) * (K.rayon - 0.12), toit, bz + Math.sin(f) * (K.rayon - 0.12), '#FFFFFF'); }
+    a.cylindre(0.1, 6.6, bx, toit, bz, '#DDE4EE', true); a.cylindre(0.4, 0.3, bx, toit, bz, '#C9D2DF');
+    const gros = a.maille(matBase); g.add(gros);
+    const ms = sols.maille(matSolChaud, false); ms.castShadow = false; g.add(ms);
+    g.add(tapis.maille(matBase, false), lum.maille(matSuspension, false));
+    // le verre clair, avec ses reflets
+    const vz = new THREE.Mesh(new THREE.PlaneGeometry(W, hv), matVerreClair); vz.position.set(bx, K.socle + hv / 2, zf + 0.03); vz.renderOrder = 3; g.add(vz);
+    const vx = new THREE.Mesh(new THREE.PlaneGeometry(D, hv), matVerreClair); vx.rotation.y = Math.PI / 2; vx.position.set(xf + 0.03, K.socle + hv / 2, bz); vx.renderOrder = 3; g.add(vx);
+    // les courbes des seconds écrans
+    const mGraphe = new THREE.MeshBasicMaterial({ map: textureGraphe(), toneMapped: false }); mGraphe.userData.jetable = true;
+    const ig = new THREE.InstancedMesh(new THREE.PlaneGeometry(0.86, 0.5), mGraphe, graphes.length);
+    graphes.forEach(function (p, i) { _m.compose(_v.set(p.x - x, p.y - SOL, p.z - z), _q.setFromAxisAngle(UP, p.ry), _s.set(1, 1, 1)); ig.setMatrixAt(i, _m); });
+    g.add(ig);
+    // le mur des cours (le hall) et le cerveau (le troisième), sur le mur du fond
+    const cvMur = document.createElement('canvas'); cvMur.width = 640; cvMur.height = 300;
+    const tMur = new THREE.CanvasTexture(cvMur); tMur.colorSpace = THREE.SRGBColorSpace;
+    const mMur = new THREE.MeshBasicMaterial({ map: tMur, toneMapped: false }); mMur.userData.jetable = true;
+    const mur = new THREE.Mesh(new THREE.PlaneGeometry(5.8, 2.72), mMur); mur.position.set(bx - 0.4, K.socle + 2.3, z0 + 0.43); g.add(mur);
+    const mCerv = new THREE.MeshBasicMaterial({ map: textureCerveau(), toneMapped: false }); mCerv.userData.jetable = true;
+    const cerv = new THREE.Mesh(new THREE.PlaneGeometry(5.4, 3.04), mCerv); cerv.position.set(bx - 0.7, niv[3] + 2.0, z0 + 0.43); g.add(cerv);
+    // la couronne : un bandeau blanc qui tourne, ses deux filets, son dos blanc
+    const yc = toit + 1.2 + K.bande / 2;
+    // la bande de texte est plus longue que le tour de l'anneau : il en montre une fenêtre qui défile (sans
+    // déformer les lettres), et la couture est tournée vers le fond, du côté que la caméra ne voit pas
+    const cvC = document.createElement('canvas'); cvC.width = 6144; cvC.height = 128;
+    const tC = new THREE.CanvasTexture(cvC); tC.colorSpace = THREE.SRGBColorSpace; tC.wrapS = THREE.RepeatWrapping; tC.anisotropy = 8;
+    tC.repeat.x = (2 * Math.PI * K.rayon / K.bande) * cvC.height / cvC.width;
+    const mC = new THREE.MeshBasicMaterial({ map: tC, toneMapped: false }); mC.userData.jetable = true;
+    const couronne = new THREE.Mesh(new THREE.CylinderGeometry(K.rayon, K.rayon, K.bande, 120, 1, true), mC); couronne.position.set(bx, yc, bz); couronne.rotation.y = -0.75 * Math.PI; g.add(couronne);
+    const mDos = new THREE.MeshStandardMaterial({ color: '#F4F7FB', side: THREE.BackSide, roughness: 0.6 }); mDos.userData.jetable = true;
+    const dos = new THREE.Mesh(new THREE.CylinderGeometry(K.rayon - 0.02, K.rayon - 0.02, K.bande, 120, 1, true), mDos); dos.position.copy(couronne.position); g.add(dos);
+    const mFilet = new THREE.MeshBasicMaterial({ color: '#1F4DFF', toneMapped: false }); mFilet.userData.jetable = true;
+    [yc - K.bande / 2, yc + K.bande / 2].forEach(function (y) { const t = new THREE.Mesh(new THREE.TorusGeometry(K.rayon + 0.01, 0.05, 6, 120), mFilet); t.rotation.x = Math.PI / 2; t.position.set(bx, y, bz); g.add(t); });
+    // la balise du mât : verte quand la salle gagne, rouge quand elle perd, grise tant qu'elle n'est pas ouverte
+    const balise = new THREE.Mesh(new THREE.SphereGeometry(0.34, 16, 12), new THREE.MeshStandardMaterial({ color: '#E9EEF6', emissive: new THREE.Color('#9AA2B1'), emissiveIntensity: 0.6, roughness: 0.3 }));
+    balise.material.userData.jetable = true; balise.position.set(bx, toit + 6.95, bz); g.add(balise);
+    const halo = new THREE.Mesh(new THREE.RingGeometry(0.5, 0.64, 32), new THREE.MeshBasicMaterial({ color: '#9AA2B1', transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false, toneMapped: false }));
+    halo.material.userData.jetable = true; halo.position.copy(balise.position); g.add(halo);
+    // les arbres de l'île
+    bosquet([[-7.2, -7.2], [-7.4, 6.8], [7.6, -7.4], [7.8, 7.6], [-7.6, -2.6]].map(function (p, i) { return { x: p[0], z: p[1], y: 0.05, s: 0.8 + (i % 3) * 0.16, bleu: i === 2 }; }), g);
+    ombreSol(g, W, D, bx, bz);
+    const sb = surbrillance(g, new THREE.PlaneGeometry(W + 3, D + 3)); sb.position.x = bx; sb.position.z = bz;
+    monde.add(g);
+    const v3 = function (px, py, pz) { return new THREE.Vector3(x + px, SOL + py, z + pz); };
+    // l'ordre des agents (celui de la salle) : Céleste au troisième, Ulysse puis les six bureaux au premier, le reste au deuxième
+    const postes = [etage3[0], etage2[0]].concat(etage1, etage2.slice(1));
+    const b = { id: co.id, type: 'company', groupe: g, survol: sb, hauteur: toit + 7.5, coul: coul,
+      ancre: v3(bx, toit + 8.2, bz), ancreHaut: v3(bx, toit + 8.2, bz), etages: postes, w: W, d: D, x: x + bx, z: z + bz,
+      centre: new THREE.Vector3(x + bx + 1, 8.5, z + bz + 1), zoomVue: 1.3, toit: toit, niveaux: niv.map(function (y) { return SOL + y; }) };
+    b.pick = zonePick(co.id, 'company', new THREE.BoxGeometry(W, toit + 3, D), x + bx, SOL + (toit + 3) / 2, z + bz);
+    // les chiffres de la salle : la couronne, le mur des cours, la balise (redessinés seulement quand ils changent)
+    let signe = 0, empreinte = null;
+    b.donnees = function (r) {
+      const e = JSON.stringify(r || null);
+      if (e === empreinte) return;
+      empreinte = e;
+      dessinerCouronne(cvC.getContext('2d'), cvC.width, cvC.height, r); tC.needsUpdate = true;
+      dessinerMurCours(cvMur.getContext('2d'), cvMur.width, cvMur.height, r); tMur.needsUpdate = true;
+      signe = r && r.ouverte ? (r.gain_pct > 0.0005 ? 1 : r.gain_pct < -0.0005 ? -1 : 0) : 0;
+      const c = new THREE.Color(signe > 0 ? '#0BB37A' : signe < 0 ? '#E5484D' : '#9AA2B1');
+      balise.material.emissive.copy(c); balise.material.color.copy(c).lerp(new THREE.Color('#ffffff'), 0.5); halo.material.color.copy(c);
+    };
+    b.donnees(null);
+    animes.push(function (t) {
+      if (!calme) tC.offset.x = (t * 0.0035) % 1;
+      const pouls = 0.5 + 0.5 * Math.sin(t * 2.4);
+      balise.material.emissiveIntensity = signe ? 0.9 + 0.8 * pouls : 0.45;
+      halo.material.opacity = signe ? 0.5 * pouls : 0; halo.scale.setScalar(1 + 0.4 * pouls); halo.lookAt(camera.position);
     });
     return b;
   }
@@ -1504,7 +1748,7 @@ export function creerVille(conteneur, rappels) {
   }
   function borner() {
     const m = DEMI - 5;
-    but.cx = borne(but.cx, -m, m); but.cz = borne(but.cz, -m, m);
+    but.cx = borne(but.cx, -m, batiments.has('bourse') ? LOTS.bourse[0] + 12 : m); but.cz = borne(but.cz, -m, m);
     but.lz = borne(but.lz, Math.log(ZOOM_MIN), Math.log(ZOOM_MAX));
     but.az = borne(but.az, 8, 82);
   }
@@ -1723,7 +1967,7 @@ export function creerVille(conteneur, rappels) {
       attribuerLots(cos);
       cos.forEach(function (co) {
         const ag = (etat.agents || []).filter(function (a) { return a.company_id === co.id; });
-        const b = co.status === 'proposee' ? construireChantier(co) : co.id === 'groupe' ? construireTour(co) : co.id === 'novalemo' ? construireCampus(co, ag) : co.id === 'comptoir' ? construireComptoir(co, ag) : construirePiece(co, ag);
+        const b = co.status === 'proposee' ? construireChantier(co) : co.id === 'groupe' ? construireTour(co) : co.id === 'novalemo' ? construireCampus(co, ag) : co.id === 'comptoir' ? construireComptoir(co, ag) : co.id === 'bourse' ? construireBourse(co, ag) : construirePiece(co, ag);
         b.couleur = co.color; batiments.set(co.id, b);
         if (b.campus) campus = b;
       });
@@ -1740,6 +1984,7 @@ export function creerVille(conteneur, rappels) {
       agents.forEach(function (a) { const x = n.get(a.id); if (x) { if (x.status !== a.status && x.status === 'working' && !a.activite) a.saut = horloge; a.status = x.status; a.name = x.name; a.parent_id = x.parent_id; } });
     }
     const t = batiments.get('groupe'); if (t) t.decisions = etat.decisions || 0;
+    const bsr = batiments.get('bourse'); if (bsr && bsr.donnees) bsr.donnees(etat.bourse || null);
     // les échanges de lumière entre le Comptoir et le Studio s'accélèrent avec ceux qui y travaillent
     const auTravail = agents.filter(function (a) { return (a.company_id === 'comptoir' || a.company_id === 'studio3d') && a.status === 'working'; }).length;
     fluxCible = 0.2 + 0.8 * Math.min(1, auTravail / 6);

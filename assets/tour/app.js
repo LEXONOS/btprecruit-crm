@@ -115,7 +115,7 @@ function etatVille() {
     companies: S.m.companies.map((x) => ({ id: x.id, name: x.name, color: x.color, status: x.status, kind: x.kind })),
     agents: S.m.agents.map((a) => ({ id: a.id, company_id: a.company_id, parent_id: a.parent_id, status: a.kind === 'attente' ? 'attente' : a.status, kind: a.kind, tier: a.tier, seat: a.seat, name: a.name })),
     decisions: (S.m.proposals || []).filter((p) => p.status === 'a_louis').length,
-    en_ligne: c.en_ligne || 0, apercus: c.apercus || 0, heure: heureGP()
+    en_ligne: c.en_ligne || 0, apercus: c.apercus || 0, heure: heureGP(), bourse: S.m.bourse || null
   };
 }
 
