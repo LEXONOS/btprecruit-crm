@@ -616,8 +616,46 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const OUT = require('../lib/comptoir/outils');
   const sv = OUT.assainir('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><path fill="#fff" d="M0 0H100V100H0Z"/><script>x()</script><a href="https://x"><path onclick="x()" d="M1 1"/></a><image href="https://e/x.png"/><circle r="4" fill="url(https://e/p)"/></svg>');
   vrai(!/script|onclick|href=|<image|https:/.test(sv) && /<path d="M1 1"\/>/.test(sv) && !/M0 0H100/.test(sv), 'le logo assaini');
+  // la bibliothèque qui dessine les lettres se charge une fois, avant de dessiner : sans elle, on le dit au lieu de dessiner
+  let sansLettres = '';
+  try { OUT.composer({ nom: 'Lumo', typo: 'fraunces', poids: 620 }); } catch (e) { sansLettres = e.message; }
+  vrai(/n'est pas chargée/.test(sansLettres), 'avant pret(), aucun logo ne se dessine et l\'erreur le dit');
+  await OUT.pret();
   const vs = OUT.composer({ nom: 'Lumo', typo: 'fraunces', poids: 620, casse: 'normal', encre: '#241f1a', accent: '#c2410c', symbole: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><circle cx="5" cy="5" r="4"/></svg>' });
   vrai(['mot', 'monogramme', 'horizontal', 'vertical', 'symbole'].every((k) => /^<svg[^>]+viewBox="[\d. ]+"/.test(vs[k])) && ['mot', 'monogramme', 'horizontal', 'vertical'].every((k) => /<path/.test(vs[k])) && /<circle/.test(vs.symbole) && !/<text/.test(vs.mot), 'le mot du logo dessiné en contours (aucune police à charger), en cinq versions');
+  // le serveur de la tour (Vercel) refuse require() d'un module ES : le logo se dessine quand même, dans les conditions du serveur
+  {
+    const { spawnSync } = require('child_process');
+    const racine = require('path').join(__dirname, '..');
+    const code = "const O=require('./lib/comptoir/outils');O.pret().then(()=>{const v=O.composer({nom:'Lumo',typo:'fraunces',poids:620});process.stdout.write(/<path/.test(v.mot)&&/<path/.test(v.monogramme)?'OK':'VIDE')}).catch((e)=>{process.stdout.write('ERREUR '+e.message)})";
+    const e1 = spawnSync(process.execPath, ['--no-experimental-require-module', '-e', code], { cwd: racine, encoding: 'utf8', timeout: 60000 });
+    // un Node qui ne connaît plus ce réglage ne peut pas jouer le serveur : la garde ci-dessous reste
+    const sansReglage = /bad option/i.test(e1.stderr || '');
+    vrai(sansReglage || e1.stdout === 'OK', 'le logo se dessine là où require() d\'un module ES est refusé (' + (e1.stdout || e1.stderr || '').slice(0, 200) + ')');
+    // et aucun autre paquet n'attend ce piège : tout ce que lib/ et api/ demandent par require() a une entrée CommonJS
+    const fsx = require('fs'), px = require('path');
+    const fichiers = [];
+    const marche = (d) => fsx.readdirSync(d, { withFileTypes: true }).forEach((e) => { const f = px.join(d, e.name); if (e.isDirectory()) marche(f); else if (/\.js$/.test(e.name)) fichiers.push(f); });
+    ['lib', 'api'].forEach((d) => marche(px.join(racine, d)));
+    const internes = require('module').builtinModules;
+    const commonjs = (pk) => {
+      const a = (x) => !!x && (typeof x === 'string' ? /\.cjs$/.test(x) || (pk.type !== 'module' && /\.js(on)?$/.test(x)) : !!x.require || Object.entries(x).some(([k, v]) => k !== 'import' && k !== 'types' && k !== 'browser' && a(v)));
+      const e = pk.exports;
+      if (e) return a(typeof e === 'string' || !Object.keys(e).some((k) => k.charAt(0) === '.') ? e : e['.']);
+      return pk.type !== 'module' || /\.cjs$/.test(pk.main || '');
+    };
+    const pieges = new Set();
+    fichiers.forEach((f) => {
+      for (const m of fsx.readFileSync(f, 'utf8').matchAll(/\brequire\(\s*['"]([^'".][^'"]*)['"]\s*\)/g)) {
+        const nom = m[1].charAt(0) === '@' ? m[1].split('/').slice(0, 2).join('/') : m[1].split('/')[0];
+        if (/^node:/.test(nom) || internes.indexOf(nom) >= 0) continue;
+        let pk = null;
+        try { pk = JSON.parse(fsx.readFileSync(px.join(racine, 'node_modules', nom, 'package.json'), 'utf8')); } catch (e) { continue; }
+        if (!commonjs(pk)) pieges.add(nom + ' (' + px.relative(racine, f) + ')');
+      }
+    });
+    egal(Array.from(pieges), [], 'aucun module ES pur demandé par require() dans lib/ et api/ : le serveur le refuserait');
+  }
 
   /* 2. la vitrine : toutes les pages, sans tiret long, sans trou, et rien ne passe sans être échappé */
   const fixe = {
