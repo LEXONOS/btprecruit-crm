@@ -32,6 +32,7 @@ const CAT = require('../lib/comptoir/catalogue');
 const PRET = require('../lib/comptoir/pret');
 const BT = require('../lib/comptoir/battement');
 const E = require('../lib/comptoir/economie');
+const POULS = require('../lib/comptoir/pouls');
 const CRO = require('../lib/comptoir/equipe/croissance');
 const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
@@ -240,7 +241,7 @@ async function lecture(req, res, db, q) {
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
     const trente = Date.now() - 30 * 86400000;
     return json(res, 200, {
-      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), claude_etat: PRET.etatClaude(c).etat, claude_fin: ((c.secrets || {}).claude || {}).fin || null, catalogue_fr: CAT.traductionAllumee(c), selection: CAT.selectionDe(c).length, fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, uploadpost: RX.connecte(c), uploadpost_fin: ((c.secrets || {}).uploadpost || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
+      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), claude_etat: PRET.etatClaude(c).etat, claude_fin: ((c.secrets || {}).claude || {}).fin || null, catalogue_fr: CAT.traductionAllumee(c), selection: CAT.selectionDe(c).length, fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, pouls: POULS.branche(c), pouls_fin: ((c.secrets || {}).scrapecreators || {}).fin || null, uploadpost: RX.connecte(c), uploadpost_fin: ((c.secrets || {}).uploadpost || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
       poles: K.POLES,
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
       chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm, retractations: nr },
@@ -361,7 +362,7 @@ async function lecture(req, res, db, q) {
   }
   if (q.op === 'radar') {
     const liste = await db.select('hq_comptoir_idees', { eq: { createur_id: c.id }, order: ['created_at.desc'], limit: 20 });
-    return json(res, 200, { idees: liste.map(RD.publique), cj: CJ.branche(c) });
+    return json(res, 200, { idees: liste.map(RD.publique), cj: CJ.branche(c), pouls: POULS.branche(c) });
   }
   if (q.op === 'stats') {
     const b = await maBoutique(db, c, q.id);
@@ -650,6 +651,19 @@ async function action(req, res, db, e) {
     await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'Clé CJ retirée (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
     await db.remove('hq_config', { eq: { key: 'comptoir:cj:' + c.id } }).catch(() => null);
     return json(res, 200, { ok: true, cj: false });
+  }
+  // ScrapeCreators : le pouls des 30 derniers jours au radar d'Inès (TikTok, pubs Meta, TikTok Shop)
+  if (op === 'cle_pouls') {
+    const r = await POULS.essayer(e.cle);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    const secrets = Object.assign({}, c.secrets || {}, { scrapecreators: SEC.chiffrer(r.cle, 'scrapecreators:' + c.id) });
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'ScrapeCreators branché (Comptoir)', 'se termine par ' + r.cle.slice(-4)), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, pouls: true, pouls_fin: r.cle.slice(-4), credits: r.credits });
+  }
+  if (op === 'cle_pouls_supprimer') {
+    const secrets = Object.assign({}, c.secrets || {}); delete secrets.scrapecreators;
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'ScrapeCreators retiré (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, pouls: false });
   }
   // upload-post : la clé du compte (la même que celle du studio), ses profils et leurs comptes reliés
   if (op === 'cle_uploadpost') {

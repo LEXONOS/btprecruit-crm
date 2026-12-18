@@ -1326,6 +1326,9 @@
       '<section class="carte-blanche" id="rg-cj"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
       '<p class="petit doux">Dans ton compte CJ : « Apps », « Install App », installe « API » ; puis sur <a href="https://www.cjdropshipping.com/my.html#/authorize/API" target="_blank" rel="noopener">la page API</a>, « Add API » (type « API Key ») et copie la clé de la colonne « API Key &amp; MCP Token ». Le Comptoir ne paie une commande chez CJ que sur ton clic, le montant sous les yeux, ou en mode automatique si tu l\'allumes toi-même, sous tes plafonds.</p>' +
       '<form data-form="cj" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…"></label><button class="btn noir" type="submit">Brancher</button>' + (m.cj ? '<button class="btn fantome" type="button" data-action="cj-retirer">Retirer</button>' : '') + '</form></section>' +
+      '<section class="carte-blanche" id="rg-pouls"><div class="section-tete"><h2>Le pouls des 30 derniers jours (ScrapeCreators)</h2><p class="doux">' + (m.pouls ? 'Branché, clé se terminant par ' + esc(m.pouls_fin || '') + ' : Inès part des vidéos TikTok du mois, et la tour mesure chaque produit (vidéos et vues TikTok, pubs Meta actives en France, ventes TikTok Shop). Demande, tendance et concurrence sont alors calculées, plus estimées.' : 'Branche ta clé : Inès part alors de ce qui circule vraiment depuis un mois, et la tour mesure chaque produit (vidéos et vues TikTok, pubs Meta actives en France et celles qui tiennent depuis plus d\'un mois, ventes TikTok Shop) au lieu de croire les articles.') + '</p></div>' +
+      '<p class="petit doux">Sur scrapecreators.com : crée un compte (100 crédits offerts, sans carte), ouvre ton tableau de bord et copie ta clé API. Un radar complet consomme une quarantaine de crédits (10 $ les 5 000). La tour ne publie rien chez eux : elle lit des données publiques.</p>' +
+      '<form data-form="pouls" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API ScrapeCreators</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API ScrapeCreators"></label><button class="btn noir" type="submit">Brancher</button>' + (m.pouls ? '<button class="btn fantome" type="button" data-action="pouls-retirer">Retirer</button>' : '') + '</form></section>' +
       '<section class="carte-blanche" id="rg-reseaux"><div class="section-tete"><h2>Les réseaux sociaux (upload-post)</h2><p class="doux">' + (m.uploadpost ? 'Branché, clé se terminant par ' + esc(m.uploadpost_fin || '') + ' : Yann peut publier les pubs sur tes comptes, boutique par boutique (onglet Réseaux de chaque boutique).' : 'Yann publie les pubs de tes boutiques sur TikTok, Instagram, YouTube et Facebook par upload-post : tu y relies tes comptes une fois, la tour ne voit jamais leurs mots de passe.') + '</p></div>' +
       '<p class="petit doux">Sur upload-post.com : crée un compte, ouvre « API Keys », copie ta clé et colle-la ici (c\'est la même clé que celle du studio vidéo). Leur offre gratuite suffit pour commencer : le nombre d\'envois par mois y est limité, et un envoi du Comptoir = une pub sur tous tes réseaux à la fois.</p>' +
       '<form data-form="uploadpost" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé upload-post</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API upload-post"></label><button class="btn noir" type="submit">Brancher</button>' + (m.uploadpost ? '<button class="btn fantome" type="button" data-action="uploadpost-retirer">Retirer</button>' : '') + '</form></section>' +
@@ -1892,6 +1895,11 @@
       catch (x) { toast(x.message, 'ko'); }
       return;
     }
+    if (t === 'pouls') {
+      try { const r = await agir('cle_pouls', { cle: f.cle.value }); S.d.moi.pouls = true; S.d.moi.pouls_fin = r.pouls_fin; toast('ScrapeCreators branché' + (r.credits != null ? ' : ' + r.credits + ' crédits' : '') + '. Le prochain radar sera mesuré sur 30 jours.', 'ok'); rendreVue(); }
+      catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
     if (t === 'sav-envoyer' || t === 'sav-consigne') {
       const fid = Number(f.dataset.fil), bt = $('button[type="submit"]', f);
       bt.disabled = true;
@@ -2170,6 +2178,7 @@
     if (act === 'message-clos' || act === 'repondre') { agir('message', { message: Number(a.dataset.id), statut: act === 'repondre' ? 'repondu' : 'clos' }).then(() => { if (act === 'message-clos') chargerMessages(); charger().then(majCoquille); }).catch((x) => toast(x.message, 'ko')); return; }
     if (act === 'stripe-retirer') { try { const r = await agir('cle_stripe_supprimer'); S.d.stripe = r.stripe; majCoquille(); rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
     if (act === 'cj-retirer') { try { await agir('cle_cj_supprimer'); S.d.moi.cj = false; rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
+    if (act === 'pouls-retirer') { try { await agir('cle_pouls_supprimer'); S.d.moi.pouls = false; rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
     if (act === 'uploadpost-retirer') {
       if (!(await confirmer('Débrancher upload-post ?', 'Yann ne pourra plus publier sur tes réseaux, ni relever les chiffres des publications déjà sorties. Le studio vidéo utilise la même clé : il sera débranché aussi.', 'Débrancher', true))) return;
       try { await agir('cle_uploadpost_supprimer'); S.d.moi.uploadpost = false; toast('upload-post débranché', 'ok'); rendreVue(); } catch (x) { toast(x.message, 'ko'); }
@@ -2756,7 +2765,7 @@
   /* ── le radar d'Inès : les produits qui se vendent, avec leurs chiffres ── */
   function vueRadar() {
     const m = S.d.moi;
-    return '<div class="page radar"><div class="page-tete"><h1>Le radar</h1><p class="doux">Inès cherche ce qui se vend et monte en ce moment (TikTok, Amazon, AliExpress, Google), construit une niche autour de chaque produit, et la tour calcule tout : coût rendu en France, marge, coût par vente maximum, ROAS de rentabilité, score sur 100.' + (m.cj ? ' Avec ta clé CJ, les trois meilleurs ont leur vrai prix fournisseur.' : ' <a href="#/reglages">Branche CJ</a> pour avoir les vrais prix fournisseur.') + '</p></div>' +
+    return '<div class="page radar"><div class="page-tete"><h1>Le radar</h1><p class="doux">Inès cherche ce qui se vend et monte en ce moment (TikTok, Amazon, AliExpress, Google), construit une niche autour de chaque produit, et la tour calcule tout : coût rendu en France, marge, coût par vente maximum, ROAS de rentabilité, score sur 100.' + (m.cj ? ' Avec ta clé CJ, les trois meilleurs ont leur vrai prix fournisseur.' : ' <a href="#/reglages">Branche CJ</a> pour avoir les vrais prix fournisseur.') + (m.pouls ? ' Le pouls est branché : chaque produit est mesuré sur les 30 derniers jours (TikTok, pubs Meta, TikTok Shop).' : ' <a href="#/reglages">Branche le pouls</a> pour mesurer chaque produit sur les 30 derniers jours au lieu de l\'estimer.') + '</p></div>' +
       '<form data-form="radar" class="carte-blanche formulaire radar-form"><div class="grille-3"><label class="champ"><span>Un thème (ou rien)</span><input name="theme" maxlength="200" placeholder="ex. sommeil, cuisine, animaux, sport à la maison"></label><label class="champ"><span>Prix de vente visé</span><div class="grille-2"><div class="avec-unite"><input name="prix_min" type="number" min="0" max="1000" placeholder="20"><span>€</span></div><div class="avec-unite"><input name="prix_max" type="number" min="0" max="2000" placeholder="60"><span>€</span></div></div></label><label class="champ"><span>Budget de pub</span><div class="avec-unite"><input name="budget" type="number" min="0" max="10000" value="20"><span>€ / jour</span></div></label></div>' +
       '<label class="champ"><span>À éviter</span><input name="exclure" maxlength="300" placeholder="ex. électronique, tailles, produits de beauté"></label><button class="btn noir" type="submit">Lancer Inès</button></form><div id="idees"><div class="chargement">Chargement…</div></div></div>';
   }
@@ -2766,6 +2775,28 @@
     pomperRadar();
   }
   const SCORE_NOMS = { demande: 'Demande', marge: 'Marge', concurrence: 'Peu de concurrence', video: 'Se montre en vidéo', tendance: 'Tendance', risque: 'Peu de risques' };
+  const MESURABLES = { demande: 'demande', concurrence: 'concurrence', tendance: 'tendance' };
+  const nb = (v) => (v >= 1e6 ? String(Math.round(v / 1e5) / 10).replace('.', ',') + ' M' : v >= 1e4 ? Math.round(v / 1e3) + ' k' : String(v || 0).replace(/\B(?=(\d{3})+(?!\d))/g, ' '));
+  const datePouls = (d) => (d ? new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' }) : '');
+  // Le pouls des 30 derniers jours d'un produit : ce qui a été mesuré, et les liens pour aller voir
+  function blocPouls(p) {
+    const m = p.mesure;
+    if (!m) return '';
+    const t = m.tiktok, pb = m.pubs, sh = m.shop, e = p.estimation || {};
+    const T = { hausse: 'en hausse', stable: 'stable', baisse: 'en baisse' };
+    const cases = [
+      t ? '<div><span>TikTok, 30 jours</span><strong class="mono">' + nb(t.vues_total) + ' vues</strong><small>' + t.videos + ' vidéo' + (t.videos > 1 ? 's' : '') + (t.part_semaine != null && t.videos >= 6 ? ', ' + t.part_semaine + ' % cette semaine' : '') + '</small></div>' : '',
+      pb ? '<div><span>Pubs Meta en France</span><strong class="mono">' + nb(pb.actives) + ' actives</strong><small>' + pb.qui_tiennent + ' depuis plus d\'un mois</small></div>' : '',
+      sh ? '<div><span>TikTok Shop (US)</span><strong class="mono">' + (sh.vendus_max ? nb(sh.vendus_max) + ' vendus' : 'rien de vendu') + '</strong><small>' + (sh.produits ? sh.produits + ' fiche' + (sh.produits > 1 ? 's' : '') + (sh.prix_median_usd ? ', ' + String(sh.prix_median_usd).replace('.', ',') + ' $' : '') : 'aucune fiche') + '</small></div>' : ''
+    ].filter(Boolean).join('');
+    const notes = m.notes || {};
+    const ecarts = [notes.demande != null && e.demande != null && notes.demande !== e.demande ? 'demande ' + e.demande + ' → ' + notes.demande : '', notes.tendance && e.tendance && notes.tendance !== e.tendance ? 'tendance ' + (T[e.tendance] || e.tendance) + ' → ' + (T[notes.tendance] || notes.tendance) : '', notes.concurrence != null && e.concurrence != null && notes.concurrence !== e.concurrence ? 'concurrence ' + e.concurrence + ' → ' + notes.concurrence : ''].filter(Boolean);
+    const liens = [].concat((t && t.top || []).map((v) => '<li><a href="' + esc(v.url) + '" target="_blank" rel="noopener noreferrer">' + esc(v.texte || 'vidéo') + '</a> <span class="doux">' + nb(v.vues) + ' vues, ' + esc(datePouls(v.le)) + (v.auteur ? ', @' + esc(v.auteur) : '') + '</span></li>'),
+      (pb && pb.exemples || []).map((x) => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">Pub de ' + esc(x.page || '?') + '</a> <span class="doux">depuis le ' + esc(datePouls(x.debut)) + (x.texte ? ' : ' + esc(x.texte) : '') + '</span></li>'),
+      (sh && sh.top || []).slice(0, 2).map((x) => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(x.titre) + '</a> <span class="doux">' + nb(x.vendus) + ' vendus' + (x.prix ? ', ' + String(x.prix).replace('.', ',') + ' $' : '') + '</span></li>'));
+    return '<div class="pr-pouls"><p class="petit"><strong>Le pouls des 30 derniers jours</strong> <span class="doux">mesuré le ' + esc(datePouls(m.le)) + (ecarts.length ? ' ; la tour corrige Inès : ' + esc(ecarts.join(', ')) : '') + (t && t.videos < 3 ? ' ; trop peu de vidéos du mois pour juger la demande : l\'estimation d\'Inès reste' : '') + '</span></p>' +
+      (cases ? '<div class="pr-chiffres">' + cases + '</div>' : '') + (liens.length ? '<details><summary class="petit">Les vidéos, les pubs et les ventes vues</summary><ul class="petit liens-pouls">' + liens.join('') + '</ul></details>' : '') + '</div>';
+  }
   function carteProduit(i, p, k) {
     const u = p.economie.unite, sc = p.economie.scenarios;
     const V = { rentable: 'vert', serre: 'jaune', difficile: 'rouge', perte: 'rouge' }[p.economie.verdict] || '';
@@ -2773,7 +2804,8 @@
       '<p>' + esc(p.probleme || p.description || '') + '</p>' + ((p.pourquoi || []).length ? '<ul class="petit">' + p.pourquoi.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
       '<div class="pr-chiffres"><div><span>Prix conseillé</span><strong class="mono">' + eur(u.prix) + '</strong></div><div><span>Coût rendu' + (p.prix_verifie ? ' (CJ)' : '') + '</span><strong class="mono">' + eur(u.cout_rendu.total) + '</strong></div><div><span>Marge</span><strong class="mono">' + eur(u.marge) + '</strong></div><div><span>ROAS seuil</span><strong class="mono">' + (u.roas_seuil ? String(u.roas_seuil).replace('.', ',') : 'perte') + '</strong></div></div>' +
       '<p class="petit"><span class="pill ' + V + '">' + esc({ rentable: 'rentable', serre: 'serré', difficile: 'difficile', perte: 'perte' }[p.economie.verdict] || '') + '</span> Avec une pub moyenne (' + eur(sc[1].cpa) + ' par vente), il reste ' + eur(sc[1].benefice_vente) + ' par vente' + (p.economie.prix_rentable_moyen && p.economie.prix_rentable_moyen > u.prix ? ' ; rentable dès ' + eur(p.economie.prix_rentable_moyen) : '') + '.</p>' +
-      '<details><summary class="petit">Le détail : score, stratégie, site, pubs, preuves</summary><div class="score-detail">' + Object.keys(p.score.detail).map((c) => '<span>' + esc(SCORE_NOMS[c] || c) + ' <b>' + p.score.detail[c] + '/5</b> <small>×' + p.score.poids[c] + ' %</small></span>').join('') + '</div>' +
+      blocPouls(p) +
+      '<details><summary class="petit">Le détail : score, stratégie, site, pubs, preuves</summary><div class="score-detail">' + Object.keys(p.score.detail).map((c) => '<span>' + esc(SCORE_NOMS[c] || c) + ' <b>' + p.score.detail[c] + '/5</b> <small>×' + p.score.poids[c] + ' %' + (MESURABLES[c] ? (p.mesure && p.mesure.notes && p.mesure.notes[MESURABLES[c]] != null ? ' · mesuré' : ' · estimé') : '') + '</small></span>').join('') + '</div>' +
       (p.angle ? '<p class="petit"><strong>Angle :</strong> ' + esc(p.angle) + '</p>' : '') + (p.strategie ? '<p class="petit"><strong>Stratégie :</strong> ' + esc(p.strategie) + '</p>' : '') +
       ((p.structure_site || []).length ? '<p class="petit"><strong>Le site :</strong> ' + p.structure_site.map(esc).join(' → ') + '</p>' : '') + ((p.idees_pub || []).length ? '<p class="petit"><strong>Pubs :</strong> ' + p.idees_pub.map(esc).join(' ; ') + '</p>' : '') +
       ((p.preuves || []).length ? '<p class="petit"><strong>Preuves :</strong> ' + p.preuves.map(esc).join(' ; ') + '</p>' : '') + ((p.risques || []).length ? '<p class="petit"><strong>Risques :</strong> ' + p.risques.map(esc).join(' ; ') + '</p>' : '') +
@@ -2790,7 +2822,10 @@
       const tete = '<div class="idee-tete"><div><strong>' + esc(d.theme || 'Recherche libre') + '</strong><span class="doux petit"> · ' + esc(quand(i.created_at)) + (d.prix_min || d.prix_max ? ' · ' + (d.prix_min || 0) + ' à ' + (d.prix_max || '…') + ' €' : '') + (i.cout_usd ? ' · IA ' + usd(i.cout_usd) : '') + '</span></div><button type="button" class="mini" data-action="radar-supprimer" data-idee="' + i.id + '">Retirer</button></div>';
       if (i.statut === 'attente' || i.statut === 'en_cours') return '<section class="idee carte-blanche">' + tete + '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>Inès cherche : tendances, preuves de traction, fournisseurs. Une à deux minutes.</p></div></section>';
       if (i.statut === 'erreur') return '<section class="idee carte-blanche">' + tete + '<div class="bandeau rouge"><p>' + esc(i.erreur || 'Erreur') + '</p><button type="button" class="btn" data-action="radar-relancer" data-idee="' + i.id + '">Relancer</button></div></section>';
-      return '<section class="idee carte-blanche">' + tete + ((r.tendances || []).length ? '<p class="petit doux">Tendances : ' + r.tendances.map(esc).join(' · ') + '</p>' : '') + '<div class="produits-radar">' + (r.produits || []).map((p, k) => carteProduit(i, p, k)).join('') + '</div></section>';
+      const po = r.pouls || {};
+      const pouls = po.branche ? '<p class="petit doux">Le pouls : ' + (po.mesures || 0) + ' produit' + ((po.mesures || 0) > 1 ? 's' : '') + ' mesuré' + ((po.mesures || 0) > 1 ? 's' : '') + ', ' + (po.credits || 0) + ' crédits ScrapeCreators (environ ' + usd(po.cout_usd || 0) + ')' + (po.restants != null ? ', il en reste ' + nb(po.restants) : '') + '.' + (po.erreur ? ' <span class="rouge-texte">' + esc(po.erreur) + '</span>' : '') + '</p>' +
+        ((po.veille || []).length ? '<details><summary class="petit">Ce qui circulait sur TikTok au moment de la recherche</summary><ul class="petit liens-pouls">' + po.veille.map((v) => '<li><a href="' + esc(v.url) + '" target="_blank" rel="noopener noreferrer">' + esc(v.texte || 'vidéo') + '</a> <span class="doux">' + nb(v.vues) + ' vues, ' + esc(datePouls(v.le)) + '</span></li>').join('') + '</ul></details>' : '') : '';
+      return '<section class="idee carte-blanche">' + tete + ((r.tendances || []).length ? '<p class="petit doux">Tendances : ' + r.tendances.map(esc).join(' · ') + '</p>' : '') + pouls + '<div class="produits-radar">' + (r.produits || []).map((p, k) => carteProduit(i, p, k)).join('') + '</div></section>';
     }).join('');
   }
   async function pomperRadar() {
