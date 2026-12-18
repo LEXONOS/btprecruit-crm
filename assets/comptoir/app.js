@@ -340,7 +340,7 @@
   }
 
   /* ── la chaîne : l'équipe au travail ── */
-  const ETAT_NOM = { attente: 'En attente', en_cours: 'En cours', fait: 'Fait', creuse: 'Rendue vide', erreur: 'Arrêtée', bloque: 'Bloquée', bientot: 'Mission suivante' };
+  const ETAT_NOM = { attente: 'En attente', en_cours: 'En cours', fait: 'Fait', creuse: 'Vide', erreur: 'Arrêtée', bloque: 'Bloquée', bientot: 'Mission suivante' };
   function majChaine() {
     const b = S.b, z = $('#b-chaine');
     if (!z) return;

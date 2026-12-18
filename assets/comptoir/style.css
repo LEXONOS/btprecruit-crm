@@ -801,6 +801,8 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
 .interrupteur input:checked + .glissiere { background: var(--accent); }
 :root[data-theme="nuit"] .avatar { color: color-mix(in oklab, var(--c) 45%, #fff); background: color-mix(in oklab, var(--c) 26%, var(--surface)); }
 :root[data-theme="nuit"] .etape.fait .avatar, :root[data-theme="nuit"] .etape.erreur .avatar, :root[data-theme="nuit"] .etape.bloque .avatar { color: #fff; }
+/* de nuit le jaune est clair : la pastille de la mission vide prend une encre sombre */
+:root[data-theme="nuit"] .etape.creuse .avatar { background: var(--jaune); color: #1F1603; }
 :root[data-theme="nuit"] .pilotage { --pi-marge: #2DB586; --pi-couts: #8190AE; }
 :root[data-theme="nuit"] .logo-planche, :root[data-theme="nuit"] .modale-extrait { background: var(--surface-2); }
 

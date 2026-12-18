@@ -1019,6 +1019,25 @@ async function jusqua(id, statuts, n) {
   n1 = CLAUDE.appels.length;
   await assert.rejects(CL.avecEcheance(Date.now() + CL.tempsPour(3500) + 300, () => CL.appeler(db, milaC, demande())), (e) => e.code === 'claude' && /le temps manquait/.test(e.message), 'après une réponse payée, le temps qui manque est un essai compté');
   assert.strictEqual(CLAUDE.appels.length, n1 + 1);
+  // le budget du jour ne couvre pas la réservation avec la place de la réflexion : la demande part avec la seule place
+  // de la réponse (comme avant) plutôt que de ne pas partir ; s'il ne couvre même pas cela, elle ne part pas
+  const budgetA = async (reste) => { const cx = await db.one('hq_createurs', { eq: { id: mila.id } }); const j = C.jourDe(cx); await db.update('hq_createurs', { couts: Object.assign({}, cx.couts, { jours: Object.assign({}, (cx.couts || {}).jours, { [j]: 5 - reste }) }) }, { eq: { id: mila.id } }); return db.one('hq_createurs', { eq: { id: mila.id } }); };
+  milaC = await budgetA(0.12);
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.strictEqual(CLAUDE.appels.length, n1 + 1); assert.strictEqual(CLAUDE.appels[n1].max_tokens, 3500, 'budget serré : la demande part avec la place de la réponse seule');
+  assert.strictEqual(sortieT.sortie.idees.length, 5);
+  assert.ok((await depenseDe()) <= 5 + 1e-9, 'le budget du jour n\'est jamais dépassé');
+  // coupée avec un budget qui ne couvre pas le plafond le plus haut : la reprise part au double de ce qui a été coupé
+  milaC = await budgetA(0.45);
+  CLAUDE.suite = [coupee];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.deepStrictEqual(CLAUDE.appels.slice(n1).map((x) => x.max_tokens), [13500, 27000], 'la reprise au double quand le budget ne couvre pas 32 000 jetons');
+  milaC = await budgetA(0.02);
+  n1 = CLAUDE.appels.length;
+  await assert.rejects(CL.appeler(db, milaC, demande()), (e) => e.code === 'budget');
+  assert.strictEqual(CLAUDE.appels.length, n1, 'budget épuisé : rien n\'est demandé');
   await db.update('hq_createurs', { couts: coutsAvant }, { eq: { id: mila.id } });
   milaC = await db.one('hq_createurs', { eq: { id: mila.id } });
   // un compte où le modèle moyen n'est pas ouvert : le plus récent de la même famille que sa clé propose, compté au prix prudent

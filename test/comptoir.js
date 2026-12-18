@@ -4335,6 +4335,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     r = await api('GET', { op: 'boutique', id });
     // (55 000 jetons lus et 9 000 écrits, trois recherches ; 9 000 et 15 000 ; 8 000 et 10 000 ; au prix de Sonnet 5.5, arrondi aux cinq centimes au-dessus)
     egal([r.d.boutique.reprise, r.d.boutique.chaine.filter((x) => x.vide).map((x) => x.id), r.d.boutique.prochaine], [{ missions: ['mots_cles', 'guides', 'pub_google'], devis: 0.55 }, ['mots_cles', 'pub_google'], null], 'la page dit quelles missions sont vides et ce que les reprendre coûte à peu près');
+    egal([r.d.boutique.avancement.missions, r.d.boutique.avancement.total_missions], [K.MISSIONS.length - 2, K.MISSIONS.length], 'une mission vide ne compte pas parmi les missions faites');
     r = await api('POST', { op: 'reprendre', id });
     b = await db.one('hq_boutiques', { eq: { id } });
     egal([r.code, r.d.boutique.prochaine, b.statut, b.etape, ['mots_cles', 'guides', 'pub_google'].map((m) => b.chaine[m].etat + ':' + b.chaine[m].reprise + ':' + b.chaine[m].cout), !b.dossier.mots_cles && !b.dossier.pub_google, !!b.dossier.pub_social, r.d.boutique.reprise],
