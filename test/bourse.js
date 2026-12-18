@@ -56,6 +56,7 @@ Object.keys(REGLES).forEach((p, k) => {
   }
 });
 const CHOC = {};   // une chute forcée : { paire: { depuis, k } }
+const POUSSEE = {}; // une poussée de volume sur les minutes : { paire: { depuis, jusqu } } (acheteurs pressés à 90 %)
 const facteur = (p, t) => (CHOC[p] && t >= CHOC[p].depuis ? CHOC[p].k : 1);
 function heureDe(p, t) { const i = Math.floor((t - DEBUT) / H); return SERIES[p][Math.max(0, Math.min(N - 1, i))]; }
 function prix(p, t) { const b = heureDe(p, t), f = ((t - DEBUT) % H) / H; return (b.o + (b.c - b.o) * f) * facteur(p, t); }
@@ -70,8 +71,42 @@ let NUM = 5000;
 const solde = (a) => (SOLDES[a] = SOLDES[a] || { libre: 0, bloque: 0 });
 const rep = (statut, d) => ({ ok: statut < 400, status: statut, text: async () => JSON.stringify(d), json: async () => d });
 const refus = (code, msg) => rep(400, { code, msg });
+/* ── la veille simulée : flux RSS, annonces, peur et avidité, calendrier, dérivés ; et Claude simulé ── */
+const IA = { appels: [], verdict: { decision: 'passer', taille: 1, confiance: 64, pour: 'Élan fort sur 3 jours (E2).', contre: 'Piratage récent dans l\'écosystème (A2).', raison: 'Je passe : trop de risques d\'actualité.', principes: ['A2', 'E2', 'ZZ9'] }, point: null, panne: false };
+const rssDe = (titres) => '<?xml version="1.0"?><rss><channel>' + titres.map((x) => '<item><title><![CDATA[' + x[0] + ']]></title><link>https://news.test/' + encodeURIComponent(x[0]) + '/' + Math.floor(HORLOGE / H) + '?utm_source=rss</link><pubDate>' + new Date(HORLOGE - x[1] * 60000).toUTCString() + '</pubDate></item>').join('') + '</channel></rss>';
+const FLUX_FIGES = new Set();
+function veilleSimulee(u) {
+  const h = u.hostname;
+  if (FLUX_FIGES.has(h)) return { ok: true, status: 200, text: async () => rssDe([['Un vieux titre sur Bitcoin', 60 * 24 * 10], ['Un autre, encore plus vieux', 60 * 24 * 40]]) };
+  if (/coindesk|theblock|dlnews|substack|cointelegraph|decrypt|thedefiant/.test(h)) return { ok: true, status: 200, text: async () => rssDe([['Hackers drain $40M from Solana DeFi protocol', 30], ['Bitcoin ETF inflows hit record high as BTC climbs', 50], ['Ether reclaims No. 2 spot as Bitcoin slips', 600]]) };
+  if (h === 'www.binance.com') return rep(200, { code: '000000', data: { catalogs: [{ catalogId: Number(u.searchParams.get('catalogId')), articles: Number(u.searchParams.get('catalogId')) === 48 ? [{ id: 1, code: 'abc123', title: 'Binance Will List Foo (FOO) with Seed Tag Applied', releaseDate: HORLOGE - 3600000 }] : [{ id: 2, code: 'def456', title: 'Binance Will Delist ADA, ZIL on 2026-10-15', releaseDate: HORLOGE - 7200000 }] }] } });
+  if (h === 'api.alternative.me') return rep(200, { data: [{ value: '12', value_classification: 'Extreme Fear', timestamp: String(Math.floor(HORLOGE / 1000)) }, { value: '15', value_classification: 'Extreme Fear', timestamp: '1' }] });
+  if (h === 'nfs.faireconomy.media') return rep(200, [{ title: 'CPI m/m', country: 'USD', date: new Date(HORLOGE + 3 * 3600000).toISOString(), impact: 'High', forecast: '0.3%', previous: '0.2%' }, { title: 'German Ifo', country: 'EUR', date: new Date(HORLOGE).toISOString(), impact: 'High' }]);
+  if (h === 'fapi.binance.com') {
+    const s = u.searchParams.get('symbol');
+    if (u.pathname === '/fapi/v1/premiumIndex') return rep(200, ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'].map((x, k) => ({ symbol: x, markPrice: '50000', lastFundingRate: String(0.0001 * (k + 1)), nextFundingTime: HORLOGE + H })));
+    if (u.pathname === '/futures/data/openInterestHist') return rep(200, [{ symbol: s, sumOpenInterestValue: '1000000' }, { symbol: s, sumOpenInterestValue: '1100000' }]);
+    if (u.pathname === '/futures/data/globalLongShortAccountRatio') return rep(200, [{ symbol: s, longShortRatio: '2.4', longAccount: '0.706' }]);
+    if (u.pathname === '/futures/data/takerlongshortRatio') return rep(200, [{ buySellRatio: '1.10' }, { buySellRatio: '0.90' }]);
+    return rep(404, { code: -1 });
+  }
+  return null;
+}
+function claudeSimule(o) {
+  const b = JSON.parse(o.body);
+  IA.appels.push(b);
+  if (IA.panne) return rep(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } });
+  const outil = b.tool_choice && b.tool_choice.name;
+  const entree = outil === 'point' ? (IA.point || { lecture: 'Marché haussier, peur extrême à 12 : je reste attentive au piratage sur Solana.', humeur: 'neutre', a_surveiller: ['Inflation américaine dans 3 h'], positions: [], principes: ['A1'] }) : IA.verdict;
+  const premier = IA.appels.length === 1;
+  return rep(200, { id: 'msg_test', model: b.model, stop_reason: 'tool_use', content: [{ type: 'tool_use', id: 'tu_1', name: outil, input: entree }], usage: { input_tokens: 2600, output_tokens: 320, cache_creation_input_tokens: premier ? 6500 : 0, cache_read_input_tokens: premier ? 0 : 6500 } });
+}
+
 global.fetch = async function (url, o) {
   const u = new URL(String(url)), q = u.searchParams, m = (o && o.method) || 'GET';
+  if (u.hostname === 'api.anthropic.com') return claudeSimule(o);
+  const vs = veilleSimulee(u);
+  if (vs) return vs;
   if (!/binance/.test(u.hostname)) throw new Error('réseau interdit pendant le test : ' + u.hostname);
   const t = HORLOGE;
   const syms = q.get('symbols') ? JSON.parse(q.get('symbols')) : [q.get('symbol')];
@@ -89,7 +124,14 @@ global.fetch = async function (url, o) {
     }
     if (iv === '1m') {
       const out = [];
-      for (let m0 = Math.max(Math.floor(depuis / 60000) * 60000, t - 16 * H); m0 + 60000 <= t && out.length < lim; m0 += 60000) { const a = prix(s, m0), z = prix(s, m0 + 59999); out.push(fmt({ t: m0, o: a, h: Math.max(a, z), l: Math.min(a, z), c: z, v: 1, qv: z, tb: 0.5 }, 60000)); }
+      // sans startTime, Binance rend les dernières minutes (la minute en cours comprise)
+      const d0 = depuis ? Math.max(Math.floor(depuis / 60000) * 60000, t - 16 * H) : Math.floor(t / 60000) * 60000 - (lim - 1) * 60000;
+      for (let m0 = d0; m0 <= t && out.length < lim; m0 += 60000) {
+        if (depuis && m0 + 60000 > t) break;
+        const a = prix(s, m0), z = prix(s, Math.min(m0 + 59999, t));
+        const pp = POUSSEE[s] && m0 >= POUSSEE[s].depuis && m0 < POUSSEE[s].jusqu;
+        out.push(fmt({ t: m0, o: a, h: Math.max(a, z), l: Math.min(a, z), c: z, v: pp ? 12 : 1, qv: z, tb: pp ? 11 : 0.5 }, 60000));
+      }
       return rep(200, out);
     }
   }
@@ -365,6 +407,168 @@ async function avancer(c, heures) {
   vrai(monde.companies.some((x) => x.id === 'bourse') && monde.bourse && monde.bourse.ouverte, 'la ville de la tour reçoit la Bourse et ses chiffres');
   const fiche = await W.ficheAgent('bsr_garance');
   vrai(fiche && fiche.bourse && /stop|risque|Garance|positions|Aucune|surveiller/i.test(JSON.stringify(fiche.agent)), 'la fiche de Garance se lit');
+
+  /* 13 bis. la courbe se lit en pages sans demander une colonne « id » qu'elle n'a pas (bug vu en production le 18/12) */
+  {
+    const vrai_fetch = global.fetch, urls = [];
+    global.fetch = async (u) => { urls.push(String(u)); return { ok: true, status: 200, text: async () => '[]', headers: new Map() }; };
+    try {
+      const pg = require('../lib/db').pgrest('https://exemple.supabase.co', 'sb_secret_test');
+      await pg.select('hq_bourse_courbe', { eq: { createur_id: 1 }, order: 'le.asc', select: 'le,capital,caisse,mode,ombre', limit: 40000 });
+      await pg.select('hq_bourse_veille', { in: { genre: ['actu'] } });
+    } finally { global.fetch = vrai_fetch; }
+    vrai(urls.length === 2 && urls.every((u) => !/order=[^&]*\bid\.asc/.test(u)) && /order=le\.asc/.test(urls[0]) && /order=cle\.asc/.test(urls[1]), 'la courbe et la veille se lisent en pages, ordonnées par leurs propres colonnes');
+  }
+  /* 14. la bibliothèque, la veille, le stratège IA et son ombre, le sprint, l'audace, les rythmes */
+  const SAV = require('../lib/bourse/savoir');
+  const V = require('../lib/bourse/veille');
+  const ST = require('../lib/bourse/stratege');
+  const SP = require('../lib/bourse/sprint');
+  r = await api('GET', { op: 'bibliotheque' });
+  vrai(r.code === 200 && r.d.principes.length >= 50 && r.d.principes.every((x) => x.titre && x.regle && x.sources.length), 'la bibliothèque : ' + r.d.principes.length + ' principes, chacun avec sa règle et ses sources');
+  vrai(SAV.texte().length > 12000 && /K2 · Sur 20 secondes/.test(SAV.texte()), 'le stratège reçoit toute la bibliothèque, codes compris');
+  // la veille : le cron la relève (chaque source à son rythme), puis plus rien tant que rien n'est dû
+  r = await api('GET', {}, { auth: 'Bearer ' + process.env.CRON_SECRET });
+  vrai(r.code === 200 && r.d.veille && r.d.veille.ok, 'le cron relève la veille');
+  const ctx = await V.contexte(db);
+  vrai(ctx.items.some((x) => x.source === 'CoinDesk' && x.paires.indexOf('SOLEUR') >= 0 && x.ton === -1 && x.donnees.grave), 'un piratage sur Solana : rattaché à SOL, grave');
+  vrai(ctx.items.some((x) => x.genre === 'annonce' && /Delist/.test(x.titre) && x.paires.indexOf('ADAEUR') >= 0 && x.ton === -1), 'un retrait de la cote de Binance : rattaché à ADA');
+  vrai(ctx.items.every((x) => !/utm_source/.test(x.lien || '')), 'les adresses sont nettoyées des traceurs');
+  egal([ctx.peur.valeur, ctx.peur.libelle], [12, 'Peur extrême'], 'l\'indice de peur et d\'avidité');
+  vrai(ctx.derives.BTCEUR && ctx.derives.BTCEUR.funding === 0.0001 && ctx.derives.BTCEUR.oi_var24 === 0.1 && ctx.derives.BTCEUR.ls === 2.4, 'les dérivés : financement, positions ouvertes sur 24 h, long/short');
+  vrai(ctx.macro.length === 1 && ctx.macro[0].titre === 'Inflation (CPI)', 'le calendrier ne garde que les chiffres américains à fort impact, traduits');
+  const n0 = (await db.select('hq_bourse_veille', {})).length;
+  r = await api('GET', {}, { auth: 'Bearer ' + process.env.CRON_SECRET });
+  vrai(r.d.veille && r.d.veille.rien && (await db.select('hq_bourse_veille', {})).length === n0, 'rien n\'est relevé deux fois dans la même minute');
+  const tPirate = Date.parse(ctx.items.find((x) => x.paires.indexOf('SOLEUR') >= 0).publie_le);
+  vrai(!!V.alerte(ctx, 'SOLEUR', tPirate + H) && !V.alerte(ctx, 'BTCEUR', tPirate + H) && !V.alerte(ctx, 'SOLEUR', tPirate + 7 * H), 'l\'alerte grave touche Solana pendant 6 heures, pas Bitcoin');
+  r = await api('GET', { op: 'salle' });
+  vrai(r.d.salle.veille && r.d.salle.veille.items.length >= 4 && r.d.salle.veille.peur.valeur === 12, 'la page reçoit la veille');
+  // les flux Atom se lisent aussi, les vieux articles sont écartés, un flux figé est signalé et une source retirée disparaît de la page
+  const atom = '<?xml version="1.0"?><feed xmlns="http://www.w3.org/2005/Atom"><entry><title type="html"><![CDATA[Solana ETF filing advances]]></title><id>tag:atom.test,2026:1</id><link rel="enclosure" href="https://img.test/a.png"/><link href="https://atom.test/solana-etf?utm_source=x"/><published>' + new Date(HORLOGE - 20 * 60000).toISOString() + '</published></entry><entry><title>Old news</title><link href="https://atom.test/vieux"/><updated>' + new Date(HORLOGE - 9 * 24 * H).toISOString() + '</updated></entry></feed>';
+  const la = V.lireRss(atom, { id: 'atom', nom: 'Atom', poids: 1 }, HORLOGE);
+  vrai(la.length === 1 && la[0].lien === 'https://atom.test/solana-etf' && la[0].paires.indexOf('SOLEUR') >= 0 && la.ecartes === 1, 'un flux Atom se lit (le lien de l\'article, pas l\'image), les articles de plus de 7 jours sont écartés');
+  const melange = '<rss><channel><item><title>Nvidia unveils a new AI chip</title><link>https://thedefiant.io/frontier/ai/nvidia-chip</link><pubDate>' + new Date(HORLOGE - 5 * 60000).toUTCString() + '</pubDate></item><item><title>Lido DAO asked to cover 2,038 ETH</title><link>https://thedefiant.io/news/defi/lido-eth</link><pubDate>' + new Date(HORLOGE - 9 * 60000).toUTCString() + '</pubDate></item></channel></rss>';
+  const lm = V.lireRss(melange, V.RSS.find((x) => x.id === 'defiant'), HORLOGE);
+  vrai(lm.length === 1 && /Lido/.test(lm[0].titre) && lm[0].paires.indexOf('ETHEUR') >= 0, 'The Defiant : la rubrique IA et technologie est laissée de côté, la DeFi est gardée');
+  const etatV = (await db.select('hq_bourse_veille', {})).find((x) => x.cle === 'etat');
+  etatV.donnees.sources.Blockworks = { ok: true, n: 0, le: new Date(HORLOGE).toISOString() };
+  await db.upsert('hq_bourse_veille', [etatV], { onConflict: 'cle' });
+  FLUX_FIGES.add('thedefiant.io');
+  await V.rafraichir(db, { forcer: true });
+  FLUX_FIGES.clear();
+  const cf = await V.contexte(db);
+  vrai(cf.sources['The Defiant'] && cf.sources['The Defiant'].ok === false && /figé/.test(cf.sources['The Defiant'].erreur) && cf.sources['Wu Blockchain'].ok && cf.sources['DL News'].ok, 'un flux figé est signalé, les autres sources continuent');
+  vrai(!cf.sources.Blockworks, 'une source retirée ne traîne plus dans la santé de la veille');
+
+  // le stratège IA : branché par défaut à l'ouverture, avec une ombre ; sans clé Anthropic, il ne coûte rien
+  l = await salleDe(louis);
+  vrai(l.etat.ia && l.etat.ia.actif && l.etat.ombre && l.etat.ombre.etat, 'l\'IA est branchée et l\'ombre (la salle sans IA) tourne');
+  egal(ST.empechement(l.etat, HORLOGE), 'clé Anthropic absente des variables Vercel', 'sans clé, l\'IA ne part pas');
+  process.env.ANTHROPIC_API_KEY = 'sk-ant-test-' + 'x'.repeat(40);
+  // une heure passe : le point de l'heure, puis un achat proposé que Céleste (IA) refuse ; l'ombre, elle, achète
+  for (let h = 0; h < 24 && !IA.appels.some((b) => b.tool_choice.name === 'verdict'); h++) await avancer(louis, 1);
+  l = await salleDe(louis);
+  const verdicts = IA.appels.filter((b) => b.tool_choice.name === 'verdict');
+  vrai(IA.appels.some((b) => b.tool_choice.name === 'point') && verdicts.length >= 1, 'le stratège fait le point de l\'heure et juge l\'achat proposé');
+  const b0 = IA.appels[0];
+  vrai(b0.system[0].cache_control && /La bibliothèque de la salle/.test(b0.system[0].text) && b0.tools.length === 2, 'la bibliothèque part en cache, avec les deux outils (le même début de demande à chaque appel)');
+  vrai(/Hackers drain/.test(b0.messages[0].content) && /peur_avidite/.test(b0.messages[0].content), 'le stratège lit les titres et la peur');
+  vrai(l.etat.journal.some((x) => x.type === 'ia' && /refuse/.test(x.texte)), 'le journal dit le refus de l\'IA');
+  vrai(l.etat.ia.verdicts[0].decision === 'passer' && l.etat.ia.verdicts[0].principes.join() === 'A2,E2', 'le verdict est rangé, les codes inconnus écartés');
+  vrai(l.etat.ia.cout_mois_usd > 0 && l.etat.ia.appels_mois >= 2, 'chaque appel est compté (' + (l.etat.ia.cout_mois_usd * 1000).toFixed(3) + ' millièmes de dollar)');
+  proche(l.etat.ia.cout_total_usd, IA.appels.reduce((s, b, k) => s + (k === 0 ? 2600 * 0.10 + 320 * 0.5 + 6500 * 0.125 : 2600 * 0.10 + 320 * 0.5 + 6500 * 0.01) / 1e6, 0), 1e-6 * IA.appels.length, 'au prix de Haiku 5.5, cache compris');
+  vrai(l.etat.ombre.etat.positions.length + l.etat.ombre.etat.stats.positions > 0, 'l\'ombre, sans IA, a acheté ce que l\'IA a refusé');
+  r = await api('GET', { op: 'salle' });
+  const sv = r.d.salle;
+  vrai(sv.ia.actif && sv.ia.cout_mois_eur >= 0 && sv.ombre && sv.couts.ia && sv.couts.infra_mois_eur > 0 && sv.couts.pct_necessaire_mois > 0, 'la page voit la facture, l\'ombre et ce que l\'IA doit rapporter pour se payer');
+  vrai(sv.ia.reperes.haiku.vingt_secondes > sv.ia.reperes.haiku.minute && sv.ia.reperes.sonnet.vingt_secondes > 500, 'les repères de coût : appeler l\'IA toutes les 20 s coûterait ' + sv.ia.reperes.haiku.vingt_secondes + ' € par mois avec Haiku, ' + sv.ia.reperes.sonnet.vingt_secondes + ' € avec Sonnet');
+  r = await api('GET', { op: 'courbe', jours: 2 });
+  vrai(r.d.points.some((x) => x[4] != null), 'la courbe porte aussi le capital de l\'ombre');
+  // l'IA valide à demi-taille ; puis le point demande la sortie de la position
+  IA.verdict = Object.assign({}, IA.verdict, { decision: 'acheter', taille: 0.5, raison: 'J\'achète, prudemment.' });
+  let posIa = null;
+  for (let h = 0; h < 48 && !posIa; h++) { await avancer(louis, 1); posIa = (await salleDe(louis)).etat.positions.find((x) => x.ia); }
+  vrai(!!posIa && posIa.ia.decision === 'acheter' && posIa.ia.taille === 0.5, 'l\'achat validé par l\'IA porte son verdict');
+  IA.point = { lecture: 'Retrait de la cote annoncé : je sors.', humeur: 'defensive', a_surveiller: [], positions: [{ paire: MO.nomPaire(posIa.paire), action: 'sortir', raison: 'mauvaise nouvelle' }], principes: ['A2'] };
+  await avancer(louis, 1);
+  l = await salleDe(louis);
+  vrai(!l.etat.positions.some((x) => x.id === posIa.id), 'le point de l\'IA fait sortir la position');
+  vrai((await db.select('hq_bourse_positions', { eq: { createur_id: louis.id } })).some((x) => x.raison === 'ia' && x.details.ia), 'la sortie est rangée avec sa raison');
+  vrai(ST.ajustement(l.etat, HORLOGE) > 0, 'l\'humeur défensive relève le seuil d\'achat');
+  IA.point = null;
+  // le budget : atteint, plus aucun appel ; une panne de Claude n'arrête pas la salle
+  r = await api('POST', { op: 'reglages', ia_budget: 0.5 });
+  egal(r.code, 200, 'le budget se règle');
+  l = await salleDe(louis); l.etat.ia.cout_mois_usd = 5; await db.update('hq_bourse', { etat: l.etat }, { eq: { id: l.id } });
+  let avant = IA.appels.length;
+  await avancer(louis, 3);
+  egal(IA.appels.length, avant, 'budget atteint : l\'IA n\'est plus appelée, la salle continue en calcul seul');
+  r = await api('POST', { op: 'reglages', ia_budget: 50 });
+  IA.panne = true;
+  avant = IA.appels.length;
+  await avancer(louis, 2);
+  l = await salleDe(louis);
+  vrai(IA.appels.length > avant && l.etat.ia.erreur && l.battement.ok !== false, 'Claude en panne : l\'erreur est notée, la salle décide sans lui');
+  IA.panne = false;
+  r = await api('POST', { op: 'reglages', ia: false });
+  avant = IA.appels.length;
+  await avancer(louis, 2);
+  egal(IA.appels.length, avant, 'IA débranchée : plus aucun appel');
+  vrai(/stratège IA débranché/.test((await salleDe(louis)).etat.journal.find((x) => x.type === 'info').texte), 'le journal le dit');
+
+  // l'audace : tout le capital sur une idée, le sprint branché, les paires volatiles ajoutées
+  r = await api('POST', { op: 'reglages', profil: 'audacieux' });
+  egal(r.code, 200, 'profil Audacieux');
+  l = await salleDe(louis);
+  vrai(l.etat.sprint === true && l.etat.paires.indexOf('TRUMPEUR') >= 0 && l.etat.paires.indexOf('WIFEUR') >= 0, 'le sprint se branche et les deux paires volatiles les plus échangées s\'ajoutent');
+  const tA = R.taille({ profil: 'audacieux', capital: 10, caisse: 10, prix: 2500, distance: 0.03, regles: rgE });
+  vrai(tA.montant >= 9.5, 'en Audacieux, une position prend presque tout le capital (' + tA.montant + ' €)');
+  // le sprint : une poussée de volume sur Solana (le piratage d'il y a quelques heures est passé : il faut une alerte récente)
+  r = await api('POST', { op: 'reglages', rythme: 'minute' });
+  egal(r.d.salle.salle.rythme, 'minute', 'rythme : chaque minute');
+  await api('POST', { op: 'tout_vendre' }); await api('POST', { op: 'reprendre' });
+  r = await api('POST', { op: 'apport', montant: 30 });
+  egal(r.d.salle.resume.places, 2, 'avec plus de 30 €, deux places : la voie de fond et le sprint ne se gênent pas');
+  // pas de poussée : rien ; une poussée calme : refusée pour les frais (sur 0,8 % de stop, l'aller-retour pèse trop)
+  HORLOGE = Math.floor(HORLOGE / 300000) * 300000 + 300000 * 30 + 2000;
+  for (const p of ['BTCEUR', 'ETHEUR', 'SOLEUR', 'XRPEUR', 'BNBEUR', 'ADAEUR', 'LINKEUR', 'DOGEEUR']) delete CHOC[p];
+  POUSSEE.ETHEUR = { depuis: HORLOGE - 300000 - 2000, jusqu: HORLOGE - 2000 };
+  CHOC.ETHEUR = { depuis: HORLOGE - 300000 - 2000 + 60000, k: 1.02 };
+  await P.salle(db, await salleDe(louis), {});
+  l = await salleDe(louis);
+  vrai(l.etat.sprint_etat && l.etat.sprint_etat.meilleurs[0].paire === 'ETHEUR' && l.etat.sprint_etat.meilleurs[0].ok, 'Zélie voit la poussée sur ETH (volume ×' + l.etat.sprint_etat.meilleurs[0].volx + ')');
+  vrai(/frais/.test(l.etat.sprint_etat.refus || '') && !l.etat.positions.some((x) => x.voie === 'sprint'), 'refusée : les frais feraient trop du risque (' + l.etat.sprint_etat.refus + ')');
+  // la même poussée, frais permis : un sprint s'ouvre, puis sort au bout de deux heures sans gain
+  const plafond = SP.REGLES.cout_max_r; SP.REGLES.cout_max_r = 1;
+  l.battement.le = new Date(HORLOGE - 3600000).toISOString(); await db.update('hq_bourse', { battement: l.battement }, { eq: { id: l.id } });
+  await P.salle(db, await salleDe(louis), {});
+  l = await salleDe(louis);
+  const sp = l.etat.positions.find((x) => x.voie === 'sprint');
+  vrai(!!sp && sp.paire === 'ETHEUR' && sp.atr > 0 && (sp.entree - sp.stop) / sp.entree >= 0.0079, 'un sprint s\'ouvre sur ETH, stop à ' + ((sp.entree - sp.stop) / sp.entree * 100).toFixed(2) + ' %');
+  vrai(l.etat.ombre.etat.positions.some((x) => x.voie === 'sprint') || l.etat.ombre.etat.stats.positions > 0, 'l\'ombre prend le même sprint');
+  SP.REGLES.cout_max_r = plafond;
+  delete POUSSEE.ETHEUR;
+  for (let k = 0; k < 9; k++) { HORLOGE += 15 * 60000; await P.salle(db, await salleDe(louis), {}); }
+  l = await salleDe(louis);
+  vrai(!l.etat.positions.some((x) => x.id === sp.id), 'le sprint est sorti (stop, objectif ou temps) dans les deux heures');
+  const spf = (await db.select('hq_bourse_positions', { eq: { createur_id: louis.id } })).find((x) => x.id.indexOf(sp.id) === 0);
+  vrai(!!spf && spf.details.voie === 'sprint', 'la position fermée garde sa voie (' + (spf && spf.raison) + ')');
+  // la rafale : le cron repasse la salle à +20 et +40 secondes
+  r = await api('POST', { op: 'reglages', rythme: 'rafale' });
+  HORLOGE += 120000;
+  const tk = await P.tick(db, { secondes: 100, pause: async (ms) => { HORLOGE += Math.max(0, ms); } });
+  vrai(tk.passages.filter((x) => x.ok).length === 3 && tk.passages.some((x) => x.rafale === 2 && x.ok), 'en rafale, trois passages dans la minute');
+  r = await api('POST', { op: 'reglages', rythme: 'heure' });
+  HORLOGE += 60000;
+  const tk2 = await P.tick(db, { secondes: 100, pause: async (ms) => { HORLOGE += Math.max(0, ms); } });
+  vrai(tk2.passages.length === 1 && tk2.passages[0].recent, 'au rythme de 5 minutes, le cron de la minute suivante laisse la salle tranquille');
+
+  // le banc du sprint sur des bougies de 5 minutes
+  const s5 = {};
+  ['BTCEUR', 'ETHEUR'].forEach((pp) => { s5[pp] = []; for (let i = 0; i < 1400; i++) { const c0 = SERIES[pp][300 + Math.floor(i / 12)].c * (1 + 0.002 * Math.sin(i / 7)); s5[pp].push({ t: DEBUT + 300 * H + i * 300000, o: c0 * 0.999, h: c0 * 1.003, l: c0 * 0.997, c: c0, v: i % 97 === 50 ? 40 : 1, tb: i % 97 === 50 ? 36 : 0.5 }); } });
+  const bs = BANC.lancerSprint(s5, { capital: 10, profil: 'audacieux' });
+  vrai(bs.mesures && bs.mesures.jours >= 3 && typeof bs.mesures.rendement === 'number', 'le banc du sprint rejoue ' + bs.mesures.jours + ' jours de bougies de 5 minutes (' + bs.mesures.positions + ' sprints)');
 
   console.log('Bourse : ' + OK + ' vérifications passées');
 })().catch((e) => { console.error(e); process.exit(1); });

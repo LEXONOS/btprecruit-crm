@@ -57,7 +57,7 @@
     },
     {
       "path": "/api/bourse",
-      "schedule": "*/5 * * * *"
+      "schedule": "* * * * *"
     }
   ],
   "redirects": [
