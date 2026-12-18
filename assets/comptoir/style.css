@@ -465,6 +465,11 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .pr-chiffres div { display: grid; gap: 2px; padding: 8px; border-radius: 8px; background: var(--surface-2); }
 .pr-chiffres span { font-size: 11px; color: var(--doux); }
 .pr-chiffres strong { font-size: 14px; font-weight: 640; }
+.pr-chiffres small { font-size: 11px; color: var(--doux); }
+/* le pouls des 30 derniers jours (radar) : mesuré, avec les liens pour aller voir */
+.pr-pouls { display: grid; gap: 8px; }
+.liens-pouls { margin: 6px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+.liens-pouls a { overflow-wrap: anywhere; }
 .score-detail { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
 .score-detail span { padding: 4px 8px; border-radius: 6px; background: var(--surface-2); font-size: 12px; }
 .score-detail b { font-weight: 650; }
