@@ -241,3 +241,22 @@ create table if not exists public.hq_comptoir_avis (
 create index if not exists hq_comptoir_avis_boutique on public.hq_comptoir_avis (boutique_id, statut, publie_le desc);
 create index if not exists hq_comptoir_avis_compte on public.hq_comptoir_avis (createur_id, updated_at desc);
 alter table public.hq_comptoir_avis enable row level security;
+
+-- Le retour en stock (18 décembre 2026) : devant une option en rupture, le client laisse son adresse pour recevoir UN
+-- email le jour où elle revient. L'adresse est effacée dès l'envoi (il ne reste qu'un compte), ou au bout de 90 jours.
+-- « marque » rend la demande unique par boutique, option et adresse, sans que l'adresse y soit lisible.
+create table if not exists public.hq_comptoir_retour_stock (
+  id bigint generated always as identity primary key,
+  boutique_id bigint not null references public.hq_boutiques (id) on delete cascade,
+  createur_id bigint not null references public.hq_createurs (id) on delete cascade,
+  email text,                                       -- effacée dès que l'email est parti
+  cle text not null default '',                     -- l'option attendue (« Couleur=Crème »), vide pour un produit sans option
+  detail text,                                      -- la même, lisible (« Couleur : Crème »)
+  marque text unique,                               -- une demande par boutique, option et adresse
+  statut text not null default 'attente' check (statut in ('attente', 'prevenu')),
+  prevenu_le timestamptz,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hq_comptoir_retour_stock_boutique on public.hq_comptoir_retour_stock (boutique_id, statut, created_at);
+alter table public.hq_comptoir_retour_stock enable row level security;

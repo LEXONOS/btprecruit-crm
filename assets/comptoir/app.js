@@ -919,6 +919,11 @@
       '<p class="petit doux">Une fois par jour, Sami relit le prix et le stock de chaque variante chez CJ, et te prévient par email si un prix bouge de plus de 5 % ou si une variante tombe en rupture.' + (a.veille ? ' Dernière veille : ' + esc(quand(a.veille.le)) + '.' : ' Première veille dans la journée.') + '</p>' +
       (a.veille && a.veille.faits.length ? '<ul class="ap-faits">' + a.veille.faits.map((f) => '<li><span class="doux petit">' + esc(quand(f.le)) + '</span> ' + esc((f.nom ? f.nom + ' : ' : '') + (VEILLE_QUOI[f.quoi] || f.quoi) + (f.avant ? ' (' + usd2(f.avant) + ' puis ' + usd2(f.apres) + ')' : '')) + '</li>').join('') + '</ul>' : '') +
       '<label class="case"><input type="checkbox" data-ap-ruptures' + (a.bloquer_ruptures ? ' checked' : '') + '> Ne pas laisser payer une variante en rupture chez le fournisseur</label>' +
+      // « prévenez-moi du retour » : ce que la boutique propose devant une option en rupture, et qui attend quoi
+      '<label class="case"><input type="checkbox" data-ap-retour' + (a.alerte_retour ? ' checked' : '') + '> <span>Proposer au client d\'être prévenu du retour en stock <span class="doux">(un seul email, puis son adresse est effacée)</span></span></label>' +
+      (a.retour && a.alerte_retour && !a.retour.proposee && a.lie ? '<p class="petit doux">Pas encore proposé sur la boutique : la boîte mail de la tour n\'est pas branchée, l\'email promis ne pourrait pas partir.</p>' : '') +
+      (a.retour && a.retour.total ? '<p class="petit"><strong>' + a.retour.total + ' client' + (a.retour.total > 1 ? 's attendent' : ' attend') + ' un retour en stock</strong> : ' + esc(a.retour.attente.slice(0, 6).map((x) => x.detail + ' (' + x.n + ')').join(', ')) + '. <span class="doux">Ils reçoivent leur email dès que CJ en a de nouveau au moins ' + a.retour.stock_min + '.</span></p>' : '') +
+      (a.retour && a.retour.prevenus ? '<p class="petit doux">' + a.retour.prevenus + ' client' + (a.retour.prevenus > 1 ? 's ont déjà été prévenus' : ' a déjà été prévenu') + ' d\'un retour.</p>' : '') +
       '</div><div class="rx-bloc"><h3 class="titre-bloc">L\'expédition</h3><div class="grille-2"><label class="champ"><span>Départ</span><select data-ap-reglage="depuis">' + a.entrepots.map((p) => '<option value="' + esc(p) + '"' + (a.depuis === p ? ' selected' : '') + '>' + esc(paysFr(p)) + '</option>').join('') + '</select></label>' +
       '<label class="champ"><span>TVA d\'import <span class="doux">colis venant de hors d\'Europe</span></span><select data-ap-reglage="ioss"><option value="cj"' + (a.ioss === 'cj' ? ' selected' : '') + '>Payée par le guichet de CJ (rien à régler pour le client)</option><option value="mien"' + (a.ioss === 'mien' ? ' selected' : '') + '>Mon propre numéro IOSS</option><option value="aucun"' + (a.ioss === 'aucun' ? ' selected' : '') + '>Aucune (le client la paie à la livraison)</option></select></label></div>' +
       (a.ioss === 'mien' ? '<form data-form="ap-ioss" class="ap-recherche" data-sans-sale><label class="champ"><span>Mon numéro IOSS</span><input name="numero" value="' + esc(a.ioss_numero || '') + '" maxlength="12" placeholder="IM2500000000"></label><button class="btn" type="submit">Enregistrer</button></form>' : '') +
@@ -1354,6 +1359,12 @@
     if (e.target.matches('[data-ap-ruptures]')) {
       const t0 = e.target;
       try { await apRegler({ bloquer_ruptures: t0.checked }, t0.checked ? 'Une variante en rupture ne se paie plus' : 'Les variantes en rupture se vendent quand même'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-ap-retour]')) {
+      const t0 = e.target;
+      try { await apRegler({ alerte_retour: t0.checked }, t0.checked ? 'La boutique propose d\'être prévenu du retour en stock' : 'La boutique ne le propose plus'); }
       catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
       return;
     }

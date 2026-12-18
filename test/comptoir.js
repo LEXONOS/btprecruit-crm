@@ -1005,7 +1005,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     vrai(/^<!doctype html><html lang="fr">/.test(h) && />Lumo<\/td>/.test(h) && /<h1[^>]*>Merci pour votre commande<\/h1>/.test(h) && /LUM-1001/.test(h) && /73,70\s€/.test(h.replace(/&nbsp;/g, ' ')), 'en HTML : la marque, un titre, le numéro de commande, le montant');
     egal([liens.indexOf('https://comptoir-boutiques.vercel.app/b/lumo/suivi/') >= 0, />Suivre ma commande<\/a>/.test(h), liens.every((u) => /^https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\//.test(u)), /<(img|script|link|iframe|form|object)\b/i.test(h), /url\(/i.test(h), /@import/i.test(h)],
       [true, true, true, false, false, false], 'un bouton « Suivre ma commande », des liens vers la boutique seulement, aucune image, aucun script, rien de chargé ailleurs');
-    vrai(/Vous changez d&#39;avis \? Vous avez 30 jours après la réception pour vous rétracter, en ligne : <a href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/retractation\/"/.test(h), 'le droit de rétractation y est, avec son lien');
+    vrai(/Vous changez d&#39;avis \? Vous avez 30 jours après la réception pour vous rétracter, en ligne : <a href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/retractation\/"/.test(h.replace(/\u00a0/g, ' ')), 'le droit de rétractation y est, avec son lien');
+    vrai(/Vous changez d&#39;avis\u00a0\?/.test(h) && !/ [:;!?]/.test(h.replace(/<[^>]+>/g, '')) && /Vous changez d'avis \?/.test(MAILS[0].o.text), 'en HTML, la ponctuation française ne passe jamais seule à la ligne (espace insécable) ; le texte brut reste tel quel');
     // les couleurs : le bouton de la boutique si son texte s'y lit, des liens lisibles sur blanc
     const TH = require('../lib/sites/theme'), bq0 = await db.one('hq_boutiques', { eq: { id } }), col = COURRIEL.couleurs(bq0);
     vrai(TH.contraste(col.surBtn, col.btn) >= 4.5 && TH.contraste(col.lien, '#ffffff') >= 4.5 && TH.contraste(col.encre, '#ffffff') >= 7 && TH.contraste(col.doux, '#ffffff') >= 4.5, 'bouton, liens, texte et texte doux : tous lisibles (contrastes vérifiés)');
@@ -1544,10 +1545,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       const rN = await commanderCouleur('Noir');
       egal([r.code, /Couleur : Crème : en rupture pour le moment/.test(r.d.erreur), rN.code], [409, true, 200], 'à la caisse : la couleur en rupture ne se paie pas, l\'autre se vend toujours');
       // sur la boutique : la couleur en rupture reste visible mais ne se choisit plus par défaut, et Google le sait
-      const pageV = async () => { const bx = await bV(); const cx = PUB.contexteLive(bx, 'comptoir-boutiques.vercel.app', await PUB.vendeurDe(db, cV), { cle: 'sk_test_x', mode: 'test' }); const fs = VT.rendre(bx, cx); return { accueil: fs.find((f) => f.chemin === 'index.html').contenu, flux: fs.find((f) => f.chemin === 'flux/google.xml').contenu }; };
+      const pageV = async () => { const bx = await bV(); const cx = PUB.contexteLive(bx, 'comptoir-boutiques.vercel.app', await PUB.vendeurDe(db, cV), { cle: 'sk_test_x', mode: 'test' }); cx.alerte_retour = require('../lib/comptoir/retour-stock').proposee(bx); const fs = VT.rendre(bx, cx); return { accueil: fs.find((f) => f.chemin === 'index.html').contenu, flux: fs.find((f) => f.chemin === 'flux/google.xml').contenu, confidentialite: fs.find((f) => f.chemin === 'confidentialite/index.html').contenu }; };
       let pV = await pageV();
       const donneesV = (h) => JSON.parse((h.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/) || [])[1] || '{}');
-      egal([(await PUB.lireEtat(db)).a_publier, donneesV(pV.accueil).rup, /<label class="pastille epuise"><input type="radio" name="v0" value="Crème">/.test(pV.accueil), /<s>Crème<\/s> <small>en rupture<\/small>/.test(pV.accueil), /name="v0" value="Noir" checked/.test(pV.accueil), /data-rupture role="status"/.test(pV.accueil), /schema\.org\/InStock/.test(pV.accueil)],
+      egal([(await PUB.lireEtat(db)).a_publier, donneesV(pV.accueil).rup, /<label class="pastille epuise"><input type="radio" name="v0" value="Crème">/.test(pV.accueil), /<s>Crème<\/s> <small>en rupture<\/small>/.test(pV.accueil), /name="v0" value="Noir" checked/.test(pV.accueil), /data-rupture hidden><p data-rupture-texte role="status"/.test(pV.accueil), /schema\.org\/InStock/.test(pV.accueil)],
         [true, ['Couleur=Crème'], true, true, true, true, true], 'la boutique se republie : la couleur en rupture est marquée, l\'autre est choisie, le produit reste « en stock » pour Google');
       egal([(pV.flux.match(/<g:availability>in_stock/g) || []).length, (pV.flux.match(/<g:availability>out_of_stock/g) || []).length, /<g:color>Crème<\/g:color>/.test(pV.flux.split('out_of_stock')[1] || '')], [1, 1, true], 'le flux Google Shopping : la couleur en rupture n\'est plus « en stock », l\'autre si');
       egal([(await AP.tick(db, Date.now() + 240000)).veilles || 0, (await vueB()).appro.ruptures, (await vueB()).appro.veille.faits[0].quoi], [0, ['Couleur=Crème'], 'rupture'], 'une veille par jour ; l\'onglet Fournisseur montre la rupture');
@@ -1571,7 +1572,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       await PUB.ecrireEtat(db, { a_publier: false });
       await AP.veiller(db, cV, await bV());
       pV = await pageV();
-      egal([donneesV(pV.accueil).rup.length, /schema\.org\/OutOfStock/.test(pV.accueil), /schema\.org\/InStock/.test(pV.accueil), (pV.flux.match(/<g:availability>out_of_stock/g) || []).length, (await PUB.lireEtat(db)).a_publier, /Ce produit est en rupture pour le moment\. Revenez dans quelques jours\./.test(pV.accueil), /Choisissez-en une autre/.test(pV.accueil)], [2, true, false, 2, true, true, false], 'tout est en rupture : « OutOfStock » pour Google, le flux aussi, la page ne propose pas « une autre option », et la boutique se republie');
+      egal([donneesV(pV.accueil).rup.length, /schema\.org\/OutOfStock/.test(pV.accueil), /schema\.org\/InStock/.test(pV.accueil), (pV.flux.match(/<g:availability>out_of_stock/g) || []).length, (await PUB.lireEtat(db)).a_publier, /Ce produit est en rupture pour le moment\.</.test(pV.accueil), /Choisissez-en une autre/.test(pV.accueil)], [2, true, false, 2, true, true, false], 'tout est en rupture : « OutOfStock » pour Google, le flux aussi, la page ne propose pas « une autre option », et la boutique se republie');
       CJX.stock = null;
       await AP.veiller(db, cV, await bV());
       egal([donneesV((await pageV()).accueil).rup, AP.ruptures(await bV())], [[], []], 'le stock revient : plus rien n\'est marqué');
@@ -1587,6 +1588,78 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       egal([v.faits.map((f) => f.quoi), v2.faits, /ne répond plus/.test(AP.texteVeille(v.b, v.faits).texte)], [['disparue'], [], true], 'la fiche retirée du catalogue : signalée une fois');
       CJX.disparue = false; CJX.prixNoir = 0;
       await AP.veiller(db, cV, await bV());
+
+      // « prévenez-moi du retour » : devant une option en rupture, le client laisse son adresse et reçoit UN email à son retour
+      {
+        const RS = require('../lib/comptoir/retour-stock');
+        const T = RS.TABLE, attente = () => db.select(T, { eq: { boutique_id: id }, order: 'id.asc' });
+        const dem = (corps, ip) => client(Object.assign({ op: 'retour_stock', boutique: 'lumo' }, corps), ip || '97.1.1.1');
+        const boiteOk = { envoyer: async (raw, o) => { MAILS.push({ raw: raw.toString('utf8'), o }); }, relever: releveSimulee };
+        CJX.stock = { V1002: 0 };
+        await AP.veiller(db, cV, await bV());
+        pV = await pageV();
+        egal([/data-retour-email/.test(pV.accueil), /Être prévenu du retour en stock/.test(pV.accueil), /Choisissez-en une autre\.</.test(pV.accueil), /<form\b(?:(?!<\/form>)[\s\S])*<form\b/.test(pV.accueil), /prévenu du retour en stock/.test(pV.confidentialite), /effacé dès que le message est parti, ou au bout de 90 jours/.test(pV.confidentialite)],
+          [true, true, true, false, true, true], 'la boutique propose « Me prévenir » sous l\'option en rupture (sans formulaire dans le formulaire), et la page Confidentialité le dit');
+        r = await dem({ email: 'Lea@Exemple.fr', variante: { Couleur: 'Crème' } });
+        const r2 = await dem({ email: 'lea@exemple.fr', variante: { Couleur: 'Crème' } });
+        egal([r.code, r.d, r2.code, (await attente()).map((a) => [a.email, a.cle, a.detail, a.statut])], [200, { ok: true }, 200, [['lea@exemple.fr', 'Couleur=Crème', 'Couleur : Crème', 'attente']]], 'la demande est notée une fois, même faite deux fois');
+        egal([(await dem({ email: 'lea@exemple', variante: { Couleur: 'Crème' } }, '97.1.1.5')).code, (await dem({ email: 'tom@exemple.fr', variante: { Couleur: 'Noir' } }, '97.1.1.5')).code, (await dem({ email: 'tom@exemple.fr', variante: { Couleur: 'Vert' } }, '97.1.1.6')).code, (await dem({ email: 'robot@exemple.fr', variante: { Couleur: 'Crème' }, site: 'http://spam' }, '97.1.1.6')).code, (await client({ op: 'retour_stock', boutique: 'inconnue', email: 'tom@exemple.fr', variante: {} }, '97.1.1.6')).code, (await attente()).length],
+          [400, 409, 400, 200, 404, 1], 'adresse incomplète, option en stock, option inconnue, robot, boutique inconnue : rien n\'est noté');
+        await dem({ email: 'tom@exemple.fr', variante: { Couleur: 'Crème' } }, '97.1.1.2');
+        const vr = (await vueB()).appro.retour;
+        egal([vr.proposee, vr.total, vr.attente, /2 clients attendent son retour/.test(((await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'rupture:' + id) || {}).detail || '')], [true, 2, [{ cle: 'Couleur=Crème', detail: 'Couleur : Crème', n: 2 }], true], 'Louis voit combien de clients attendent quelle option (onglet Fournisseur et pilotage)');
+        // tant que la rupture dure, personne ne reçoit rien
+        let nM = MAILS.length;
+        egal([(await RS.tick(db, Date.now() + 240000)).prevenus, MAILS.length - nM], [0, 0], 'toujours en rupture : aucun email');
+        // deux pièces reviennent : l'option se revend, mais on n'écrit pas pour si peu
+        CJX.stock = { V1002: 2 };
+        await AP.veiller(db, cV, await bV());
+        egal([AP.ruptures(await bV()), (await RS.tick(db, Date.now() + 240000)).prevenus, MAILS.length - nM], [[], 0, 0], 'deux pièces reviennent : l\'option se revend, mais personne n\'est prévenu pour si peu');
+        // la veille dit « revenu » mais elle date de 3 heures : le stock est relu chez CJ avant d'écrire, et il est reparti
+        const bx = await bV();
+        await db.update('hq_boutiques', { appro: Object.assign({}, bx.appro, { veille: Object.assign({}, bx.appro.veille, { le: new Date(Date.now() - 3 * 3600000).toISOString(), stocks: { V1001: 580, V1002: 300 }, ruptures: [] }) }) }, { eq: { id } });
+        CJX.stock = { V1002: 0 };
+        const appelsCj = CJX.appels.length;
+        egal([(await RS.prevenir(db, cV, await bV())).prevenus, MAILS.length - nM, AP.ruptures(await bV()), CJX.appels.length > appelsCj], [0, 0, ['Couleur=Crème'], true], 'avant d\'écrire, le stock est relu chez CJ : reparti entre-temps, personne ne reçoit de fausse joie');
+        // le stock revient pour de bon ; la boîte mail est en panne : la demande reste en attente, l'adresse est gardée
+        CJX.stock = null;
+        await AP.veiller(db, cV, await bV());
+        M.forcer({ envoyer: async () => { throw new Error('SMTP en panne'); }, relever: releveSimulee });
+        r = await RS.prevenir(db, cV, await bV());
+        M.forcer(boiteOk);
+        egal([r.prevenus, !!r.erreur, (await attente()).map((a) => [a.statut, !!a.email, a.prevenu_le || null])], [0, true, [['attente', true, null], ['attente', true, null]]], 'la boîte mail en panne : la demande reste en attente, elle repartira');
+        // deux passages au même instant : un seul email par client, puis l'adresse est effacée
+        nM = MAILS.length;
+        const deux = await Promise.all([RS.prevenir(db, cV, await bV()), RS.prevenir(db, cV, await bV())]);
+        const env = MAILS.slice(nM), produitV = ((await db.select('hq_commandes', { eq: { boutique_id: id }, limit: 1 }))[0].lignes[0] || {}).produit;
+        egal([deux[0].prevenus + deux[1].prevenus, env.map((m) => m.o.to).sort(), env[0].o.subject, /est de nouveau en stock/.test(env[0].o.text), /Voir le produit : https:\/\/[^\s]+\/b\/lumo\//.test(env[0].o.text), /votre adresse vient d'être effacée/.test(env[0].o.text), /Voir le produit/.test(env[0].o.html || ''), /De retour en stock/.test(env[0].o.html || ''),
+          (await attente()).map((a) => [a.statut, a.email, a.marque, !!a.prevenu_le])],
+          [2, ['lea@exemple.fr', 'tom@exemple.fr'], 'De retour en stock : ' + produitV + ' (Couleur : Crème)', true, true, true, true, true, [['prevenu', null, null, true], ['prevenu', null, null, true]]], 'le stock est revenu : un email par client (un seul, même à deux passages en même temps), puis son adresse est effacée');
+        egal([(await RS.prevenir(db, cV, await bV())).prevenus, MAILS.length - nM], [0, 2], 'un passage de plus n\'écrit plus à personne');
+        // le passage régulier : une nouvelle demande est servie, Louis est prévenu, une demande de plus de 90 jours est effacée sans email
+        CJX.stock = { V1002: 0 };
+        await AP.veiller(db, cV, await bV());
+        await dem({ email: 'zoe@exemple.fr', variante: { Couleur: 'Crème' } }, '97.1.1.3');
+        await db.insert(T, { boutique_id: id, createur_id: cV.id, email: 'vieux@exemple.fr', cle: 'Couleur=Crème', detail: 'Couleur : Crème', marque: 'vieille-demande', statut: 'attente', created_at: new Date(Date.now() - 91 * 86400000).toISOString() });
+        CJX.stock = null;
+        await AP.veiller(db, cV, await bV());
+        nM = MAILS.length;
+        t = await RS.tick(db, Date.now() + 240000);
+        const apresR = MAILS.slice(nM);
+        egal([t.prevenus, t.effacees, apresR.filter((m) => m.o.to === 'zoe@exemple.fr').length, apresR.some((m) => m.o.to === 'vieux@exemple.fr'), apresR.some((m) => /1 client prévenu du retour en stock \(Lumo\)/.test(m.o.subject)), await db.count(T, { eq: { boutique_id: id, statut: 'attente' } }), (await vueB()).appro.retour.prevenus],
+          [1, 1, 1, false, true, 0, 3], 'le passage régulier : la demande est servie, Louis le sait, la demande de plus de 90 jours est effacée sans email');
+        // Louis éteint le service : la boutique ne le propose plus (et se republie)
+        CJX.stock = { V1002: 0 };
+        await AP.veiller(db, cV, await bV());
+        await PUB.ecrireEtat(db, { a_publier: false });
+        await api('POST', { op: 'appro_regler', id, reglage: { alerte_retour: false } });
+        pV = await pageV();
+        egal([(await dem({ email: 'max@exemple.fr', variante: { Couleur: 'Crème' } }, '97.1.1.4')).code, /data-retour-email/.test(pV.accueil), /ou revenez dans quelques jours/.test(pV.accueil), (await PUB.lireEtat(db)).a_publier, (await vueB()).appro.alerte_retour], [409, false, true, true, false], 'service éteint par Louis : la boutique ne le propose plus, et se republie');
+        await api('POST', { op: 'appro_regler', id, reglage: { alerte_retour: true } });
+        CJX.stock = null;
+        await AP.veiller(db, cV, await bV());
+        await db.remove(T, { eq: { boutique_id: id } });
+      }
     }
     // on range : les commandes de ce chapitre sont fermées (les chapitres suivants regardent LUM-1001)
     for (const x of await db.select('hq_commandes', { eq: { boutique_id: id } })) if (x.numero !== 'LUM-1001' && ['payee', 'preparation', 'expediee'].indexOf(x.statut) >= 0 && x.id >= c2.id) await db.update('hq_commandes', { statut: 'livree' }, { eq: { id: x.id } });

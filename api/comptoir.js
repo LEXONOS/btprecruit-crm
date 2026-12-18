@@ -38,6 +38,7 @@ const AP = require('../lib/comptoir/equipe/appro');
 const PI = require('../lib/comptoir/pilotage');
 const RB = require('../lib/comptoir/remboursement');
 const AV = require('../lib/comptoir/avis');
+const RS = require('../lib/comptoir/retour-stock');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -56,7 +57,7 @@ async function vueProDe(db, c, x) {
   return Object.assign(vuePro(x, b, P.cleDe(c)), { boutique: b ? b.nom : '' });
 }
 const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
-const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 }, avis_lire: { max: 30 }, avis_deposer: { max: 8 } };
+const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 }, avis_lire: { max: 30 }, avis_deposer: { max: 8 }, retour_stock: { max: 6 } };
 const POLICES = path.join(__dirname, '../lib/sites/polices');
 
 function corps(req) {
@@ -126,7 +127,7 @@ async function vue(db, c, b) {
   const reseaux = RX.publique(b, c, urlBoutique);
   reseaux.visites = reseaux.posts.length ? await RX.visites(db, b) : {};
   const out = K.publique(b, {
-    liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: AP.vueBoutique(b, c),
+    liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
@@ -232,6 +233,7 @@ async function lecture(req, res, db, q) {
     if (!b.contenu || !b.contenu.titre_produit || !b.da || !b.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand Basile a écrit les textes.' });
     const ctx = await contexteApercu(db, c, b);
     ctx.avis = await AV.publics(db, b).catch(() => null);
+    ctx.alerte_retour = RS.proposee(b);
     return json(res, 200, { html: VT.rendrePage(b, ctx, String(q.page || 'accueil')) });
   }
   if (q.op === 'dossier') {
@@ -906,7 +908,7 @@ async function publique(req, res, db, e) {
   if (r.bloque) return repondrePublic(res, 429, { erreur: 'Trop de demandes : réessayez dans quelques minutes.' });
   if (op === 'vu') { if (!r.bloque) await compterVue(db, e).catch(() => null); return repondrePublic(res, 204, null); }
   const out = op === 'commander' ? await CMD.commander(db, e) : op === 'confirmer' ? await CMD.confirmer(db, e) : op === 'suivi' ? await CMD.suivi(db, e)
-    : op === 'retractation' ? await CMD.retractation(db, e) : op === 'avis_lire' ? await AV.lire(db, e) : op === 'avis_deposer' ? await AV.deposer(db, e) : await CMD.contact(db, e);
+    : op === 'retractation' ? await CMD.retractation(db, e) : op === 'avis_lire' ? await AV.lire(db, e) : op === 'avis_deposer' ? await AV.deposer(db, e) : op === 'retour_stock' ? await RS.inscrire(db, e) : await CMD.contact(db, e);
   return repondrePublic(res, out.code, out.corps);
 }
 // L'audience d'une boutique, sans cookie ni identifiant : des compteurs par jour (vues par page, sources, paniers,
