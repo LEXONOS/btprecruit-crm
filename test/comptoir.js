@@ -3021,6 +3021,42 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const tc = await CH.tick(db, { secondes: 60 });
     k3 = await relire(k3);
     egal([tc.confirmations && tc.confirmations.parties, recus('theo@exemple.fr', n0).length, !!k3.confirmation.le, (await require('../lib/comptoir/battement').etat(db)).services.some((s) => s.id === 'confirmations' && s.ok)], [1, 1, true, true], 'le passage de la chaîne reprend les confirmations en attente, et ce service est noté dans le battement');
+    // 7. l'email « votre commande est partie » : même filet. La boîte refuse quand Louis marque l'expédition
+    {
+      const k4 = await acheter({ email: 'lena@exemple.fr', nom: 'Léna Faure' });
+      await db.update('hq_commandes', { statut: 'preparation' }, { eq: { id: k4.id } });
+      M.forcer(panne);
+      n0 = MAILS.length;
+      r = await api('POST', { op: 'commande', commande: k4.id, statut: 'expediee', suivi: { numero: 'LX987654321FR', transporteur: 'Colissimo', url: 'https://www.laposte.fr/outils/suivre-vos-envois?code=LX987654321FR' } });
+      let c4 = await relire(k4);
+      egal([r.code, /^non parti : 421/.test(r.d.email || ''), c4.statut, c4.suivi, (c4.expedition || {}).essais, c4.journal[0].quoi, MAILS.length - n0], [200, true, 'expediee', { numero: 'LX987654321FR', transporteur: 'Colissimo', url: 'https://www.laposte.fr/outils/suivre-vos-envois?code=LX987654321FR' }, 1, 'Email d\'expédition : échec (essai 1)', 0],
+        'la boîte refuse l\'email d\'expédition : la commande est bien marquée partie, Louis le lit tout de suite, et l\'échec est noté sur la commande');
+      M.forcer(normal);
+      rr = await CMDx.relancerExpeditions(db, Date.now() + 200000);
+      egal(rr.parties, 0, 'pas de nouvel essai avant cinq minutes');
+      await db.update('hq_commandes', { expedition: Object.assign({}, c4.expedition, { dernier_le: new Date(Date.now() - 6 * 60000).toISOString() }) }, { eq: { id: k4.id } });
+      rr = await CMDx.relancerExpeditions(db, Date.now() + 200000);
+      c4 = await relire(k4);
+      const mE = MAILS.slice(n0).filter((m) => m.o.to === 'lena@exemple.fr');
+      egal([rr.parties, mE.length, mE[0] && mE[0].o.subject, mE[0] && /Numéro de suivi : LX987654321FR \(Colissimo\)/.test(mE[0].o.text), !!c4.expedition.le, c4.expedition.essais, c4.journal[0].quoi, (await CMDx.relancerExpeditions(db, Date.now() + 200000)).parties, (await CMDx.expedierParEmail(db, await db.one('hq_boutiques', { eq: { id: idB } }), c4))],
+        [1, 1, 'Votre commande ' + k4.numero + ' est partie', true, true, 2, 'Email d\'expédition : envoyé', 0, 'déjà envoyé'], 'six minutes plus tard, le passage régulier envoie l\'email d\'expédition avec le numéro de suivi, une seule fois');
+      // Louis a choisi de ne pas prévenir : rien n'est repris
+      const k5 = await acheter({ email: 'marc2@exemple.fr', nom: 'Marc Vidal' });
+      n0 = MAILS.length;
+      r = await api('POST', { op: 'commande', commande: k5.id, statut: 'expediee', prevenir: false, suivi: { numero: 'LX111111111FR', transporteur: 'Colissimo', url: '' } });
+      await CMDx.relancerExpeditions(db, Date.now() + 200000);
+      egal([r.d.email, (await relire(k5)).expedition || null, MAILS.slice(n0).filter((m) => m.o.to === 'marc2@exemple.fr').length], [null, null, 0], 'Louis a choisi de ne pas annoncer l\'expédition : rien n\'est envoyé, rien n\'est repris');
+      // six essais sans succès : la liste « À faire » le dit
+      await db.update('hq_commandes', { test: false, expedition: { essais: 6, erreur: '421', dernier_le: new Date(Date.now() - 86400000).toISOString() } }, { eq: { id: k5.id } });
+      rr = await CMDx.relancerExpeditions(db, Date.now() + 200000);
+      const alE = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'expeditions');
+      egal([rr.parties + rr.echecs, alE && alE.niveau, alE && alE.titre, alE && alE.detail.indexOf(k5.numero) >= 0], [0, 'attention', '1 client n\'a pas reçu l\'email d\'expédition', true], 'après six essais, plus rien n\'est tenté et la liste « À faire » dit à qui envoyer le numéro de suivi');
+      // le passage de la chaîne compte les deux reprises
+      await db.update('hq_commandes', { expedition: { essais: 1, erreur: '421', dernier_le: new Date(Date.now() - 3600000).toISOString() } }, { eq: { id: k5.id } });
+      const tc2 = await CH.tick(db, { secondes: 60 });
+      egal([tc2.confirmations && tc2.confirmations.expeditions, !!(await relire(k5)).expedition.le], [1, true], 'le passage de la chaîne reprend aussi les emails d\'expédition');
+      for (const x of [k4, k5]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: x.id } });
+    }
     // sans boîte mail, rien n'est tenté (et rien n'est compté comme un échec)
     const br = M.branchee; M.branchee = () => false;
     egal(await CMDx.relancerConfirmations(db, Date.now() + 200000), { parties: 0, echecs: 0 }, 'sans boîte mail, rien n\'est tenté');

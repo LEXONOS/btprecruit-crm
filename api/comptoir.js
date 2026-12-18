@@ -610,7 +610,7 @@ async function action(req, res, db, e) {
     let email = null;
     if (patch.statut === 'expediee' && e.prevenir !== false) {
       const bc = await db.one('hq_boutiques', { eq: { id: cmd.boutique_id } });
-      email = bc ? await CMD.prevenirExpedition(db, bc, Object.assign({}, cmd, patch)).catch((x) => 'non parti : ' + court(x.message, 120)) : null;
+      email = bc ? await CMD.expedierParEmail(db, bc, Object.assign({}, cmd, patch)).catch((x) => 'non parti : ' + court(x.message, 120)) : null;
     }
     const apres = await db.one('hq_commandes', { eq: { id: cmd.id } });
     return json(res, 200, { ok: true, email, commande: await vueProDe(db, c, apres) });
@@ -666,9 +666,9 @@ async function action(req, res, db, e) {
       else if (op === 'appro_payer') cmd = await AP.payer(db, c, bq, cmd, { montant_usd: Number(e.montant_usd), par: 'louis' });
       else if (op === 'appro_annuler') cmd = await AP.annuler(db, c, cmd);
       else if (op === 'appro_manuel') cmd = await AP.manuel(db, cmd, e);
-      else if (op === 'appro_simuler') { await AP.simuler(db, c, cmd, String(e.quoi || '')); const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.prevenirExpedition(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
+      else if (op === 'appro_simuler') { await AP.simuler(db, c, cmd, String(e.quoi || '')); const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.expedierParEmail(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
       else if ((cmd.appro || {}).etat === 'paiement') cmd = await AP.leverDoute(db, c, cmd);
-      else { const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.prevenirExpedition(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
+      else { const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.expedierParEmail(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
     } catch (x) {
       const apres = await db.one('hq_commandes', { eq: { id: cmd.id } }).catch(() => null);
       return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null, commande: apres ? await vueProDe(db, c, apres) : null });

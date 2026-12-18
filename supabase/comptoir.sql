@@ -296,3 +296,5 @@ alter table public.hq_comptoir_factures enable row level security;
 -- La confirmation de commande ne se perd pas (18 décembre 2026) : l'état de l'email de confirmation de chaque commande
 -- ({ le } quand il est parti ; { essais, erreur, dernier_le } tant qu'il échoue). Le passage régulier le reprend.
 alter table public.hq_commandes add column if not exists confirmation jsonb;
+-- et l'email « votre commande est partie » : même suivi ({ le } une fois parti ; { essais, erreur, dernier_le } tant qu'il échoue)
+alter table public.hq_commandes add column if not exists expedition jsonb;
