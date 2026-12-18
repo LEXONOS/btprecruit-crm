@@ -271,11 +271,18 @@ def rendre_plan(sc, dossier, n, budget):
     debut = time.time()
     depart = ech = sc.cycles.samples
     t_ref, i_ref = None, 0
+    allure = []                                   # [échantillons, images, secondes] par palier : ce que la machine a vraiment fait
     for i in range(n):
+        t_image = time.time()
         sc.frame_set(i + 1)
         sc.render.filepath = os.path.join(dossier, '%04d' % (i + 1))
         bpy.ops.render.render(write_still=True)
         maintenant = time.time()
+        if allure and allure[-1][0] == ech and i > 1:        # la première image, qui porte la mise en place, reste à part
+            allure[-1][1] += 1
+            allure[-1][2] += maintenant - t_image
+        else:
+            allure.append([ech, 1, maintenant - t_image])
         if t_ref is None:
             # la première image porte la mise en place de la scène : l'allure se mesure après elle
             t_ref, i_ref = maintenant, i
@@ -291,7 +298,8 @@ def rendre_plan(sc, dossier, n, budget):
             ech = max(ECH_MIN, min(ech - 1, int(cible)))
             sc.cycles.samples = ech
             t_ref, i_ref = maintenant, i
-    return {'images': n, 'echantillons': [depart, ech], 'duree': round(time.time() - debut, 1), 'budget': budget}
+    return {'images': n, 'echantillons': [depart, ech], 'duree': round(time.time() - debut, 1), 'budget': budget,
+            'allure': [[e, k, round(t / k, 1)] for e, k, t in allure]}
 
 
 def cle(obj, chemin, image, valeur=None):

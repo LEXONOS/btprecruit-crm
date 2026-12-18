@@ -1256,7 +1256,7 @@
   }
 
   /* ── le studio 3D d'Élise : le vrai produit reconstruit en 3D, vérifié, puis les rendus studio de l'usine ── */
-  const ETAT3D = { a_refaire: 'repart de zéro', vues: 'choisit les meilleures photos', modele: 'reconstruit le produit en 3D à partir de ses photos (fal, 2 à 5 minutes)', usine: 'fait les rendus studio à l\'usine (10 à 20 minutes)', verifier: 'compare le modèle 3D aux vraies photos' };
+  const ETAT3D = { a_refaire: 'repart de zéro', vues: 'choisit les meilleures photos', modele: 'reconstruit le produit en 3D à partir de ses photos (fal, 2 à 5 minutes)', usine: 'fait les rendus studio à l\'usine (10 à 25 minutes, selon la machine du jour)', verifier: 'compare le modèle 3D aux vraies photos' };
   const ANGLE3D = { face: 'face', trois_quarts: 'trois-quarts', droite: 'droite', gauche: 'gauche', dos: 'dos', dessus: 'dessus' };
   const PARTIES3D = { fixe: 'contrôle, packshots, fichiers 3D', tour: 'rotation 360°', approche: 'gros plan', revele: 'sortie du noir' };
   function panneau3d(b) {
