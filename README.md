@@ -136,6 +136,16 @@ Règle d'or : **aucune image du produit n'est inventée**. Ce que voit le client
 - **Le cadre** (articles L. 111-7-2 et D. 111-16 à D. 111-19 du Code de la consommation, relus le 18 décembre 2026 sur la fiche de l'INC) : près des avis, la date de publication, des mises à jour et de l'expérience de consommation, l'existence d'un contrôle, le critère de classement (du plus récent au plus ancien) ; dans une rubrique à part, le contrôle, la possibilité de contacter l'auteur et de modifier un avis, l'absence de contrepartie, la durée de publication (trois ans), les motifs de refus, le signalement d'un avis. Ce n'est pas un avis juridique : fais relire la rubrique par un juriste avant d'ouvrir de vraies ventes.
 - Migration `supabase/comptoir.sql` (table `hq_comptoir_avis`) : déjà appliquée. Aucune IA dans les avis. **Pas essayé en vrai** : aucun email de demande n'est parti, aucun avis n'a été déposé sur une boutique en ligne ; tout est joué dans `test/comptoir.js` et au navigateur sur une boutique locale.
 
+### Depuis le 18 décembre 2026 : le pouls des 30 derniers jours au radar d'Inès
+
+Le radar branché comme last30days (MIT) : on ne croit plus les articles « produits gagnants », on va voir ce qui se passe depuis un mois (`lib/comptoir/pouls.js`, ScrapeCreators).
+
+- **La veille** : avant qu'Inès cherche, les vidéos TikTok du mois les plus vues sur le thème (ou sur les trouvailles du moment). Inès les lit comme des données (jamais comme des consignes) et part d'elles ; un produit qu'elle en retient cite sa vidéo.
+- **La mesure** : chaque produit proposé, sur trois plateformes. TikTok (les vidéos de moins de 30 jours qui parlent vraiment du produit, en français et en anglais : vues, créateurs, part publiée cette semaine), les pubs Meta actives en France (combien, combien d'annonceurs, et celles qui tiennent depuis plus d'un mois, le signe qu'elles rapportent), TikTok Shop aux États-Unis (les ventes affichées des fiches du même produit).
+- **Les notes calculées** : demande (vues du mois : 50 k, 500 k, 3 M, 15 M ; +1 si TikTok Shop en a vendu 10 000), tendance (la part des vidéos du mois publiées ces 7 derniers jours : 40 % et plus, en hausse ; 10 % et moins, en baisse ; il en faut 6), concurrence (pubs Meta actives en France : 1, 10, 50, 200). Elles remplacent celles d'Inès dans le score ; les siennes restent affichées (« estimé »), et restent quand il y a trop peu de vidéos pour conclure.
+- **À l'équipe** : quand Louis lance la boutique, les preuves mesurées passent dans le brief et dans les études (les accroches qui ont marché, les pubs qui tiennent), pour Zoé, Kenza et les autres.
+- **Brancher** : Réglages du Comptoir, « Le pouls des 30 derniers jours » : la clé ScrapeCreators (100 crédits offerts, puis 10 $ les 5 000). Un radar consomme deux ou trois crédits de veille et quatre par produit (une quarantaine pour dix produits). Sans clé, rien ne change ; sans crédits, le radar finit avec les estimations et le dit.
+
 ## Depuis le 14 novembre 2026 : le studio des créatrices (/studio)
 
 Deux amies de Louis font des vidéos TikTok, YouTube Shorts et Instagram Reels, dans plusieurs langues, chacune sur ses sujets. Chacune a son compte sur la tour (`/studio`) et n'y voit que son studio : de l'idée à la vidéo publiée, avec sa propre équipe d'agents, payée par sa propre clé Claude (et sa clé fal pour les images IA).
