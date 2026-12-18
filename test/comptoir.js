@@ -1068,6 +1068,29 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([(await api('GET', { op: 'fil', id: f1 })).code, (await api('POST', { op: 'sav_envoyer', fil: f1, texte: 'Bonjour, je réponds à ta place.' })).code, (await api('GET', { op: 'messages' })).d.fils.length], [404, 404, 0], 'un autre compte ne lit ni n\'écrit dans les conversations de Louis');
     COOKIE = cookieLouis;
     vrai(autreC && true, 'compte de contrôle créé');
+    // la boîte de la tour n'est ouverte que si quelqu'un peut répondre : aucun email du Comptoir parti depuis 45 jours, la relève se repose
+    {
+      const envoyes = await db.select('hq_comptoir_messages', { eq: { sens: 'envoye' } }), cmds = await db.select('hq_commandes', {});
+      const vieux = new Date(Date.now() - 60 * 86400000).toISOString();
+      for (const m of envoyes) await db.update('hq_comptoir_messages', { created_at: vieux }, { eq: { id: m.id } });
+      for (const cm of cmds) await db.update('hq_commandes', { created_at: vieux }, { eq: { id: cm.id } });
+      let ouvertures = 0;
+      M.forcer({ envoyer: async (raw, o) => { MAILS.push({ raw: raw.toString('utf8'), o }); }, relever: async (e, g) => { ouvertures++; return releveSimulee(e, g); } });
+      const repos = await SAV.relever(db);
+      egal([repos.repos, ouvertures], [true, 0], 'aucun email du Comptoir parti depuis 45 jours : la boîte de la tour n\'est pas ouverte');
+      // une commande récente suffit à la rouvrir ; et après une longue pause, la relève repart de zéro (trois derniers jours), pas de l'ancien repère
+      await db.update('hq_commandes', { created_at: new Date().toISOString() }, { eq: { id: cmds[0].id } });
+      await db.update('hq_config', { updated_at: new Date(Date.now() - 5 * 86400000).toISOString() }, { eq: { key: 'comptoir:sav:releve' } });
+      let recu = 'x';
+      M.forcer({ envoyer: async (raw, o) => { MAILS.push({ raw: raw.toString('utf8'), o }); }, relever: async (e, g) => { ouvertures++; recu = e; return releveSimulee(e, g); } });
+      await SAV.relever(db);
+      egal([ouvertures, recu], [1, null], 'une commande récente rouvre la relève ; après une longue pause elle repart des trois derniers jours');
+      await SAV.relever(db);
+      egal([ouvertures, recu && recu.uidValidity], [2, 'v1'], 'ensuite elle reprend où elle s\'était arrêtée');
+      for (const m of envoyes) await db.update('hq_comptoir_messages', { created_at: m.created_at }, { eq: { id: m.id } });
+      for (const cm of cmds) await db.update('hq_commandes', { created_at: cm.created_at }, { eq: { id: cm.id } });
+      M.forcer({ envoyer: async (raw, o) => { MAILS.push({ raw: raw.toString('utf8'), o }); }, relever: releveSimulee });
+    }
     // on range : les conversations de ce chapitre sont classées (les chapitres suivants comptent les messages)
     for (const x of await filsDe()) await api('POST', { op: 'message', message: x.id, statut: 'clos' });
   }
