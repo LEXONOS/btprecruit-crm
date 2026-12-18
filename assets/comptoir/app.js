@@ -1027,9 +1027,27 @@
     if (bl.commandes.length) h += '<section class="carte-blanche pi-bloc"><h2>Commande par commande</h2><div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th><th>Boutique</th><th class="droite">Ventes</th><th class="droite">Fournisseur</th><th class="droite">Paiement</th><th class="droite">Marge</th></tr></thead><tbody>' +
       bl.commandes.slice(0, S.piTout ? 80 : 15).map((x) => '<tr><td class="mono"><button type="button" class="lien" data-action="voir-commande" data-id="' + x.id + '">' + esc(x.numero) + '</button></td><td>' + esc(quand(x.le)) + '</td><td>' + esc(x.boutique) + '</td><td class="droite mono">' + (x.statut === 'remboursee' ? '<span class="pill gris">remboursée</span>' : eur(x.ca)) + '</td><td class="droite"><span class="mono">' + eur(x.fournisseur) + '</span>' + (x.reel ? '' : ' <span class="pill contour" title="Pas encore payée au fournisseur : coût prévu par le comparatif">prévu</span>') + '</td><td class="droite mono">' + eur(x.paiement) + '</td><td class="droite"><span class="mono' + (x.marge < 0 ? ' rouge-texte' : '') + '">' + eur(x.marge) + '</span>' + (x.taux != null ? '<br><span class="doux petit">' + pct1(x.taux) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>' + (bl.commandes.length > 15 && !S.piTout ? '<button type="button" class="btn petit" data-action="pi-tout">Voir les ' + bl.commandes.length + ' dernières commandes</button>' : '') + '</section>';
     h += '<section class="carte-blanche pi-bloc" id="pi-registres">' + blocRegistres() + '</section>';
+    h += '<section class="carte-blanche pi-bloc" id="pi-chaine">' + blocChaine() + '</section>';
     z.innerHTML = h;
     if (t.commandes) dessinerSerie($('#pi-graphe'), serie);
     if (!S.registres) chargerRegistres();
+  }
+  // La chaîne : l'heure de son dernier passage, et l'état de chacun de ses services
+  function blocChaine() {
+    const bt = (S.pi || {}).battement;
+    if (!bt || !bt.connu) return '<div class="pi-titre"><h2>La chaîne</h2></div><p class="doux petit">Pas encore de passage noté. La chaîne passe toutes les cinq minutes : elle fait avancer les boutiques, les commandes, les emails et le suivi des colis.</p>';
+    const duree = (min) => (min < 1 ? 'moins d\'une minute' : min < 90 ? min + ' min' : min < 2880 ? Math.round(min / 60) + ' h' : Math.round(min / 1440) + ' jours');
+    const depuis = (d) => duree(Math.max(0, Math.round((Date.now() - Date.parse(d)) / 60000)));
+    const rates = bt.services.filter((x) => !x.ok), pannes = rates.filter((x) => x.suite >= 3);
+    const tete = bt.arretee ? ['rouge', 'Arrêtée'] : pannes.length ? ['rouge', pannes.length > 1 ? pannes.length + ' services en panne' : 'Un service en panne'] : rates.length ? ['jaune', 'Un raté à surveiller'] : ['vert', 'Tout tourne'];
+    const ligne = (x) => '<li class="' + (x.ok ? 'ok' : x.suite >= 3 ? 'panne' : 'attention') + '"><span class="sante-etat">' + (x.ok ? 'Bon' : x.suite >= 3 ? 'En panne' : 'Raté') + '</span><span class="sante-texte"><strong>' + esc(x.nom.charAt(0).toUpperCase() + x.nom.slice(1)) + '</strong>' +
+      '<span class="doux petit">' + esc(x.ok ? (x.le ? 'dernier passage réussi ' + quand(x.le) : '') + (x.ms >= 1000 ? ' · ' + Math.round(x.ms / 1000) + ' s' : '') : 'en échec depuis ' + depuis(x.depuis || x.le) + ' (' + x.suite + ' passage' + (x.suite > 1 ? 's' : '') + ' de suite) : ' + (x.erreur || 'erreur inconnue')) + '</span></span></li>';
+    return '<div class="pi-titre"><h2>La chaîne</h2><span class="pill ' + tete[0] + '">' + esc(tete[1]) + '</span></div>' +
+      '<p class="petit">' + (bt.arretee ? '<strong>Aucun passage depuis ' + esc(duree(bt.age_min)) + '.</strong> Elle passe toutes les cinq minutes : tant qu\'elle est arrêtée, les commandes ne partent pas chez le fournisseur, les colis ne sont pas suivis et les emails automatiques ne partent pas. Les boutiques restent en ligne, les paiements passent et la confirmation de commande part quand même. À regarder chez Vercel : les journaux de la fonction « api/comptoir ».'
+        : 'Dernier passage il y a ' + esc(duree(bt.age_min)) + ', en ' + Math.max(1, Math.round(bt.duree_ms / 1000)) + ' s' + (bt.lente ? ' (<strong>long</strong> : la limite du serveur est à 300 s)' : '') + '. ' + (rates.length ? '' : esc(bt.services.length + ' services, tous réussis.'))) + '</p>' +
+      (rates.length ? '<ul class="sante-points">' + rates.map(ligne).join('') + '</ul>' : '') +
+      '<details class="pi-table-vue"><summary>Voir les ' + bt.services.length + ' services</summary><ul class="sante-points">' + bt.services.map(ligne).join('') + '</ul></details>' +
+      '<p class="petit doux">La chaîne passe toutes les cinq minutes. Un service qui échoue trois passages de suite t\'arrive par email (un rappel par jour, et un mot quand il repart). Si la chaîne elle-même s\'arrête, c\'est l\'horloge du studio qui te prévient.</p>';
   }
   // Les registres du micro-entrepreneur : le livre des recettes et le registre des achats, tirés des commandes
   async function chargerRegistres(annee) {

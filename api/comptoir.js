@@ -319,8 +319,9 @@ async function lecture(req, res, db, q) {
     const vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
     const fuseau = C.reglagesDe(c).fuseau;
     const bilan = await PI.bilan(db, c, { jours: Number(q.jours) || 30, vendeur, fuseau });
-    const alertes = await PI.alertes(db, c, { vendeur, fuseau, bilan });
-    return json(res, 200, { bilan, alertes, aujourdhui: PI.jourDe(Date.now(), fuseau), point_matin: (c.reglages || {}).comptoir_point_matin !== false, retard_auto: (c.reglages || {}).comptoir_retard_auto === true, boite: MAIL.branchee() });
+    const battement = await require('../lib/comptoir/battement').etat(db).catch(() => null);
+    const alertes = await PI.alertes(db, c, { vendeur, fuseau, bilan, battement });
+    return json(res, 200, { bilan, alertes, battement, aujourdhui: PI.jourDe(Date.now(), fuseau), point_matin: (c.reglages || {}).comptoir_point_matin !== false, retard_auto: (c.reglages || {}).comptoir_retard_auto === true, boite: MAIL.branchee() });
   }
   // Les registres du micro-entrepreneur : le résumé de l'année mois par mois, et les deux fichiers (livre des
   // recettes, registre des achats) pour une année ou un mois

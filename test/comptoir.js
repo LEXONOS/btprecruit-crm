@@ -2673,6 +2673,15 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const tk = await FA.tick(db, Date.now() + 240000, { force: true });
     egal([tk.factures, (await pieces()).find((x) => x.commande_id === f4.id).rang, (await api('GET', { op: 'pilotage' })).d.alertes.some((a) => a.cle === 'factures')], [1, rf.length + 1, false], 'l\'identité complétée, le passage suivant émet la facture en attente, au numéro suivant');
     egal((await FA.tick(db, Date.now() + 240000)).factures, 0, 'et le passage ne relit pas tout avant une demi-heure');
+    // un passage qui n'a plus le temps ne compte pas pour fait : le suivant reprend tout de suite
+    {
+      const f5 = await acheter({ email: 'omar@exemple.fr', nom: 'Omar Petit' });
+      await db.remove(T, { eq: { commande_id: f5.id } });
+      await db.remove('hq_config', { eq: { key: 'comptoir:factures:passage' } });
+      const court1 = await FA.tick(db, Date.now() + 10000), suivant = await FA.tick(db, Date.now() + 240000);
+      egal([court1.factures, suivant.factures, (await pieces()).filter((x) => x.commande_id === f5.id).length], [0, 1, 1], 'un passage à court de temps n\'émet rien et ne fait pas attendre une demi-heure : le suivant émet la facture');
+      await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: f5.id } });
+    }
     // un autre compte a sa propre suite, et n'ouvre pas la facture de Louis par l'interface
     const cZ = await db.one('hq_createurs', { eq: { identifiant: 'zoe-sav' } });
     egal([FA.numeroDe('facture', 2027, 12), FA.numeroDe('avoir', 2026, 12345), (await db.count(T, { eq: { createur_id: cZ.id } }))], ['FW2027-0012', 'AW2026-12345', 0], 'le numéro : la série, l\'année, le rang ; chaque compte a sa suite');
@@ -2736,6 +2745,119 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       egal([zo.code, /Aucune facture/.test(JSON.stringify(zo.d || zo.txt))], [400, true], 'un autre compte ne télécharge que ses propres pièces (ici, aucune)');
     }
     for (const x of [f1, f2, f3, f4]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: x.id } });
+  }
+
+  /* 6 duodecies. Le battement de la chaîne : chaque passage note l'état de ses services ; un service qui échoue plusieurs
+     passages de suite est dit à l'exploitant, sa reprise aussi ; une chaîne qui ne passe plus est vue par l'autre horloge */
+  {
+    const BT = require('../lib/comptoir/battement');
+    const AVx = require('../lib/comptoir/avis'), CMx = require('../lib/comptoir/commandes');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const exploitant = await BT.exploitant(db);
+    const depuisN = (n) => MAILS.slice(n).filter((m) => m.o.to === exploitant && /^Le Comptoir/.test(m.o.subject));
+    await db.remove('hq_config', { eq: { key: BT.CLE } });
+    egal([(await BT.etat(db)).connu, (await BT.surveiller(db)).vu, /@/.test(exploitant || '')], [false, false, true], 'avant le premier passage : rien à montrer, rien à surveiller ; l\'exploitant a une adresse');
+    // un passage normal : chaque service est noté, tout est au vert
+    let n0 = MAILS.length;
+    let t = await CH.tick(db, { secondes: 20 });
+    let e = await BT.etat(db);
+    egal([e.connu, e.age_min, e.arretee, e.en_echec, e.en_panne, e.passages, ['publication', 'accuses', 'releve', 'appro', 'avis', 'remboursements', 'point', 'factures', 'visites', 'fabrication', 'radar', 'videos', 'modele3d', 'rushes', 'reseaux', 'sav'].every((id) => e.services.some((s) => s.id === id && s.ok)), t.battement.en_echec, depuisN(n0).length],
+      [true, 0, false, 0, 0, 1, true, 0, 0], 'un passage normal : l\'heure, la durée et l\'état de chaque service sont notés, tout est au vert, personne n\'est dérangé');
+    // un service casse à chaque passage : le reste continue ; au troisième passage de suite, l'exploitant est prévenu, une fois
+    const vraiTick = AVx.tick;
+    AVx.tick = async () => { throw new Error('Stripe a refusé sk_live_51Nabcdefghijklmnop sur https://api.stripe.com/v1/charges?limit=3 (jeton 0123456789abcdef0123456789abcdef0123)'); };
+    n0 = MAILS.length;
+    t = await CH.tick(db, { secondes: 20 });
+    e = await BT.etat(db);
+    const s1 = e.services.find((s) => s.id === 'avis');
+    egal([t.avis, t.factures != null, s1.ok, s1.suite, e.en_echec, e.en_panne, e.services[0].id, depuisN(n0).length, /sk_live|0123456789abcdef|charges\?limit/.test(s1.erreur), /https:\/\/api\.stripe\.com\/…/.test(s1.erreur)], [null, true, false, 1, 1, 0, 'avis', 0, false, true],
+      'un service casse : les suivants passent quand même, l\'échec est noté (en tête de liste), son erreur ne porte ni clé ni jeton ni adresse complète, et personne n\'est prévenu pour un seul raté');
+    await CH.tick(db, { secondes: 20 });
+    egal(depuisN(n0).length, 0, 'deux ratés de suite : toujours rien');
+    await CH.tick(db, { secondes: 20 });
+    let dits = depuisN(n0);
+    e = await BT.etat(db);
+    egal([dits.length, dits[0] && dits[0].o.subject, dits[0] && /les demandes d'avis : en échec depuis \d+ minutes? \(3 passages de suite\)/.test(dits[0].o.text), dits[0] && /sk_live/.test(dits[0].o.text), dits[0] && /Le reste de la chaîne continue/.test(dits[0].o.text), dits[0] && /https:\/\/tour\.test\/comptoir#\/pilotage/.test(dits[0].o.text), e.en_panne],
+      [1, 'Le Comptoir : un service en panne (les demandes d\'avis)', true, false, true, true, 1], 'au troisième passage de suite, l\'exploitant reçoit un email : le service, depuis quand, l\'erreur (sans secret), et que le reste continue');
+    await CH.tick(db, { secondes: 20 }); await CH.tick(db, { secondes: 20 });
+    egal([depuisN(n0).length, (await BT.etat(db)).services.find((s) => s.id === 'avis').suite], [1, 5], 'la panne dure : un seul email par jour');
+    // la liste « À faire » et le point du matin le disent
+    r = await api('GET', { op: 'pilotage' });
+    const alC = r.d.alertes.find((a) => a.cle === 'chaine:avis');
+    egal([!!alC && alC.niveau, alC && /^Les demandes d'avis : en panne depuis/.test(alC.titre), alC && /5 de suite/.test(alC.detail), r.d.battement.en_panne, r.d.battement.arretee, r.d.alertes.some((a) => a.cle === 'chaine')], ['urgent', true, true, 1, false, false], 'la liste « À faire » dit quel service est en panne, depuis quand, et pourquoi');
+    // le lendemain, toujours en panne : un rappel
+    { const v = (await db.one('hq_config', { eq: { key: BT.CLE } })).value; v.services.avis.dit = '2000-01-01'; await db.update('hq_config', { value: v }, { eq: { key: BT.CLE } }); }
+    await CH.tick(db, { secondes: 20 });
+    egal(depuisN(n0).length, 2, 'le lendemain, toujours en panne : un rappel');
+    // il repart : un mot, et la liste se vide
+    AVx.tick = vraiTick;
+    n0 = MAILS.length;
+    await CH.tick(db, { secondes: 20 });
+    dits = depuisN(n0);
+    e = await BT.etat(db);
+    egal([dits.length, dits[0] && dits[0].o.subject, dits[0] && /- Reparti : les demandes d'avis \(en panne pendant \d+ minutes?\)\./.test(dits[0].o.text), e.en_echec, (await api('GET', { op: 'pilotage' })).d.alertes.some((a) => /^chaine/.test(a.cle))], [1, 'Le Comptoir : un service est reparti (les demandes d\'avis)', true, 0, false], 'le service repart : un mot à l\'exploitant, et la liste « À faire » se vide');
+    await CH.tick(db, { secondes: 20 });
+    egal(depuisN(n0).length, 1, 'et plus rien ensuite');
+    // deux services cassent en même temps : un seul email pour les deux
+    const vraiAcc = CMx.relancerAccuses;
+    AVx.tick = async () => { throw new Error('panne A'); }; CMx.relancerAccuses = async () => { throw new Error('panne B'); };
+    n0 = MAILS.length;
+    for (let k = 0; k < 3; k++) await CH.tick(db, { secondes: 20 });
+    dits = depuisN(n0);
+    egal([dits.length, dits[0] && dits[0].o.subject, dits[0] && /les accusés de rétractation : en échec/.test(dits[0].o.text) && /les demandes d'avis : en échec/.test(dits[0].o.text)], [1, 'Le Comptoir : 2 services en panne', true], 'deux services en panne en même temps : un seul email pour les deux');
+    AVx.tick = vraiTick; CMx.relancerAccuses = vraiAcc;
+    await CH.tick(db, { secondes: 20 });
+    // un service qui ne travaille qu'à certains passages (le rattrapage des paiements, un quart d'heure par compte) :
+    // un passage où il n'a rien tenté ne remet pas son compteur à zéro
+    const vraiRec = CMx.reconcilier;
+    CMx.reconcilier = async () => { throw new Error('Stripe muet'); };
+    const cleR = 'comptoir:releve:' + cL.id;
+    n0 = MAILS.length;
+    const suites = [];
+    for (let k = 0; k < 3; k++) {
+      await db.remove('hq_config', { eq: { key: cleR } });
+      await CH.tick(db, { secondes: 45 });                               // le compte est relu : échec
+      await CH.tick(db, { secondes: 45 });                               // relu il y a moins d'un quart d'heure : rien de tenté
+      suites.push((await BT.etat(db)).services.find((s) => s.id === 'paiements').suite);
+    }
+    egal([suites, depuisN(n0).length, depuisN(n0)[0] && depuisN(n0)[0].o.subject], [[1, 2, 3], 1, 'Le Comptoir : un service en panne (le rattrapage des paiements)'], 'un service qui ne travaille qu\'un passage sur trois : ses échecs se comptent quand même à la suite');
+    CMx.reconcilier = vraiRec;
+    await db.remove('hq_config', { eq: { key: cleR } });
+    await CH.tick(db, { secondes: 45 });
+    egal((await BT.etat(db)).en_echec, 0, 'tout est reparti');
+    // la chaîne ne passe plus : l'autre horloge de la tour le voit après 25 minutes, et prévient une fois par jour
+    const reculer = async (min) => { const v = (await db.one('hq_config', { eq: { key: BT.CLE } })).value; v.le = new Date(Date.now() - min * 60000).toISOString(); await db.update('hq_config', { value: v }, { eq: { key: BT.CLE } }); };
+    n0 = MAILS.length;
+    await reculer(12);
+    egal([(await BT.surveiller(db)).arretee, depuisN(n0).length, (await BT.etat(db)).arretee], [false, 0, false], 'deux passages manqués : pas encore une panne');
+    await reculer(40);
+    const sv = await BT.surveiller(db), sv2 = await BT.surveiller(db);
+    dits = depuisN(n0);
+    e = await BT.etat(db);
+    r = await api('GET', { op: 'pilotage' });
+    egal([sv.arretee, sv.dit, sv2.dit, dits.length, dits[0] && dits[0].o.subject, dits[0] && /n'est pas passée depuis 40 minutes/.test(dits[0].o.text), dits[0] && /Les boutiques restent en ligne, les paiements passent toujours et la confirmation de commande part quand même/.test(dits[0].o.text), e.arretee, e.age_min, (r.d.alertes.find((a) => a.cle === 'chaine') || {}).niveau, /depuis 40 minutes/.test((r.d.alertes.find((a) => a.cle === 'chaine') || {}).titre || '')],
+      [true, true, false, 1, 'Le Comptoir ne tourne plus', true, true, true, 40, 'urgent', true], 'la chaîne arrêtée depuis 40 minutes : l\'autre horloge prévient l\'exploitant une fois, la liste « À faire » le dit en urgent');
+    // elle repart : un mot
+    n0 = MAILS.length;
+    await CH.tick(db, { secondes: 20 });
+    dits = depuisN(n0);
+    e = await BT.etat(db);
+    egal([dits.length, dits[0] && dits[0].o.subject, dits[0] && /Elle était arrêtée depuis 40 minutes/.test(dits[0].o.text), e.arretee, (await BT.surveiller(db)).arretee, (await api('GET', { op: 'pilotage' })).d.alertes.some((a) => a.cle === 'chaine')], [1, 'Le Comptoir est reparti', true, false, false, false], 'la chaîne repart : l\'exploitant le sait, l\'alerte disparaît');
+    // sans boîte mail branchée, l'état est noté quand même
+    const rel = M.branchee;
+    M.branchee = () => false;
+    AVx.tick = async () => { throw new Error('panne C'); };
+    n0 = MAILS.length;
+    for (let k = 0; k < 3; k++) await CH.tick(db, { secondes: 20 });
+    egal([MAILS.length - n0, (await BT.etat(db)).en_panne], [0, 1], 'sans boîte mail, pas d\'email, mais l\'état est noté et la page le montre');
+    M.branchee = rel; AVx.tick = vraiTick;
+    await CH.tick(db, { secondes: 20 });
+    // les petites briques
+    egal([BT.propre('clé re_AbCdEfGh1234 et whsec_ZZZZ99998888 refusées'), BT.dureeFr(60000), BT.dureeFr(45 * 60000), BT.dureeFr(5 * 3600000), BT.dureeFr(3 * 86400000)], ['clé ••• et ••• refusées', '1 minute', '45 minutes', '5 heures', '3 jours'], 'une erreur ne porte jamais une clé ; les durées se disent simplement');
+    // le cron sans le bon secret ne note rien
+    const avantLe = (await db.one('hq_config', { eq: { key: BT.CLE } })).value.passages;
+    r = await api('GET', { tick: '1' }, { auth: 'Bearer faux', cookie: null });
+    egal([r.code, (await db.one('hq_config', { eq: { key: BT.CLE } })).value.passages], [401, avantLe], 'un passage refusé ne compte pas comme un battement');
   }
 
   // les essais en rafale

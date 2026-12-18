@@ -585,6 +585,20 @@ async function jusqua(id, statuts, n) {
   assert.ok(!t.d.journal.some((x) => /lancée/.test(x)), 'une seule vidéo du pilote par jour');
   t = await api('GET', { tick: '1' }, { auth: 'Bearer faux', cookie: null });
   assert.strictEqual(t.code, 401, 'le cron sans le bon secret ne fait rien');
+  // l'autre horloge de la tour : le passage du studio voit que la chaîne du Comptoir ne bat plus
+  {
+    const jourBt = new Date().toISOString().slice(0, 10);
+    await db.upsert('hq_config', { key: 'comptoir:battement', value: { le: new Date(Date.now() - 10 * 60000).toISOString(), services: {} }, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    await api('GET', { tick: '1' }, { auth: 'Bearer ' + process.env.CRON_SECRET, cookie: null });
+    assert.ok(!(await db.one('hq_config', { eq: { key: 'comptoir:battement' } })).value.silence_dit, 'le Comptoir a battu il y a dix minutes : le studio ne dit rien');
+    await db.upsert('hq_config', { key: 'comptoir:battement', value: { le: new Date(Date.now() - 40 * 60000).toISOString(), services: {} }, updated_at: new Date().toISOString() }, { onConflict: 'key' });
+    t = await api('GET', { tick: '1' }, { auth: 'Bearer faux', cookie: null });
+    assert.ok(!(await db.one('hq_config', { eq: { key: 'comptoir:battement' } })).value.silence_dit, 'un passage refusé ne surveille rien');
+    t = await api('GET', { tick: '1' }, { auth: 'Bearer ' + process.env.CRON_SECRET, cookie: null });
+    assert.strictEqual(t.code, 200, 'le passage du studio continue');
+    assert.strictEqual((await db.one('hq_config', { eq: { key: 'comptoir:battement' } })).value.silence_dit, jourBt, 'le Comptoir n\'a pas battu depuis 40 minutes : le passage du studio le note (et prévient l\'exploitant si la boîte est branchée)');
+    await db.remove('hq_config', { eq: { key: 'comptoir:battement' } });
+  }
 
   // 18. le ménage : les fichiers de plus de 30 jours partent, la vidéo reste
   const vieille = (await db.insert('hq_crea_videos', { createur_id: lea.id, status: 'publiee', langues: ['fr'], langue_source: 'fr', rendus: { fr: { etat: 'fini', fichiers: ['video.mp4'] } }, created_at: new Date(Date.now() - 40 * 86400000).toISOString() }))[0];

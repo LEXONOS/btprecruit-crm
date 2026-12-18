@@ -749,3 +749,6 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
 .table tfoot td { border-top: 2px solid var(--ligne-2); background: var(--surface-2); }
 #pi-registres .video-actions { margin: 14px 0 6px; }
 #pi-registres .table-defile { margin-top: 10px; }
+#pi-chaine .sante-points { margin: 10px 0 6px; }
+#pi-chaine details { margin: 8px 0 10px; }
+#pi-chaine .sante-texte .petit { overflow-wrap: anywhere; }
