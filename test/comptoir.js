@@ -392,7 +392,7 @@ function fichierDeploye(chemin, n) {
 }
 
 // Stripe : les sessions de paiement
-const ST = { sessions: new Map(), params: [], refusBranding: false };
+const ST = { sessions: new Map(), params: [], refusBranding: false, remb: [], rembCles: new Map(), rembAppels: 0, rembPanne: null, rembRefus: null, rembStatut: null };
 function deform(corps) {
   const out = {};
   String(corps || '').split('&').filter(Boolean).forEach((kv) => { const [k, v] = kv.split('=').map(decodeURIComponent); out[k] = v; });
@@ -416,11 +416,35 @@ P.forcer(async (url, o) => {
     return repJson(200, ST.sessions.get(id));
   }
   if (m === 'GET' && /^\/v1\/checkout\/sessions\//.test(p)) { const s = ST.sessions.get(decodeURIComponent(p.split('/').pop())); return s ? repJson(200, s) : repJson(404, { error: { message: 'No such checkout.session', type: 'invalid_request_error' } }); }
+  // les remboursements : la liste d'un paiement (les plus récents d'abord), et un remboursement de plus
+  if (m === 'GET' && p === '/v1/refunds') {
+    if (ST.rembPanne === 'lecture') throw new Error('fetch failed');
+    return repJson(200, { object: 'list', data: ST.remb.filter((r) => r.payment_intent === u.searchParams.get('payment_intent')).slice().reverse(), has_more: false });
+  }
+  if (m === 'POST' && p === '/v1/refunds') {
+    ST.rembAppels++;
+    const f = deform(o.body), cle = o.headers['Idempotency-Key'];
+    if (ST.rembPanne === 'avant') throw new Error('fetch failed');
+    if (ST.rembRefus) return repJson(ST.rembRefus.statut || 400, { error: { message: ST.rembRefus.message, code: ST.rembRefus.code, type: 'invalid_request_error' } });
+    if (cle && ST.rembCles.has(cle)) { const d = ST.rembCles.get(cle); return d.corps === o.body ? repJson(200, d.r) : repJson(400, { error: { message: 'Keys for idempotent requests can only be used with the same parameters they were first used with.', type: 'idempotency_error' } }); }
+    const s = Array.from(ST.sessions.values()).find((x) => x.payment_intent === f.payment_intent);
+    if (!s) return repJson(404, { error: { message: 'No such payment_intent', code: 'resource_missing', type: 'invalid_request_error' } });
+    const deja = ST.remb.filter((r) => r.payment_intent === f.payment_intent && ['succeeded', 'pending', 'requires_action'].indexOf(r.status) >= 0).reduce((a, r) => a + r.amount, 0);
+    if (deja >= s.amount_total) return repJson(400, { error: { message: 'Charge has already been refunded.', code: 'charge_already_refunded', type: 'invalid_request_error' } });
+    const montant = f.amount ? Number(f.amount) : s.amount_total - deja;
+    if (montant > s.amount_total - deja) return repJson(400, { error: { message: 'Refund amount is greater than unrefunded amount on charge', type: 'invalid_request_error' } });
+    const meta = {}; Object.keys(f).forEach((k) => { const x = /^metadata\[(.+)\]$/.exec(k); if (x) meta[x[1]] = f[k]; });
+    const r = { id: 're_' + crypto.randomBytes(8).toString('hex'), object: 'refund', amount: montant, currency: 'eur', payment_intent: f.payment_intent, status: ST.rembStatut || 'succeeded', pending_reason: ST.rembStatut === 'pending' ? 'insufficient_funds' : null, failure_reason: null, reason: f.reason || null, metadata: meta, created: Math.floor(Date.now() / 1000) };
+    ST.remb.push(r);
+    if (cle) ST.rembCles.set(cle, { corps: o.body, r });
+    if (ST.rembPanne === 'apres') throw new Error('fetch failed');      // créé chez Stripe, mais la réponse se perd
+    return repJson(200, r);
+  }
   return repJson(404, { error: { message: 'non simulé ' + m + ' ' + p } });
 });
 function payer(id, client) {
   const s = ST.sessions.get(id);
-  Object.assign(s, { payment_status: 'paid', status: 'complete', customer_details: { email: client.email, name: client.nom, phone: '+33600000000', address: { line1: '3 rue des Lilas', city: 'Lyon', postal_code: '69003', country: 'FR' } }, collected_information: { shipping_details: { name: client.nom, address: { line1: '3 rue des Lilas', city: 'Lyon', postal_code: '69003', country: 'FR' } } } });
+  Object.assign(s, { payment_status: 'paid', status: 'complete', payment_intent: 'pi_test_' + id.slice(-16), customer_details: { email: client.email, name: client.nom, phone: '+33600000000', address: { line1: '3 rue des Lilas', city: 'Lyon', postal_code: '69003', country: 'FR' } }, collected_information: { shipping_details: { name: client.nom, address: { line1: '3 rue des Lilas', city: 'Lyon', postal_code: '69003', country: 'FR' } } } });
 }
 // la boîte mail de la tour
 const MAILS = [];
@@ -1660,6 +1684,191 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await db.update('hq_commandes', { statut: 'livree', created_at: x1.created_at, appro: x1.appro }, { eq: { id: x1.id } });
     await db.update('hq_commandes', { statut: 'livree', created_at: x2.created_at, retard_prevenu_le: null, journal: x2.journal || [] }, { eq: { id: x2.id } });
     for (const f of (await api('GET', { op: 'messages' })).d.fils) if (f.statut !== 'clos') await api('POST', { op: 'message', message: f.id, statut: 'clos' });
+  }
+
+  /* 6 sexies. Le remboursement par Stripe : le clic de Louis, au montant qu'il a sous les yeux. La tour ne rembourse
+     jamais seule, et jamais deux fois : l'intention est écrite avant l'appel, une réponse perdue n'est pas rejouée. */
+  {
+    const RB = require('../lib/comptoir/remboursement');
+    const PI = require('../lib/comptoir/pilotage');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const bq = await db.one('hq_boutiques', { eq: { id } });
+    const acheter = async (lignes, qui) => {
+      const avant = ST.sessions.size;
+      const rc = await client({ op: 'commander', boutique: 'lumo', lignes }, '95.5.5.5');
+      egal([rc.code, ST.sessions.size - avant], [200, 1], 'un achat de plus pour l\'essai du remboursement (' + qui.nom + ')');
+      const sid = Array.from(ST.sessions.keys()).pop();
+      payer(sid, qui);
+      await client({ op: 'confirmer', boutique: 'lumo', session: sid }, '95.5.5.5');
+      // (comptée comme une vraie commande par le pilotage ; le paiement, lui, reste celui du faux Stripe en mode test)
+      await db.update('hq_commandes', { test: false }, { eq: { session: sid } });
+      return db.one('hq_commandes', { eq: { session: sid } });
+    };
+    const cmdDe = (cid) => db.one('hq_commandes', { eq: { id: cid } });
+    const rb = (corps) => api('POST', Object.assign({ op: 'remboursement_faire' }, corps));
+    const lire = (cid) => api('POST', { op: 'remboursement_lire', commande: cid });
+    // les mots : les montants, la clé, ce qui est possible
+    egal([RB.argent(2990, 'eur'), RB.argent(5, 'eur'), RB.modeDe({ session: 'cs_test_abc' }), RB.modeDe({ session: 'cs_live_abc' }), RB.modeDe({ session: null })], ['29,90 €', '0,05 €', 'test', 'live', null], 'les montants en clair, le mode du paiement lu sur la session');
+    egal([RB.possible({ session: 'cs_live_x' }, { mode: 'test' }).ok, /payée en mode réel, et ta clé Stripe est en mode test/.test(RB.possible({ session: 'cs_live_x' }, { mode: 'test' }).raison), RB.possible({ session: 'cs_test_x' }, null).ok, RB.possible({ session: '' }, { mode: 'test' }).ok, RB.possible({ session: 'cs_test_x' }, { mode: 'test' }).ok],
+      [false, true, false, false, true], 'un paiement réel ne se rembourse pas avec une clé de test, ni sans clé, ni sans paiement Stripe');
+    const noir2 = [{ lot: 1, qte: 2, variante: { Couleur: 'Noir' } }];
+    const a = await acheter(noir2, { email: 'olga@exemple.fr', nom: 'Olga Blanc' });
+    const total = Math.round(Number(a.montant) * 100);
+    // avant toute lecture : la page sait seulement que c'est possible
+    r = await api('GET', { op: 'commandes' });
+    let v = r.d.commandes.find((x) => x.id === a.id).remboursement;
+    egal([v.possible, v.lu, v.paye, v.rendu, v.liste, v.mode], [true, false, null, 0, [], 'test'], 'une commande payée par Stripe peut se rembourser d\'ici ; rien n\'est encore lu chez Stripe');
+    // lire chez Stripe : ce qui a été payé, ce qui reste à rendre ; rien ne bouge
+    const avantAppels = ST.rembAppels;
+    r = await lire(a.id);
+    v = r.d.commande.remboursement;
+    egal([r.code, v.lu, v.paye, v.rendu, v.reste, v.devise, ST.rembAppels - avantAppels, r.d.commande.statut, r.d.commande.boutique], [200, true, total, 0, total, 'eur', 0, 'payee', 'Lumo'], 'lire chez Stripe : payé, rendu, reste ; aucun remboursement n\'est lancé');
+    // les refus d'avant l'appel : montant illisible, plus que le reste, un reste que Louis n'a pas sous les yeux
+    egal([(await rb({ commande: a.id, centimes: 'beaucoup', reste_vu: total })).code, (await rb({ commande: a.id, centimes: 0, reste_vu: total })).code, (await rb({ commande: a.id, centimes: 10.5, reste_vu: total })).code, (await rb({ commande: a.id, centimes: -500, reste_vu: total })).code, (await rb({ commande: a.id, centimes: total + 1, reste_vu: total })).code, (await rb({ commande: a.id, centimes: 1000 })).code, (await rb({ commande: a.id, centimes: 1000, reste_vu: total - 1 })).code, (await rb({ commande: 999999, centimes: 1000, reste_vu: total })).code, ST.rembAppels - avantAppels],
+      [409, 409, 409, 409, 409, 409, 409, 404, 0], 'montant illisible, nul, négatif, à virgule, plus que le reste, sans le reste sous les yeux : refusés, rien ne part');
+    r = await rb({ commande: a.id, centimes: total + 1, reste_vu: total });
+    vrai(/Il ne reste que .* à rendre/.test(r.d.erreur) && r.d.code === 'trop', 'le refus dit ce qui reste');
+    // un remboursement partiel : 10 €, le client prévenu
+    let nM = MAILS.length;
+    r = await rb({ commande: a.id, centimes: 1000, reste_vu: total, motif: 'Geste : colis abîmé' });
+    v = r.d.commande.remboursement;
+    const m1 = MAILS[MAILS.length - 1], f1 = ST.remb[ST.remb.length - 1];
+    egal([r.code, r.d.total, r.d.email, v.rendu, v.reste, v.liste.length, v.liste[0].centimes, v.liste[0].statut, v.liste[0].par, v.liste[0].motif, v.liste[0].email, r.d.commande.statut, v.en_cours],
+      [200, false, 'envoyé', 1000, total - 1000, 1, 1000, 'succeeded', 'tour', 'Geste : colis abîmé', 'envoye', 'payee', null], 'un remboursement partiel : 10 € rendus, la commande reste « payée », le reste est à jour');
+    egal([f1.amount, f1.reason, f1.metadata.comptoir, f1.metadata.commande, /^cpt-rb-\d+-0-1000$/.test(f1.metadata.cle), f1.payment_intent === (ST.sessions.get(a.session) || {}).payment_intent], [1000, 'requested_by_customer', '1', a.numero, true, true], 'chez Stripe : le bon paiement, le montant en centimes, « demandé par le client », notre clé');
+    egal([MAILS.length - nM, m1.o.to, m1.o.subject, m1.o.transactionnel, /Nous venons de vous rembourser 10,00 € pour votre commande .*, sur les .* € payés\./.test(m1.o.text), /sous 5 à 10 jours ouvrés, selon votre banque/.test(m1.o.text), /moyen de paiement utilisé à la commande/.test(m1.o.text), /\n\nLumo$/.test(m1.o.text), /[—–]/.test(m1.o.text), new RegExp('^Message-ID: <cpt\\.' + id + '\\.c' + a.id + '\\.', 'mi').test(m1.raw)],
+      [1, 'olga@exemple.fr', 'Votre remboursement de 10,00 € (commande ' + a.numero + ')', true, true, true, true, true, false, true], 'le client est prévenu : le montant, sur combien, où revient l\'argent, sous quel délai ; sa réponse revient à Alma');
+    vrai(/^Remboursement partiel : 10,00 € rendus par Stripe · Geste : colis abîmé$/.test((await cmdDe(a.id)).journal[0].quoi), 'le journal de la commande le note, avec le motif');
+    // la marge : un remboursement partiel sort du chiffre, les frais et le fournisseur restent
+    let mg = PI.margeCommande(await cmdDe(a.id), bq, { tva: 'franchise' });
+    egal([mg.ca, mg.rendu, mg.remboursee, mg.paiement], [Math.round((Number(a.montant) - 10) * 100) / 100, 10, false, Math.round((Number(a.montant) * 0.015 + 0.25) * 100) / 100], 'la marge compte ce qui a été rendu ; les frais de paiement restent ceux du paiement d\'origine');
+    // le reste a changé depuis que Louis a regardé : il doit relire
+    r = await rb({ commande: a.id, centimes: 500, reste_vu: total });
+    egal([r.code, r.d.code, /Le reste à rendre a changé/.test(r.d.erreur), ST.remb.length], [409, 'change', true, 1], 'un reste périmé : refusé, rien ne part');
+    // deux clics au même instant : un seul remboursement
+    const [ra, rbis] = await Promise.all([rb({ commande: a.id, centimes: 500, reste_vu: total - 1000 }), rb({ commande: a.id, centimes: 500, reste_vu: total - 1000 })]);
+    egal([[ra.code, rbis.code].sort(), ST.remb.length, (await cmdDe(a.id)).remboursement.liste.length], [[200, 409], 2, 2], 'deux clics au même instant : un seul remboursement part (le second trouve un reste qui a changé)');
+    // Stripe refuse (paiement contesté) : c'est dit, rien n'est écrit
+    ST.rembRefus = { code: 'refund_disputed_payment', message: 'You cannot refund a disputed payment.' };
+    r = await rb({ commande: a.id, centimes: 500, reste_vu: total - 1500 });
+    egal([r.code, r.d.code, /contesté ce paiement auprès de sa banque/.test(r.d.erreur), r.d.commande.remboursement.en_cours, r.d.commande.remboursement.rendu], [409, 'stripe', true, null, 1500], 'Stripe refuse un paiement contesté : dit en clair, et rien ne reste « en cours »');
+    ST.rembRefus = { statut: 403, message: 'The provided key does not have the required permissions for this endpoint.' };
+    r = await rb({ commande: a.id, centimes: 500, reste_vu: total - 1500 });
+    vrai(r.code === 409 && /clé Stripe limitée n'a pas le droit de rembourser/.test(r.d.erreur), 'une clé limitée sans le droit de rembourser : dit');
+    ST.rembRefus = null;
+    // la réponse de Stripe se perd APRÈS la création : rien n'est rejoué, la vérification retrouve le remboursement
+    ST.rembPanne = 'apres';
+    nM = MAILS.length;
+    r = await rb({ commande: a.id, centimes: 700, reste_vu: total - 1500 });
+    egal([r.code, r.d.code, r.d.commande.remboursement.en_cours.doute, r.d.commande.remboursement.en_cours.centimes, ST.remb.length, MAILS.length - nM], [409, 'doute', true, 700, 3, 0], 'la réponse se perd : le remboursement est « à vérifier », le client n\'est pas encore prévenu');
+    ST.rembPanne = null;
+    r = await rb({ commande: a.id, centimes: 700, reste_vu: total - 1500 });
+    egal([r.code, r.d.code, ST.remb.length], [409, 'doute', 3], 'tant que le doute n\'est pas levé, aucun autre remboursement ne part');
+    let alR = (await api('GET', { op: 'pilotage' })).d.alertes.find((x) => x.cle === 'remboursement_doute');
+    vrai(alR && alR.niveau === 'urgent' && new RegExp(a.numero).test(alR.detail), 'le pilotage dit qu\'un remboursement est à vérifier');
+    r = await lire(a.id);
+    v = r.d.commande.remboursement;
+    egal([r.code, r.d.doute, v.en_cours, v.rendu, v.liste.length, v.liste[0].centimes, v.liste[0].par, v.liste[0].email, MAILS.length - nM, MAILS[MAILS.length - 1].o.subject], [200, false, null, 2200, 3, 700, 'tour', 'envoye', 1, 'Votre remboursement de 7,00 € (commande ' + a.numero + ')'], 'vérifier chez Stripe : le remboursement y est, il est adopté, et le client est prévenu à ce moment-là');
+    vrai(/^Remboursement confirmé par Stripe : 7,00 €$/.test((await cmdDe(a.id)).journal[0].quoi), 'le journal dit qu\'il a été confirmé');
+    // la réponse se perd AVANT la création : après deux minutes sans trace chez Stripe, il n'est pas parti
+    ST.rembPanne = 'avant';
+    r = await rb({ commande: a.id, centimes: 300, reste_vu: total - 2200 });
+    egal([r.d.code, ST.remb.length], ['doute', 3], 'réseau coupé avant Stripe : même doute, rien n\'est créé');
+    ST.rembPanne = null;
+    r = await lire(a.id);
+    egal([r.d.doute, r.d.commande.remboursement.en_cours.centimes], [true, 300], 'vérifié trop tôt : le doute reste (Stripe peut encore le montrer)');
+    let ca = await cmdDe(a.id);
+    await db.update('hq_commandes', { remboursement: Object.assign({}, ca.remboursement, { en_cours: Object.assign({}, ca.remboursement.en_cours, { le: new Date(Date.now() - 3 * 60000).toISOString() }) }) }, { eq: { id: a.id } });
+    r = await lire(a.id);
+    egal([r.d.doute, r.d.commande.remboursement.en_cours, r.d.commande.remboursement.rendu, /n'est pas parti : Stripe ne l'a pas reçu/.test((await cmdDe(a.id)).journal[0].quoi)], [false, null, 2200, true], 'deux minutes plus tard, toujours rien chez Stripe : il n\'est pas parti, Louis peut recommencer');
+    // un remboursement fait depuis le tableau de bord Stripe : la lecture le voit
+    ST.remb.push({ id: 're_depuis_stripe', object: 'refund', amount: 400, currency: 'eur', payment_intent: ST.sessions.get(a.session).payment_intent, status: 'succeeded', metadata: {}, created: Math.floor(Date.now() / 1000) });
+    nM = MAILS.length;
+    r = await lire(a.id);
+    v = r.d.commande.remboursement;
+    egal([v.rendu, v.liste[0].par, v.liste[0].email, MAILS.length - nM, /^Remboursement fait depuis Stripe : 4,00 €$/.test((await cmdDe(a.id)).journal[0].quoi)], [2600, 'stripe', null, 0, true], 'un remboursement fait depuis Stripe est vu et compté ; la tour n\'écrit pas au client pour un geste qu\'elle n\'a pas fait');
+    // le solde : tout le reste est rendu, la commande devient « remboursée », sa rétractation est traitée
+    await db.insert('hq_comptoir_retractations', { boutique_id: id, createur_id: cL.id, commande_id: a.id, numero: a.numero, nom: 'Olga Blanc', email: 'olga@exemple.fr', statut: 'recue', recue_le: new Date().toISOString(), journal: [] });
+    await db.update('hq_commandes', { statut: 'expediee' }, { eq: { id: a.id } });
+    nM = MAILS.length;
+    r = await rb({ commande: a.id, centimes: total - 2600, reste_vu: total - 2600, prevenir: false });
+    v = r.d.commande.remboursement;
+    egal([r.code, r.d.total, r.d.email, v.rendu, v.reste, r.d.commande.statut, r.d.commande.promis, MAILS.length - nM, (await db.one('hq_comptoir_retractations', { eq: { commande_id: a.id } })).statut],
+      [200, true, null, total, 0, 'remboursee', null, 0, 'traitee'], 'le reste rendu : la commande est « remboursée », sa rétractation est traitée ; « ne pas prévenir » n\'envoie rien');
+    vrai(/^Remboursée : .* rendus par Stripe$/.test((await cmdDe(a.id)).journal[0].quoi) && (await cmdDe(a.id)).remboursement.statut_avant === 'expediee', 'le journal le dit, et le statut d\'avant est gardé');
+    r = await rb({ commande: a.id, centimes: 100, reste_vu: 0 });
+    egal([r.code, r.d.code], [409, 'deja'], 'tout est rendu : plus rien ne part');
+    mg = PI.margeCommande(await cmdDe(a.id), bq, { tva: 'franchise' });
+    egal([mg.ca, mg.remboursee, mg.marge < 0], [0, true, true], 'remboursée en totalité : plus de chiffre, une perte');
+    // un remboursement échoue ensuite chez Stripe (carte fermée) : la commande n'est plus « remboursée », Louis est prévenu
+    const dernier = ST.remb.find((x) => x.metadata && x.metadata.cle && x.amount === total - 2600);
+    Object.assign(dernier, { status: 'failed', failure_reason: 'expired_or_canceled_card' });
+    ca = await cmdDe(a.id);
+    // (un remboursement « parti » reste suivi 35 jours : la banque du client peut le renvoyer ; il est relu une fois par jour)
+    egal([ca.remboursement.suivre, RB.delaiRelecture(RB.etatDe(ca)) / 3600000], [true, 24], 'une commande remboursée reste suivie : un remboursement parti peut encore échouer');
+    await db.remove('hq_config', { eq: { key: 'comptoir:remboursements:' + cL.id } });
+    egal((await RB.tick(db, Date.now() + 120000)).relus, 0, 'relue il y a un instant : le passage ne la relit pas');
+    await db.update('hq_commandes', { remboursement: Object.assign({}, ca.remboursement, { vu_le: new Date(Date.now() - 25 * 3600000).toISOString() }) }, { eq: { id: a.id } });
+    await db.remove('hq_config', { eq: { key: 'comptoir:remboursements:' + cL.id } });
+    nM = MAILS.length;
+    let tk = await RB.tick(db, Date.now() + 120000);
+    ca = await cmdDe(a.id);
+    const alerte = MAILS.slice(nM).find((m) => /^Un remboursement a échoué/.test(m.o.subject));
+    egal([tk.relus, tk.echecs, ca.statut, RB.etatDe(ca).rendu, RB.publique(ca, { mode: 'test' }).liste.find((x) => x.statut === 'failed').echec, !!alerte, alerte && alerte.o.to, alerte && /carte expirée ou annulée/.test(alerte.o.text) && /L'argent est revenu sur ton solde Stripe/.test(alerte.o.text)],
+      [1, 1, 'expediee', 2600, 'carte expirée ou annulée', true, 'contact@novalem.test', true], 'un remboursement échoue chez Stripe : la commande reprend son statut, Louis reçoit un email qui dit pourquoi et quoi faire');
+    alR = (await api('GET', { op: 'pilotage' })).d.alertes.find((x) => x.cle === 'remboursement_echec');
+    vrai(alR && alR.niveau === 'urgent' && new RegExp(a.numero).test(alR.detail), 'et le pilotage le dit');
+    await db.remove('hq_config', { eq: { key: 'comptoir:remboursements:' + cL.id } });
+    egal((await RB.tick(db, Date.now() + 120000)).relus, 0, 'le passage suivant ne la relit pas avant le lendemain');
+    // 35 jours après le dernier remboursement parti, la commande n'est plus suivie
+    egal([RB.aSuivre([{ id: 're_1', statut: 'succeeded', le: new Date(Date.now() - 36 * 86400000).toISOString() }], null), RB.aSuivre([{ id: 're_1', statut: 'succeeded', le: new Date(Date.now() - 34 * 86400000).toISOString() }], null), RB.aSuivre([{ id: 're_1', statut: 'failed', le: new Date().toISOString() }], null), RB.aSuivre([], { cle: 'x' }), RB.aSuivre([{ id: 're_1', statut: 'pending', le: new Date(Date.now() - 40 * 86400000).toISOString() }], null)],
+      [false, true, false, true, true], 'suivie tant qu\'un remboursement attend, est en doute, ou est parti depuis moins de 35 jours');
+    // en attente chez Stripe (solde insuffisant) : compté, le client n'est prévenu que lorsque le remboursement part
+    const b2 = await acheter(noir2, { email: 'paul.r@exemple.fr', nom: 'Paul Rey' });
+    const t2 = Math.round(Number(b2.montant) * 100);
+    await lire(b2.id);
+    ST.rembStatut = 'pending';
+    nM = MAILS.length;
+    r = await rb({ commande: b2.id, centimes: t2, reste_vu: t2 });
+    v = r.d.commande.remboursement;
+    egal([r.code, r.d.total, r.d.attente, v.liste[0].statut, v.liste[0].attente, v.liste[0].email, r.d.email, r.d.commande.statut, v.rendu, v.attente, v.reste, MAILS.length - nM], [200, true, 'ton solde Stripe ne le couvre pas encore', 'pending', 'ton solde Stripe ne le couvre pas encore', 'a_envoyer', 'partira quand Stripe aura lancé le remboursement', 'payee', 0, t2, 0, 0], 'solde Stripe insuffisant : le remboursement attend, la commande n\'est pas encore « remboursée », il ne reste rien à relancer, le client n\'est pas encore prévenu');
+    vrai(/^Remboursement de .* lancé, en attente chez Stripe \(ton solde Stripe ne le couvre pas encore\)$/.test((await cmdDe(b2.id)).journal[0].quoi), 'le journal dit qu\'il attend, et pourquoi');
+    egal([(await rb({ commande: b2.id, centimes: 100, reste_vu: 0 })).d.code, PI.margeCommande(await cmdDe(b2.id), bq, {}).ca], ['deja', 0], 'ce qui attend chez Stripe ne se relance pas, et sort déjà du chiffre');
+    ST.rembStatut = null;
+    alR = (await api('GET', { op: 'pilotage' })).d.alertes.find((x) => x.cle === 'remboursement_attente');
+    vrai(alR && alR.niveau === 'attention' && new RegExp(b2.numero).test(alR.detail), 'le pilotage dit qu\'un remboursement attend le solde Stripe');
+    await db.remove('hq_config', { eq: { key: 'comptoir:remboursements:' + cL.id } });
+    egal((await RB.tick(db, Date.now() + 120000)).relus, 0, 'une attente n\'est relue que toutes les six heures');
+    Object.assign(ST.remb.find((x) => x.payment_intent === ST.sessions.get(b2.session).payment_intent), { status: 'succeeded', pending_reason: null });
+    ca = await cmdDe(b2.id);
+    await db.update('hq_commandes', { remboursement: Object.assign({}, ca.remboursement, { vu_le: new Date(Date.now() - 7 * 3600000).toISOString() }) }, { eq: { id: b2.id } });
+    await db.remove('hq_config', { eq: { key: 'comptoir:remboursements:' + cL.id } });
+    tk = await RB.tick(db, Date.now() + 120000);
+    ca = await cmdDe(b2.id);
+    egal([tk.relus, ca.statut, ca.remboursement.liste[0].statut, ca.remboursement.liste[0].email, RB.delaiRelecture(RB.etatDe(ca)) / 3600000, MAILS.length - nM, MAILS[MAILS.length - 1].o.to, /la totalité de votre paiement/.test(MAILS[MAILS.length - 1].o.text), /^Remboursée : .* rendus par Stripe$/.test(ca.journal[0].quoi)], [1, 'remboursee', 'succeeded', 'envoye', 24, 1, 'paul.r@exemple.fr', true, true], 'six heures plus tard il est parti : la commande devient « remboursée », le client est prévenu, et elle n\'est plus relue qu\'une fois par jour');
+    // Stripe en panne à la lecture : rien ne part, et c'est dit
+    const c3 = await acheter(noir2, { email: 'rosa@exemple.fr', nom: 'Rosa Lima' });
+    ST.rembPanne = 'lecture';
+    r = await rb({ commande: c3.id, centimes: 500, reste_vu: 500 });
+    egal([r.code, /Stripe ne répond pas : rien n'est parti/.test(r.d.erreur), (await cmdDe(c3.id)).remboursement || null], [409, true, null], 'Stripe ne répond pas à la lecture : rien n\'est lancé, rien n\'est écrit');
+    ST.rembPanne = null;
+    // un paiement réel avec une clé de test, une commande d'un autre compte : refusés
+    await db.update('hq_commandes', { session: 'cs_live_' + c3.session.slice(8) }, { eq: { id: c3.id } });
+    r = await rb({ commande: c3.id, centimes: 500, reste_vu: 500 });
+    egal([r.code, r.d.code, r.d.commande.remboursement.possible], [409, 'impossible', false], 'un paiement réel ne se rembourse pas avec la clé de test');
+    await db.update('hq_commandes', { session: c3.session }, { eq: { id: c3.id } });
+    const cookieR = COOKIE, avantZ = ST.rembAppels;
+    await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
+    egal([(await rb({ commande: c3.id, centimes: 500, reste_vu: 500 })).code, (await lire(c3.id)).code, ST.rembAppels - avantZ], [404, 404, 0], 'un autre compte ne rembourse ni ne lit cette commande');
+    COOKIE = cookieR;
+    // sans les deux gestes de Louis, aucun passage régulier ne rembourse
+    const avantT = ST.rembAppels;
+    await db.remove('hq_config', { eq: { key: 'comptoir:remboursements:' + cL.id } });
+    await RB.tick(db, Date.now() + 120000);
+    await CH.tick(db, { secondes: 20 });
+    egal(ST.rembAppels - avantT, 0, 'le passage régulier ne lance jamais de remboursement');
+    // on range
+    for (const x of [a, b2, c3]) { await db.remove('hq_commandes', { eq: { id: x.id } }); await db.remove('hq_comptoir_retractations', { eq: { commande_id: x.id } }); }
   }
 
   // les essais en rafale

@@ -704,3 +704,7 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
 @media (max-width: 560px) { .pi-gestes { grid-column: 1 / -1; justify-content: flex-start; } }
 .retard-bloc { display: grid; gap: 8px; justify-items: start; padding: 12px 14px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--surface-2); }
 .ap-stock { display: block; margin-top: 6px; }
+.rb-liste { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.rb-liste li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: 13px; }
+.rb-form { margin-top: 2px; }
+.rb-form .btn { justify-self: start; }

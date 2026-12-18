@@ -36,6 +36,7 @@ const RX = require('../lib/comptoir/equipe/reseaux');
 const SAV = require('../lib/comptoir/equipe/sav');
 const AP = require('../lib/comptoir/equipe/appro');
 const PI = require('../lib/comptoir/pilotage');
+const RB = require('../lib/comptoir/remboursement');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -44,6 +45,15 @@ const { court, nettoie } = require('../lib/util');
 
 const iso = () => new Date().toISOString();
 const json = (res, code, obj) => A.repondre(res, code, obj);
+// Une commande telle que la page de Louis la reçoit : son état chez le fournisseur, la date promise au client (si elle
+// est encore en route), le client prévenu d'un retard, et ce que Stripe a rendu
+function vuePro(x, b, cle) {
+  return Object.assign({}, x, { appro: AP.publique(x), promis: b ? PI.promesse(x, b) : null, retard_prevenu: CMD.retardPrevenu(x), remboursement: RB.publique(x, cle) });
+}
+async function vueProDe(db, c, x) {
+  const b = await db.one('hq_boutiques', { eq: { id: x.boutique_id }, select: 'id,nom,offre,reglages' }).catch(() => null);
+  return Object.assign(vuePro(x, b, P.cleDe(c)), { boutique: b ? b.nom : '' });
+}
 const okId = (x) => /^\d{1,12}$/.test(String(x || ''));
 const PUBLIQUES = { commander: { max: 30 }, confirmer: { max: 40 }, suivi: { max: 12 }, contact: { max: 6 }, retractation: { max: 8 }, vu: { max: 400 } };
 const POLICES = path.join(__dirname, '../lib/sites/polices');
@@ -256,6 +266,7 @@ async function lecture(req, res, db, q) {
     const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug,appro,produit,offre,reglages' });
     const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
     const parBoutique = new Map(bs.map((x) => [x.id, x]));
+    const cleStripe = P.cleDe(c);
     // ce que la page doit savoir du fournisseur de chaque boutique (relié à CJ et prêt, ou à commander à la main)
     const fournisseurs = Object.fromEntries(bs.map((x) => { const f = (x.produit || {}).fournisseur; return [x.id, { lie: !!AP.reglageDe(x).pid, pret: AP.pretPour(x), auto: AP.reglageDe(x).auto, manuel: f ? { nom: f.nom || null, url: f.url || null } : null }]; }));
     // les rétractations : celles à traiter d'abord, puis les 60 dernières traitées
@@ -264,7 +275,7 @@ async function lecture(req, res, db, q) {
     const rets = ouvertes.concat(faites).map((x) => vueRetractationPro(x, noms));
     const parCommande = new Map(rets.filter((x) => x.commande_id).map((x) => [x.commande_id, x]));
     return json(res, 200, {
-      commandes: liste.map((x) => Object.assign({}, x, { appro: AP.publique(x), boutique: noms[x.boutique_id] || '', promis: PI.promesse(x, parBoutique.get(x.boutique_id)), retard_prevenu: CMD.retardPrevenu(x), retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
+      commandes: liste.map((x) => Object.assign(vuePro(x, parBoutique.get(x.boutique_id), cleStripe), { boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
       retractations: rets, fournisseurs, cj: CJ.branche(c)
     });
   }
@@ -529,7 +540,21 @@ async function action(req, res, db, e) {
       email = bc ? await CMD.prevenirExpedition(db, bc, Object.assign({}, cmd, patch)).catch((x) => 'non parti : ' + court(x.message, 120)) : null;
     }
     const apres = await db.one('hq_commandes', { eq: { id: cmd.id } });
-    return json(res, 200, { ok: true, email, commande: Object.assign({}, apres, { appro: AP.publique(apres) }) });
+    return json(res, 200, { ok: true, email, commande: await vueProDe(db, c, apres) });
+  }
+  // Le remboursement par Stripe. « lire » relit chez Stripe ce qui a été payé et rendu (rien ne bouge) ; « faire » rend
+  // au client le montant que Louis a sous les yeux et qu'il vient de confirmer. La tour ne rembourse jamais seule.
+  if (op === 'remboursement_lire' || op === 'remboursement_faire') {
+    if (!okId(e.commande)) return json(res, 404, { erreur: 'commande introuvable' });
+    try {
+      const r = op === 'remboursement_lire' ? await RB.verifier(db, c, Number(e.commande))
+        : await RB.rembourser(db, c, Number(e.commande), { centimes: e.centimes, reste_vu: e.reste_vu, prevenir: e.prevenir !== false, motif: e.motif });
+      return json(res, 200, { ok: true, commande: await vueProDe(db, c, r.commande), email: r.email || null, total: !!r.total, attente: r.attente || null, doute: !!r.doute });
+    } catch (x) {
+      if (!(x instanceof RB.Refus)) throw x;
+      const apres = x.commande || await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }).catch(() => null);
+      return json(res, x.code === 'introuvable' ? 404 : 409, { erreur: court(x.message, 400), code: x.code, commande: apres ? await vueProDe(db, c, apres) : null });
+    }
   }
   // Sami, l'approvisionnement : le devis, la commande chez le fournisseur, son paiement (le clic de Louis, le montant
   // qu'il a sous les yeux), l'annulation, la saisie à la main, le bac à sable
@@ -550,10 +575,10 @@ async function action(req, res, db, e) {
       else { const s = await AP.suivre(db, c, bq, cmd); cmd = s.cmd; if (s.aPrevenir && cmd) extra.email = await CMD.prevenirExpedition(db, bq, cmd).catch((x) => 'non parti : ' + court(x.message, 120)); }
     } catch (x) {
       const apres = await db.one('hq_commandes', { eq: { id: cmd.id } }).catch(() => null);
-      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null, commande: apres ? Object.assign({}, apres, { appro: AP.publique(apres) }) : null });
+      return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null, commande: apres ? await vueProDe(db, c, apres) : null });
     }
     cmd = cmd || await db.one('hq_commandes', { eq: { id: Number(e.commande) } });
-    return json(res, 200, Object.assign({ ok: true, commande: Object.assign({}, cmd, { appro: AP.publique(cmd) }) }, extra));
+    return json(res, 200, Object.assign({ ok: true, commande: await vueProDe(db, c, cmd) }, extra));
   }
   if (op === 'appro_solde') {
     if (!CJ.branche(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé CJ (Réglages du Comptoir).' });

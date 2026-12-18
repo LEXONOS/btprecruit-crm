@@ -707,7 +707,7 @@
   function tableCommandes(liste, dansBoutique) {
     if (!liste.length) return '<div class="vide"><p>Pas encore de commande.' + (dansBoutique ? ' Elles arrivent ici dès que les ventes sont ouvertes.' : '') + '</p></div>';
     return '<div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th>' + (dansBoutique ? '' : '<th>Boutique</th>') + '<th>Client</th><th class="droite">Montant</th><th>Statut</th></tr></thead><tbody>' +
-      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + pillAppro(c) + (c.promis && c.promis.retard ? ' <span class="pill rouge">En retard</span>' : '') + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
+      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + pillAppro(c) + (c.promis && c.promis.retard ? ' <span class="pill rouge">En retard</span>' : '') + (c.remboursement && c.remboursement.en_cours ? ' <span class="pill rouge">Remboursement à vérifier</span>' : c.remboursement && c.remboursement.attente > 0 ? ' <span class="pill jaune">Remboursement en attente</span>' : c.remboursement && c.remboursement.rendu > 0 && c.statut !== 'remboursee' ? ' <span class="pill contour">' + esc(eurC(c.remboursement.rendu)) + ' rendus</span>' : '') + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
   }
   async function chargerCommandes() {
     try {
@@ -732,7 +732,7 @@
       (c.promis && c.promis.retard ? '<div class="retard-bloc">' + (c.retard_prevenu ? '<p class="petit doux">Le client a été prévenu du retard' + (c.retard_prevenu_le ? ' le ' + esc(quand(c.retard_prevenu_le)) : '') + '. S\'il te fixe un nouveau délai pour être livré et que le colis n\'arrive pas, il peut annuler la vente : le remboursement est alors dû sous 14 jours.</p>' : '<p class="petit">La date promise est dépassée. Préviens le client avant qu\'il n\'écrive.</p><button type="button" class="btn petit noir" data-action="retard-prevenir" data-id="' + c.id + '">Prévenir le client</button>') + '</div>' : '') +
       '<h3 class="titre-bloc">Articles</h3><ul class="articles">' + (c.lignes || []).map((l) => '<li><span>' + esc(l.produit) + (l.detail ? '<br><span class="doux petit">' + esc(l.detail) + '</span>' : '') + '</span><span class="mono">× ' + l.quantite + '</span><span class="mono">' + eur(l.total) + '</span></li>').join('') + '</ul>' +
       '<h3 class="titre-bloc">Livrer à</h3><p class="adresse">' + esc((c.client || {}).nom || '') + '<br>' + esc(a.ligne1 || '') + (a.ligne2 ? '<br>' + esc(a.ligne2) : '') + '<br>' + esc((a.cp || '') + ' ' + (a.ville || '')) + '<br>' + esc(a.pays || '') + '</p><p class="petit"><a href="mailto:' + esc((c.client || {}).email || '') + '">' + esc((c.client || {}).email || '') + '</a>' + ((c.client || {}).telephone ? ' · ' + esc(c.client.telephone) : '') + '</p>' +
-      blocAppro(c) +
+      blocAppro(c) + blocRemboursement(c) +
       '<form data-form="commande" data-id="' + c.id + '" class="formulaire"><label class="champ"><span>Statut</span><select name="statut">' + Object.keys(S.d.statuts_commande).map((k) => '<option value="' + k + '"' + (c.statut === k ? ' selected' : '') + '>' + esc(S.d.statuts_commande[k]) + '</option>').join('') + '</select></label>' +
       '<div class="grille-2"><label class="champ"><span>Numéro de suivi</span><input name="numero" value="' + esc(sv.numero || '') + '"></label><label class="champ"><span>Transporteur</span><input name="transporteur" value="' + esc(sv.transporteur || '') + '" placeholder="La Poste, Colissimo, Cainiao…"></label></div>' +
       '<label class="champ"><span>Lien de suivi</span><input name="url" type="url" value="' + esc(sv.url || '') + '" placeholder="https://…"></label>' +
@@ -825,6 +825,22 @@
     return h + (ap.etat !== 'livree' ? '<div class="ap-actions">' + bouton('appro_suivre', 'Relire chez CJ') + (ap.bac_a_sable && ap.etat === 'payee' ? bouton('appro_simuler', 'Simuler l\'expédition', '', ' data-quoi="expediee"') : '') + (ap.bac_a_sable && ap.etat === 'expediee' ? bouton('appro_simuler', 'Simuler la livraison', '', ' data-quoi="livree"') : '') + '</div>' : '');
   }
   // une action sur la commande fournisseur : la réponse (même refusée) porte l'état à jour
+  /* ── le remboursement par Stripe, dans la fiche de la commande ── */
+  const eurC = (centimes) => eur((Number(centimes) || 0) / 100);
+  const RB_STATUT = { succeeded: ['vert', 'Parti'], pending: ['jaune', 'En attente'], requires_action: ['jaune', 'En attente'], failed: ['rouge', 'Échoué'], canceled: ['gris', 'Annulé'] };
+  function blocRemboursement(c) {
+    const r = c.remboursement;
+    if (!r) return '';
+    let h = '<h3 class="titre-bloc">Remboursement' + (r.attente > 0 ? ' <span class="pill jaune">' + esc(eurC(r.attente)) + ' en attente</span>' : r.rendu > 0 ? ' <span class="pill ' + (r.reste === 0 ? 'gris' : 'contour') + '">' + (r.reste === 0 ? 'Tout est rendu' : esc(eurC(r.rendu)) + ' rendus') + '</span>' : '') + '</h3>';
+    if (!r.possible) return h + '<p class="petit doux">' + esc(r.raison) + '</p>';
+    if (!r.lu) return h + '<p class="petit doux">Stripe rend l\'argent sur le moyen de paiement du client. Tu choisis le montant, puis tu confirmes : rien ne part sans ton clic.</p><button type="button" class="btn" data-action="rb-lire" data-id="' + c.id + '">Rembourser…</button>';
+    h += '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payé chez Stripe</span><strong class="mono">' + esc(eurC(r.paye)) + '</strong></div><div class="fiche-ligne"><span class="doux">Déjà rendu</span><span class="mono">' + esc(eurC(r.rendu)) + '</span></div>' + (r.attente > 0 ? '<div class="fiche-ligne"><span class="doux">En attente chez Stripe</span><span class="mono">' + esc(eurC(r.attente)) + '</span></div>' : '') + '<div class="fiche-ligne"><span class="doux">Reste à rendre</span><strong class="mono">' + esc(eurC(r.reste)) + '</strong></div></div>';
+    if (r.liste.length) h += '<ul class="rb-liste">' + r.liste.map((x) => { const st = RB_STATUT[x.statut] || ['gris', x.statut]; return '<li><span class="mono">' + esc(eurC(x.centimes)) + '</span><span class="pill ' + st[0] + '">' + st[1] + '</span><span class="doux petit">' + esc(quand(x.le)) + (x.par === 'stripe' ? ' · fait depuis Stripe' : '') + (x.attente ? ' · ' + esc(x.attente) : '') + (x.echec ? ' · ' + esc(x.echec) : '') + (x.motif ? ' · ' + esc(x.motif) : '') + (x.email === 'envoye' ? (x.statut === 'failed' ? ' · le client avait reçu l\'email de remboursement' : ' · client prévenu') : x.email === 'a_envoyer' ? ' · le client sera prévenu quand il partira' : x.email === 'non_parti' ? ' · email au client non parti' : '') + '</span></li>'; }).join('') + '</ul>';
+    if (r.liste.some((x) => x.statut === 'failed') && r.reste > 0) h += '<p class="petit rouge-texte">Un remboursement a échoué : l\'argent est revenu sur ton solde Stripe, le client n\'a rien reçu. Relance-le ici, ou rends-le autrement (un virement) et préviens-le.</p>';
+    if (r.en_cours) h += '<div class="retard-bloc"><p class="petit">' + (r.en_cours.doute ? 'Stripe n\'a pas répondu au remboursement de ' + esc(eurC(r.en_cours.centimes)) + ' lancé ' + esc(quand(r.en_cours.le)) + '. Il est peut-être parti : vérifie avant d\'en lancer un autre.' : 'Un remboursement de ' + esc(eurC(r.en_cours.centimes)) + ' est en cours.') + '</p><button type="button" class="btn petit noir" data-action="rb-lire" data-id="' + c.id + '">Vérifier chez Stripe</button></div>';
+    else if (r.reste > 0) h += '<form data-form="rb-faire" data-id="' + c.id + '" data-reste="' + r.reste + '" class="formulaire rb-form"><div class="grille-2"><label class="champ"><span>Montant à rendre <span class="doux">en euros</span></span><input name="montant" inputmode="decimal" value="' + esc((r.reste / 100).toFixed(2).replace('.', ',')) + '" required></label><label class="champ"><span>Motif <span class="doux">pour toi</span></span><input name="motif" maxlength="120" placeholder="Rétractation, colis abîmé…"></label></div><label class="case"><input type="checkbox" name="prevenir" checked> Prévenir le client par email</label><button class="btn rouge" type="submit">Rembourser…</button></form>';
+    return h + '<p class="petit doux">' + (r.mode === 'test' ? 'Paiement en mode test : aucun argent ne bouge. ' : '') + 'Lu chez Stripe ' + esc(quand(r.vu_le)) + '. <button type="button" class="lien" data-action="rb-lire" data-id="' + c.id + '">Relire</button></p>';
+  }
   async function agirAppro(op, corps, bouton) {
     if (bouton) bouton.disabled = true;
     try {
@@ -838,7 +854,7 @@
         if (S.tiroirCmd === d.commande.id) ouvrirCommande(d.commande.id);
       }
       if (!r.ok) toast(d.erreur || 'Le Comptoir ne répond pas (' + r.status + ').', 'ko');
-      else toast({ appro_commander: (d.commande.appro || {}).etat === 'a_payer' ? 'Commande créée chez CJ : vérifie le montant, puis paie' : 'Commande fournisseur à jour', appro_payer: (d.commande.appro || {}).bac_a_sable ? 'Paiement simulé (bac à sable) : rien n\'est débité' : 'Payée chez CJ', appro_annuler: 'Commande fournisseur abandonnée', appro_manuel: 'Notée comme commandée', appro_preparer: 'Devis refait', appro_simuler: 'Simulé' + (d.email ? ' · email ' + d.email : ''), appro_suivre: 'Relue chez CJ' + (d.email ? ' · email ' + d.email : '') }[op] || 'Fait', 'ok');
+      else toast({ appro_commander: (d.commande.appro || {}).etat === 'a_payer' ? 'Commande créée chez CJ : vérifie le montant, puis paie' : 'Commande fournisseur à jour', appro_payer: (d.commande.appro || {}).bac_a_sable ? 'Paiement simulé (bac à sable) : rien n\'est débité' : 'Payée chez CJ', appro_annuler: 'Commande fournisseur abandonnée', appro_manuel: 'Notée comme commandée', appro_preparer: 'Devis refait', appro_simuler: 'Simulé' + (d.email ? ' · email ' + d.email : ''), appro_suivre: 'Relue chez CJ' + (d.email ? ' · email ' + d.email : ''), remboursement_lire: d.doute ? 'Stripe ne montre pas encore ce remboursement : revérifie dans une minute' : 'Relu chez Stripe', remboursement_faire: (d.attente ? 'Remboursement en attente chez Stripe : ' + d.attente : d.total ? 'Commande remboursée' : 'Remboursement parti') + (d.email ? ' · email au client : ' + d.email : '') }[op] || 'Fait', 'ok');
       charger().then(majCoquille).catch(() => null);
       return d;
     } catch (x) { toast(x.message, 'ko'); }
@@ -1175,6 +1191,15 @@
       catch (x) { toast(x.message, 'ko'); if (bt.isConnected) bt.disabled = false; }
       return;
     }
+    if (t === 'rb-faire') {
+      const idC = Number(f.dataset.id), reste = Number(f.dataset.reste), c0 = (S.commandes || []).find((x) => x.id === idC) || {};
+      const centimes = Math.round(Number(String(f.montant.value).replace(/[\s\u00a0\u202f€]/g, '').replace(',', '.')) * 100);
+      if (!Number.isFinite(centimes) || centimes < 1) return toast('Écris le montant à rendre, par exemple 12,50.', 'ko');
+      if (centimes > reste) return toast('Il ne reste que ' + eurC(reste) + ' à rendre sur cette commande.', 'ko');
+      const test = (c0.remboursement || {}).mode === 'test';
+      if (!(await confirmer('Rembourser ' + eurC(centimes) + ' à ' + ((c0.client || {}).nom || 'ce client') + ' ?', (test ? 'Paiement en mode test : aucun argent ne bouge. ' : '') + 'Stripe rend cet argent sur le moyen de paiement du client : il apparaît sur son compte sous 5 à 10 jours ouvrés. Les frais Stripe du paiement d\'origine ne te sont pas rendus. Un remboursement lancé ne s\'annule pas.' + (f.prevenir.checked ? ' Le client reçoit un email.' : ' Le client ne reçoit pas d\'email.'), 'Rembourser ' + eurC(centimes), true))) return;
+      return agirAppro('remboursement_faire', { commande: idC, centimes, reste_vu: reste, prevenir: f.prevenir.checked, motif: f.motif.value.trim() }, $('button[type="submit"]', f));
+    }
     if (t === 'appro-manuel') return agirAppro('appro_manuel', { commande: Number(f.dataset.id), cout_eur: f.cout_eur.value.trim(), reference: f.reference.value.trim() }, $('button[type="submit"]', f));
     if (t === 'ap-chercher' || t === 'ap-correspondance' || t === 'ap-ioss' || t === 'ap-plafonds') {
       const bt = $('button[type="submit"]', f);
@@ -1376,6 +1401,7 @@
       return;
     }
     if (act === 'retard-prevenir') return prevenirRetardUi([Number(a.dataset.id)], a, chargerCommandes);
+    if (act === 'rb-lire') return agirAppro('remboursement_lire', { commande: Number(a.dataset.id) }, a);
     if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
     if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
     if (act === 'appro-payer') {
