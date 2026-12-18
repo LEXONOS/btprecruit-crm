@@ -241,6 +241,7 @@ async function lecture(req, res, db, q) {
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
       chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm, retractations: nr },
       stripe: etatStripe(c), vendeur, vendeur_manque: L.manques(vendeur), hote: pub.hote || null,
+      pret: await require('../lib/comptoir/pret').points(db, c, { vendeur, boutiques: liste }).catch(() => null),
       equipe: K.EQUIPE, etapes: K.ETAPES, pays: K.PAYS, statuts: K.STATUTS, statuts_commande: K.STATUTS_COMMANDE, directions: directions()
     });
   }
@@ -922,6 +923,8 @@ async function action(req, res, db, e) {
       if (!P.cleDe(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé Stripe (Réglages du Comptoir).' });
       const manque = L.manques(await PUB.vendeurDe(db, c));
       if (manque.length) return json(res, 409, { erreur: 'Il manque ' + manque.join(', ') + ' pour les mentions légales (Réglages, Vendeur).' });
+      // sans boîte mail, le client ne reçoit pas la confirmation de sa commande (elle doit lui arriver sur un support durable)
+      if (!require('../lib/mail').branchee()) return json(res, 409, { erreur: 'La boîte mail de la tour n\'est pas branchée : sans elle, ton client ne reçoit pas la confirmation de sa commande. Voir « Prêt à vendre ? » dans les Réglages.' });
     }
     const reglages = Object.assign({}, b.reglages || {}, { ventes: !!e.ouvrir });
     await db.update('hq_boutiques', { reglages, updated_at: iso() }, { eq: { id: b.id } });

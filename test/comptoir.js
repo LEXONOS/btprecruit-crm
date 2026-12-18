@@ -2860,6 +2860,59 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, (await db.one('hq_config', { eq: { key: BT.CLE } })).value.passages], [401, avantLe], 'un passage refusé ne compte pas comme un battement');
   }
 
+  /* 6 terdecies. « Prêt à vendre ? » : ce qui est branché et ce qui manque, lu à l'instant */
+  {
+    const PRET = require('../lib/comptoir/pret');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const idB = (await db.one('hq_boutiques', { eq: { slug: 'lumo' } })).id;
+    await CH.tick(db, { secondes: 20 });
+    let pr = (await api('GET', { op: 'accueil' })).d.pret;
+    const pt = (id) => pr.points.find((x) => x.id === id);
+    // (les autres boutiques du compte reçoivent un médiateur, pour partir d'une liste propre)
+    for (const x of await db.select('hq_boutiques', { eq: { createur_id: cL.id } })) if (!K.reglagesDe(x).mediateur.nom) await db.update('hq_boutiques', { reglages: Object.assign({}, x.reglages || {}, { mediateur: { nom: 'CM2C', url: 'https://www.cm2c.net' } }) }, { eq: { id: x.id } });
+    pr = (await api('GET', { op: 'accueil' })).d.pret;
+    egal([pr.points.map((x) => x.id), pr.points.filter((x) => x.groupe === 'vendre').length, pt('vendeur').fait, pt('emails').fait, pt('hebergement').fait, pt('chaine').fait, pt('mediateur').fait, pr.total],
+      [['vendeur', 'stripe', 'emails', 'hebergement', 'mediateur', 'chaine', 'claude', 'fal', 'cj', 'usine', 'reseaux'], 6, true, true, true, true, true, 11], 'la liste : six points pour vendre, cinq pour que l\'équipe travaille ; chacun dit son état');
+    // la clé Stripe d'essai : dit clairement, et compte comme « à faire » avant de vendre pour de vrai
+    egal([pt('stripe').fait, pr.essai, /Clé d'essai branchée : les paiements sont fictifs/.test(pt('stripe').detail), pr.pret, pr.reste, pr.reste_noms], [false, true, true, false, 1, ['Le paiement (Stripe)']], 'une clé Stripe d\'essai : les paiements sont fictifs, c\'est dit, et il reste un point avant de vendre pour de vrai');
+    egal(JSON.stringify(pr).indexOf(P.cleDe(cL).cle) < 0 && !/sk_|rk_/.test(JSON.stringify(pr)), true, 'la liste ne porte jamais une clé');
+    // chaque point qui manque dit pourquoi et où le régler
+    const vAvant = (await db.one('hq_config', { eq: { key: 'comptoir:vendeur:' + cL.id } })).value;
+    await db.update('hq_config', { value: Object.assign({}, vAvant, { siret: '' }) }, { eq: { key: 'comptoir:vendeur:' + cL.id } });
+    const bAvant = await db.one('hq_boutiques', { eq: { id: idB } });
+    await db.update('hq_boutiques', { reglages: Object.assign({}, bAvant.reglages, { mediateur: { nom: '', url: '' } }) }, { eq: { id: idB } });
+    const branchee = M.branchee; M.branchee = () => false;
+    pr = (await api('GET', { op: 'accueil' })).d.pret;
+    egal([pt('vendeur').fait, /Il manque le numéro SIRET/.test(pt('vendeur').detail), pt('vendeur').ou, pt('mediateur').fait, /1 boutique ne l'a pas : Lumo/.test(pt('mediateur').detail), pt('mediateur').ou, pt('emails').fait, /HQ_MAIL_USER et HQ_MAIL_PASS/.test(pt('emails').detail), pr.reste],
+      [false, true, { vue: 'reglages', ancre: 'rg-vendeur' }, false, true, { vue: 'boutique', id: idB, onglet: 'vente' }, false, true, 4], 'ce qui manque est nommé (le SIRET, la boutique sans médiateur, les variables de la boîte), avec le chemin pour le régler');
+    // sans boîte mail, les ventes ne s'ouvrent pas : le client ne recevrait pas la confirmation de sa commande
+    await db.update('hq_config', { value: vAvant }, { eq: { key: 'comptoir:vendeur:' + cL.id } });
+    const ventesAvant = K.reglagesDe(bAvant).ventes;
+    await api('POST', { op: 'ventes', id: idB, ouvrir: false });
+    r = await api('POST', { op: 'ventes', id: idB, ouvrir: true });
+    egal([r.code, /La boîte mail de la tour n'est pas branchée/.test(r.d.erreur || ''), K.reglagesDe(await db.one('hq_boutiques', { eq: { id: idB } })).ventes], [409, true, false], 'sans boîte mail, les ventes ne s\'ouvrent pas (la confirmation de commande ne partirait pas)');
+    M.branchee = branchee;
+    r = await api('POST', { op: 'ventes', id: idB, ouvrir: true });
+    egal([r.code, /médiateur/.test(r.d.alerte || '')], [200, true], 'la boîte rebranchée, les ventes s\'ouvrent ; le médiateur manquant est rappelé');
+    if (!ventesAvant) await api('POST', { op: 'ventes', id: idB, ouvrir: false });
+    await db.update('hq_boutiques', { reglages: Object.assign({}, (await db.one('hq_boutiques', { eq: { id: idB } })).reglages, { mediateur: K.reglagesDe(bAvant).mediateur }) }, { eq: { id: idB } });
+    // la chaîne arrêtée se lit aussi ici
+    { const v = (await db.one('hq_config', { eq: { key: 'comptoir:battement' } })).value; await db.update('hq_config', { value: Object.assign({}, v, { le: new Date(Date.now() - 60 * 60000).toISOString() }) }, { eq: { key: 'comptoir:battement' } }); }
+    pr = (await api('GET', { op: 'accueil' })).d.pret;
+    egal([pt('chaine').fait, /Arrêtée depuis 60 minutes/.test(pt('chaine').detail), pt('chaine').ou], [false, true, { vue: 'pilotage', ancre: 'pi-chaine' }], 'une chaîne arrêtée compte comme un point à régler avant de vendre');
+    await CH.tick(db, { secondes: 20 });
+    // une clé réelle : tout est branché
+    const sAvant = (await db.one('hq_createurs', { eq: { id: cL.id } })).secrets;
+    const direct = await PRET.points(db, Object.assign({}, cL, { secrets: Object.assign({}, sAvant, { claude: sAvant.claude || { c: 'x' }, fal: sAvant.fal || { c: 'x' } }) }));
+    egal([direct.points.find((x) => x.id === 'claude').fait, direct.points.find((x) => x.id === 'fal').fait, direct.total, direct.faits <= direct.total], [true, true, 11, true], 'les clés de l\'équipe se lisent sur le compte');
+    // un autre compte a sa propre liste
+    const cookieL = COOKIE;
+    await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
+    const pz = (await api('GET', { op: 'accueil' })).d.pret;
+    COOKIE = cookieL;
+    egal([!!pz, pz && pz.points.length, pz && /Lumo/.test(JSON.stringify(pz))], [true, 11, false], 'un autre compte lit sa propre liste, sans rien de celle de Louis');
+  }
+
   // les essais en rafale
   let dernier;
   for (let i = 0; i < 13; i++) dernier = await client({ op: 'suivi', boutique: 'lumo', email: 'x' + i + '@exemple.fr', numero: 'LUM-1001' }, '66.6.6.6');

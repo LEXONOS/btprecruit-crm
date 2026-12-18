@@ -100,13 +100,13 @@
   /* ── la barre du haut ── */
   function coquille() {
     const d = S.d, c = d.chiffres;
-    const manque = d.vendeur_manque.length || !d.stripe.branche;
+    const reste = d.pret ? d.pret.reste : (d.vendeur_manque.length || !d.stripe.branche ? 1 : 0);
     return '<header class="barre"><a class="logo" href="#/" aria-label="Comptoir, accueil"><span class="logo-signe" aria-hidden="true"></span>Comptoir</a>' +
       '<nav class="nav" aria-label="Sections"><a href="#/" data-vue="boutiques">Boutiques</a><a href="#/radar" data-vue="radar">Radar</a>' +
       '<a href="#/commandes" data-vue="commandes">Commandes' + (c.a_preparer ? ' <span class="compte">' + c.a_preparer + '</span>' : '') + (c.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + c.retractations + '</span>' : '') + '</a>' +
       '<a href="#/messages" data-vue="messages">Messages' + (c.messages ? ' <span class="compte">' + c.messages + '</span>' : '') + '</a>' +
       '<a href="#/pilotage" data-vue="pilotage">Pilotage</a>' +
-      '<a href="#/reglages" data-vue="reglages">Réglages' + (manque ? ' <span class="point" title="À compléter"></span>' : '') + '</a></nav>' +
+      '<a href="#/reglages" data-vue="reglages">Réglages' + (reste ? ' <span class="compte rouge" title="' + (reste > 1 ? reste + ' points à régler avant de vendre' : 'Un point à régler avant de vendre') + '">' + reste + '</span>' : '') + '</a></nav>' +
       '<div class="kpis"><div class="kpi"><span>Ventes 30 j</span><strong>' + eur(c.ventes_30j) + '</strong></div><div class="kpi"><span>Commandes 30 j</span><strong>' + c.commandes_30j + '</strong></div></div>' +
       '<a class="btn noir" href="#/nouvelle"><span aria-hidden="true">+</span> Nouvelle boutique</a>' +
       '<button class="btn fantome icone" data-action="deconnexion" title="Se déconnecter" aria-label="Se déconnecter"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg></button></header>';
@@ -1244,11 +1244,25 @@
   function majFil(f) { if (S.sav) { const i = S.sav.fils.findIndex((x) => x.id === f.id); if (i >= 0) S.sav.fils[i] = f; } }
 
   /* ── les réglages du compte : le vendeur, Stripe, l'équipe ── */
+  // « Prêt à vendre ? » : ce qui est branché et ce qui manque, lu à l'instant, avec le chemin pour le régler
+  function blocPret() {
+    const pr = S.d.pret;
+    if (!pr) return '';
+    const ligne = (x) => '<li class="' + (x.fait ? 'ok' : x.groupe === 'vendre' ? 'panne' : 'info') + '"><span class="sante-etat">' + (x.fait ? 'Fait' : x.groupe === 'vendre' ? 'À faire' : 'Conseillé') + '</span><span class="sante-texte"><strong>' + esc(x.titre) + '</strong><span class="doux petit">' + esc(x.detail) + '</span>' +
+      (!x.fait && x.ou ? '<span><button type="button" class="lien" data-action="pret-aller" data-vue="' + esc(x.ou.vue) + '"' + (x.ou.ancre ? ' data-ancre="' + esc(x.ou.ancre) + '"' : '') + (x.ou.id ? ' data-id="' + esc(x.ou.id) + '"' : '') + (x.ou.onglet ? ' data-onglet="' + esc(x.ou.onglet) + '"' : '') + '>' + (x.ou.vue === 'reglages' ? 'Régler ici' : x.ou.vue === 'boutique' ? 'Ouvrir la boutique' : 'Voir') + '</button></span>' : '') + '</span></li>';
+    const vendre = pr.points.filter((x) => x.groupe === 'vendre'), equipe = pr.points.filter((x) => x.groupe === 'equipe');
+    const tete = pr.pret ? (pr.en_vente ? ['vert', 'Tout est branché, tu vends'] : ['vert', 'Tout est branché']) : ['rouge', pr.reste > 1 ? pr.reste + ' points à régler' : 'Un point à régler'];
+    return '<section class="carte-blanche" id="rg-pret"><div class="pi-titre"><h2>Prêt à vendre ?</h2><span class="pill ' + tete[0] + '">' + esc(tete[1]) + '</span></div>' +
+      '<p class="petit">' + (pr.pret ? (pr.en_vente ? 'Tout ce qu\'il faut pour vendre est en place, et ' + (pr.en_vente > 1 ? pr.en_vente + ' boutiques vendent' : 'une boutique vend') + '.' : pr.en_ligne ? 'Tout ce qu\'il faut pour vendre est en place. Il reste à ouvrir les ventes, dans l\'onglet Vente de la boutique.' : 'Tout ce qu\'il faut pour vendre est en place. Il reste à mettre une boutique en ligne, puis à ouvrir ses ventes.')
+        : 'Avant d\'ouvrir les ventes, il reste ' + (pr.reste > 1 ? pr.reste + ' points' : 'un point') + ' à régler. Chaque état est lu à l\'instant : recharge la page après un changement.') + (pr.essai ? ' <strong>La clé Stripe est une clé d\'essai</strong> : pour l\'instant, aucun paiement n\'est réel.' : '') + '</p>' +
+      '<h3 class="titre-bloc">Pour vendre</h3><ul class="sante-points">' + vendre.map(ligne).join('') + '</ul>' +
+      '<h3 class="titre-bloc">Pour que l\'équipe travaille</h3><ul class="sante-points">' + equipe.map(ligne).join('') + '</ul></section>';
+  }
   function vueReglages() {
     const v = S.d.vendeur || {}, st = S.d.stripe, m = S.d.moi;
     const champ = (n, label, val, attrs) => '<label class="champ"><span>' + label + '</span><input name="' + n + '" value="' + esc(val || '') + '"' + (attrs || '') + '></label>';
-    return '<div class="page reglages"><div class="page-tete"><h1>Réglages</h1><p class="doux">Ce qui vaut pour toutes tes boutiques.</p></div>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Le vendeur</h2><p class="doux">Il apparaît dans les mentions légales, les CGV et le formulaire de rétractation de chaque boutique.' + (v.source === 'tour' ? ' Repris de l\'identité de la tour : vérifie l\'adresse et le SIRET, puis enregistre.' : '') + '</p></div>' +
+    return '<div class="page reglages"><div class="page-tete"><h1>Réglages</h1><p class="doux">Ce qui vaut pour toutes tes boutiques.</p></div>' + blocPret() +
+      '<section class="carte-blanche" id="rg-vendeur"><div class="section-tete"><h2>Le vendeur</h2><p class="doux">Il apparaît dans les mentions légales, les CGV et le formulaire de rétractation de chaque boutique.' + (v.source === 'tour' ? ' Repris de l\'identité de la tour : vérifie l\'adresse et le SIRET, puis enregistre.' : '') + '</p></div>' +
       (S.d.vendeur_manque.length ? '<div class="alerte jaune">Il manque ' + esc(S.d.vendeur_manque.join(', ')) + '.</div>' : '') +
       '<form data-form="vendeur" class="formulaire"><div class="grille-2">' + champ('prenom', 'Prénom', v.prenom, ' autocomplete="given-name"') + champ('nom', 'Nom', v.nom, ' autocomplete="family-name"') + '</div>' +
       '<div class="grille-2"><label class="champ"><span>Forme</span><select name="forme"><option value="Entreprise individuelle (micro-entreprise)"' + (!/soci|sas|sarl|eurl/i.test(v.forme || '') ? ' selected' : '') + '>Entreprise individuelle (micro)</option><option value="Société"' + (/soci|sas|sarl|eurl/i.test(v.forme || '') ? ' selected' : '') + '>Société</option></select></label>' + champ('entreprise', 'Nom commercial ou société', v.entreprise) + '</div>' +
@@ -1256,20 +1270,20 @@
       '<div class="grille-3">' + champ('siret', 'SIRET', v.siret, ' inputmode="numeric" maxlength="17"') + champ('email', 'Email de contact', v.email, ' type="email"') + champ('telephone', 'Téléphone', v.telephone, ' type="tel"') + '</div>' +
       '<label class="champ"><span>TVA</span><select name="tva"><option value="franchise"' + (v.tva !== 'assujetti' ? ' selected' : '') + '>Franchise en base (TVA non applicable)</option><option value="assujetti"' + (v.tva === 'assujetti' ? ' selected' : '') + '>Assujetti à la TVA (prix TTC)</option></select></label>' +
       '<button class="btn noir" type="submit">Enregistrer le vendeur</button></form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Le paiement (Stripe)</h2><p class="doux">' + (st.branche ? 'Branché : ' + (st.source === 'tour' ? 'la clé Stripe de la tour' : 'ta clé') + ', mode ' + (st.mode === 'test' ? 'test' : 'réel') + ', se termine par ' + esc(st.fin) + '.' : 'Pas encore branché.') + '</p></div>' +
+      '<section class="carte-blanche" id="rg-stripe"><div class="section-tete"><h2>Le paiement (Stripe)</h2><p class="doux">' + (st.branche ? 'Branché : ' + (st.source === 'tour' ? 'la clé Stripe de la tour' : 'ta clé') + ', mode ' + (st.mode === 'test' ? 'test' : 'réel') + ', se termine par ' + esc(st.fin) + '.' : 'Pas encore branché.') + '</p></div>' +
       '<p class="petit doux">Conseil : un compte Stripe à part pour tes boutiques (dans Stripe, « Nouveau compte », même entreprise) garde tes ventes e-commerce séparées de Studio Novalem. Colle sa clé secrète (sk_…) ou une clé limitée (rk_…, droit « Checkout Sessions : écriture »). Une clé de test (sk_test_…) permet d\'essayer un achat sans être débité.</p>' +
       '<form data-form="stripe" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé Stripe</span><input name="cle" type="password" autocomplete="off" placeholder="sk_live_… ou rk_live_…"></label><button class="btn noir" type="submit">Brancher</button>' + (st.branche && st.source === 'compte' ? '<button class="btn fantome" type="button" data-action="stripe-retirer">Retirer ma clé</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude ? ' (branchée)' : ' (pas branchée : studio, Réglages, Connexions)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
+      '<section class="carte-blanche" id="rg-ia"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude ? ' (branchée)' : ' (pas branchée : studio, Réglages, Connexions)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
       '<form data-form="budget" class="formulaire ligne-form"><label class="champ"><span>Budget IA du jour</span><div class="avec-unite"><input name="budget_jour" type="number" min="0.05" max="' + esc(m.budget_max || 200) + '" step="0.5" value="' + esc(m.budget_jour) + '"><span>$</span></div><small>Dépensé aujourd\'hui : ' + usd(m.depense_jour || 0) + '. Partagé avec le studio vidéo.</small></label><button class="btn noir" type="submit">Enregistrer</button></form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Les pubs vidéo</h2><p class="doux">Kenza écrit trois pubs par boutique et fait le devis (environ 2 à 4 $). ' + (m.usine ? '' : 'L\'usine de montage n\'est pas branchée : les vidéos ne pourront pas être montées. ') + '</p></div>' +
+      '<section class="carte-blanche" id="rg-videos"><div class="section-tete"><h2>Les pubs vidéo</h2><p class="doux">Kenza écrit trois pubs par boutique et fait le devis (environ 2 à 4 $). ' + (m.usine ? '' : 'L\'usine de montage n\'est pas branchée : les vidéos ne pourront pas être montées. ') + '</p></div>' +
       '<label class="interrupteur"><input type="checkbox" data-videos-auto' + (m.videos_auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Préparer les pubs vidéo sans attendre mon accord (voix et musique, dans le budget du jour)</span></label></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
+      '<section class="carte-blanche" id="rg-cj"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
       '<p class="petit doux">Sur cjdropshipping.com : Mon CJ, Authorization, API, puis copie la valeur de la colonne « API Key ». La tour ne commande rien chez CJ : elle cherche et demande des devis de port.</p>' +
       '<form data-form="cj" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…"></label><button class="btn noir" type="submit">Brancher</button>' + (m.cj ? '<button class="btn fantome" type="button" data-action="cj-retirer">Retirer</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Les réseaux sociaux (upload-post)</h2><p class="doux">' + (m.uploadpost ? 'Branché, clé se terminant par ' + esc(m.uploadpost_fin || '') + ' : Yann peut publier les pubs sur tes comptes, boutique par boutique (onglet Réseaux de chaque boutique).' : 'Yann publie les pubs de tes boutiques sur TikTok, Instagram, YouTube et Facebook par upload-post : tu y relies tes comptes une fois, la tour ne voit jamais leurs mots de passe.') + '</p></div>' +
+      '<section class="carte-blanche" id="rg-reseaux"><div class="section-tete"><h2>Les réseaux sociaux (upload-post)</h2><p class="doux">' + (m.uploadpost ? 'Branché, clé se terminant par ' + esc(m.uploadpost_fin || '') + ' : Yann peut publier les pubs sur tes comptes, boutique par boutique (onglet Réseaux de chaque boutique).' : 'Yann publie les pubs de tes boutiques sur TikTok, Instagram, YouTube et Facebook par upload-post : tu y relies tes comptes une fois, la tour ne voit jamais leurs mots de passe.') + '</p></div>' +
       '<p class="petit doux">Sur upload-post.com : crée un compte, ouvre « API Keys », copie ta clé et colle-la ici (c\'est la même clé que celle du studio vidéo). Leur offre gratuite suffit pour commencer : le nombre d\'envois par mois y est limité, et un envoi du Comptoir = une pub sur tous tes réseaux à la fois.</p>' +
       '<form data-form="uploadpost" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé upload-post</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API upload-post"></label><button class="btn noir" type="submit">Brancher</button>' + (m.uploadpost ? '<button class="btn fantome" type="button" data-action="uploadpost-retirer">Retirer</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche"><div class="section-tete"><h2>Les boutiques en ligne</h2><p class="doux">Elles vivent sur ' + esc(S.d.hote || 'un projet Vercel public à part (créé à la première mise en ligne)') + ', une adresse par boutique (/b/nom/). Un domaine à toi se branche dans Vercel sur ce projet.</p></div></section></div>';
+      '<section class="carte-blanche" id="rg-boutiques"><div class="section-tete"><h2>Les boutiques en ligne</h2><p class="doux">Elles vivent sur ' + esc(S.d.hote || 'un projet Vercel public à part (créé à la première mise en ligne)') + ', une adresse par boutique (/b/nom/). Un domaine à toi se branche dans Vercel sur ce projet.</p></div></section></div>';
   }
   async function enregistrerVendeur(f) {
     const v = {}; ['prenom', 'nom', 'forme', 'entreprise', 'adresse', 'cp', 'ville', 'pays', 'siret', 'email', 'telephone', 'tva'].forEach((k) => { v[k] = f[k].value.trim(); });
@@ -1548,6 +1562,15 @@
       return;
     }
     if (act === 'registres-annee') { a.disabled = true; return chargerRegistres(Number(a.dataset.annee)); }
+    // « Prêt à vendre ? » : aller au réglage (une section de la page, une boutique et son onglet, le Pilotage)
+    if (act === 'pret-aller') {
+      const d = a.dataset, viser = (id) => { const z = id && document.getElementById(id); if (z) { z.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); const champ = z.querySelector('input, select, button'); if (champ) champ.focus({ preventScroll: true }); } };
+      if (d.vue === 'reglages') return viser(d.ancre);
+      if (d.vue === 'boutique') { if (d.onglet) S.onglet = d.onglet; location.hash = '#/b/' + d.id; return; }
+      location.hash = '#/' + d.vue;
+      if (d.ancre) { let n = 0; const attendre = setInterval(() => { if (document.getElementById(d.ancre) || ++n > 40) { clearInterval(attendre); viser(d.ancre); } }, 150); }
+      return;
+    }
     if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
     if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
     if (act === 'appro-payer') {
