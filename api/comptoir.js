@@ -338,8 +338,10 @@ async function lecture(req, res, db, q) {
     }
   }
   if (q.op === 'boutique') {
-    const b = await maBoutique(db, c, q.id);
+    let b = await maBoutique(db, c, q.id);
     if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    // des logos d'un ancien gabarit (fichiers illisibles) : redessinés à l'ouverture, sans repasser par fal
+    b = await CH.reparerLogos(db, c, b).catch(() => b);
     return json(res, 200, { boutique: await vue(db, c, b) });
   }
   if (q.op === 'apercu') {
@@ -352,8 +354,9 @@ async function lecture(req, res, db, q) {
     return json(res, 200, { html: VT.rendrePage(b, ctx, String(q.page || 'accueil')) });
   }
   if (q.op === 'dossier') {
-    const b = await maBoutique(db, c, q.id);
+    let b = await maBoutique(db, c, q.id);
     if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    b = await CH.reparerLogos(db, c, b).catch(() => b);
     const liens = await IM.liens(LV.chemins(b), 6 * 3600).catch(() => ({}));
     return json(res, 200, { html: LV.rendre(b, { liens, urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f) }) });
   }

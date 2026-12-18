@@ -439,6 +439,8 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .logo-carte.choisi { border-color: var(--vert); box-shadow: 0 0 0 3px var(--vert-pale); }
 .logo-planche { height: 132px; display: grid; place-items: center; padding: 20px; border-bottom: 1px solid var(--ligne); }
 .logo-planche img { max-width: 100%; max-height: 72px; }
+.logo-icones { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding: 12px 12px 0; }
+.logo-icones span { flex-basis: 100%; }
 .logo-infos { display: grid; gap: 6px; justify-items: start; padding: 12px; }
 .logo-fichiers { font-size: 12px; }
 .logo-fichiers a { color: var(--bleu); }
@@ -800,7 +802,9 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
 /* ── la coquille ── */
 .coque { min-height: 100vh; }
 .rail { position: fixed; inset: 0 auto 0 0; z-index: 30; width: var(--rail); display: flex; flex-direction: column; gap: 14px; padding: 16px 12px 12px; background: var(--surface); border-right: 1px solid var(--ligne); overflow-y: auto; scrollbar-width: thin; }
-.scene { margin-left: var(--rail); min-width: 0; min-height: 100vh; }
+/* la salle : tout l'écran à côté du rail. (Elle s'est appelée .scene, le nom des plans d'une vidéo : leurs règles,
+   dont « .scene img », s'appliquaient alors à toutes les images de l'application.) */
+.salle { margin-left: var(--rail); min-width: 0; min-height: 100vh; }
 .marque { display: flex; align-items: center; gap: 10px; padding: 4px 8px 8px; font-size: 15.5px; font-weight: 680; letter-spacing: -.02em; text-decoration: none; }
 .logo-signe { background: var(--accent); }
 .logo-signe::after { background: var(--sur-accent); }
@@ -1152,7 +1156,7 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
   .rail { width: min(292px, 86vw); transform: translateX(-102%); transition: transform .24s cubic-bezier(.2, .8, .2, 1); box-shadow: var(--ombre-forte); padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
   .coque.menu-ouvert .rail { transform: none; }
   .coque.menu-ouvert .voile-rail { display: block; position: fixed; inset: 0; z-index: 29; background: var(--voile); animation: apparait .15s ease-out; }
-  .scene { padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
+  .salle { padding-bottom: calc(58px + env(safe-area-inset-bottom)); }
   .barre { padding: 0 14px; }
   .bouton-menu { display: inline-flex; margin-left: -6px; }
   .barre-sous { display: none; }
