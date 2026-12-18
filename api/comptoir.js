@@ -28,6 +28,10 @@ const AG = require('../lib/comptoir/agents');
 const LV = require('../lib/comptoir/livrables');
 const RD = require('../lib/comptoir/radar');
 const CJ = require('../lib/comptoir/cj');
+const CAT = require('../lib/comptoir/catalogue');
+const PRET = require('../lib/comptoir/pret');
+const BT = require('../lib/comptoir/battement');
+const E = require('../lib/comptoir/economie');
 const CRO = require('../lib/comptoir/equipe/croissance');
 const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
@@ -236,14 +240,93 @@ async function lecture(req, res, db, q) {
     const reelles = cmd.filter((x) => !x.test && ['remboursee', 'annulee'].indexOf(x.statut) < 0);
     const trente = Date.now() - 30 * 86400000;
     return json(res, 200, {
-      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, uploadpost: RX.connecte(c), uploadpost_fin: ((c.secrets || {}).uploadpost || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
+      moi: { id: c.id, prenom: c.prenom, louis: C.estLouis(c), budget_jour: C.reglagesDe(c).budget_jour, budget_max: C.BUDGET_MAX, depense_jour: (((c.couts || {}).jours || {})[C.jourDe(c)]) || 0, qualite: C.reglagesDe(c).qualite, claude: !!((c.secrets || {}).claude), claude_etat: PRET.etatClaude(c).etat, claude_fin: ((c.secrets || {}).claude || {}).fin || null, catalogue_fr: CAT.traductionAllumee(c), selection: CAT.selectionDe(c).length, fal: !!((c.secrets || {}).fal), cj: CJ.branche(c), cj_fin: ((c.secrets || {}).cj || {}).fin || null, uploadpost: RX.connecte(c), uploadpost_fin: ((c.secrets || {}).uploadpost || {}).fin || null, videos_auto: !!(c.reglages || {}).comptoir_videos_auto, usine: G.branche() },
       poles: K.POLES,
       boutiques: liste.map((b) => K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, commandes: cmd.filter((x) => x.boutique_id === b.id).length })),
       chiffres: { ventes_30j: K.arrondi(reelles.filter((x) => Date.parse(x.created_at) > trente).reduce((s2, x) => s2 + Number(x.montant || 0), 0)), commandes_30j: reelles.filter((x) => Date.parse(x.created_at) > trente).length, a_preparer: cmd.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, messages: nm, retractations: nr },
       stripe: etatStripe(c), vendeur, vendeur_manque: L.manques(vendeur), hote: pub.hote || null,
-      pret: await require('../lib/comptoir/pret').points(db, c, { vendeur, boutiques: liste }).catch(() => null),
+      pret: await PRET.points(db, c, { vendeur, boutiques: liste }).catch(() => null),
+      chaine: await BT.etat(db).then((x) => (x && x.connu ? { connu: true, arretee: !!x.arretee, en_panne: x.en_panne || 0, age_min: x.age_min, services: x.services.length } : { connu: false })).catch(() => ({ connu: false })),
       equipe: K.EQUIPE, etapes: K.ETAPES, pays: K.PAYS, statuts: K.STATUTS, statuts_commande: K.STATUTS_COMMANDE, directions: directions()
     });
+  }
+  // Le tableau de bord : où en est Louis (le démarrage), le circuit d'une vente avec ses compteurs, les chiffres des
+  // trente derniers jours face aux trente précédents, ce qui l'attend, ses sites, et ce que l'équipe vient de faire
+  if (q.op === 'tableau') {
+    const vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
+    const fuseau = C.reglagesDe(c).fuseau;
+    const liste = await db.select('hq_boutiques', { eq: { createur_id: c.id }, not_in: { statut: ['archivee'] }, order: ['updated_at.desc'], limit: 100 });
+    const [b30, b90, battement, pret, pub] = await Promise.all([PI.bilan(db, c, { jours: 30, vendeur, fuseau }), PI.bilan(db, c, { jours: 90, vendeur, fuseau }), BT.etat(db).catch(() => null), PRET.points(db, c, { vendeur, boutiques: liste }).catch(() => null), PUB.lireEtat(db).catch(() => ({}))]);
+    const alertes = await PI.alertes(db, c, { vendeur, fuseau, bilan: b30, battement }).catch(() => []);
+    const cmd = await db.select('hq_commandes', { eq: { createur_id: c.id }, order: ['created_at.desc'], limit: 300, select: 'id,numero,boutique_id,statut,montant,test,created_at' }).catch(() => []);
+    const nm = await db.count('hq_comptoir_messages', { eq: { createur_id: c.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
+    const nr = await db.count('hq_comptoir_retractations', { eq: { createur_id: c.id, statut: 'recue' } }).catch(() => 0);
+    const idees = await db.count('hq_comptoir_idees', { eq: { createur_id: c.id, statut: 'fait' } }).catch(() => 0);
+    const liens = await IM.liens(liste.map((b) => K.resume(b).image).filter(Boolean), 6 * 3600).catch(() => ({}));
+    // les trente jours d'avant, pour dire si ça monte ou si ça baisse
+    const avant = b90.serie.slice(Math.max(0, b90.serie.length - 60), Math.max(0, b90.serie.length - 30)).reduce((t, j) => ({ ca: t.ca + j.ca, commandes: t.commandes + j.commandes, marge: t.marge + j.marge }), { ca: 0, commandes: 0, marge: 0 });
+    const reelles = cmd.filter((x) => !x.test);
+    const parB = new Map(b30.boutiques.map((x) => [x.id, x]));
+    const nomDe = (b) => (b.marque || {}).nom || b.nom || 'Nouveau site';
+    const ec = PRET.etatClaude(c);
+    const fait = (id) => !!(pret && (pret.points.find((x) => x.id === id) || {}).fait);
+    // ce que l'équipe vient de faire : les missions des sites, les commandes
+    const activite = [];
+    for (const b of liste) {
+      const ch = b.chaine || {};
+      K.ETAPES.forEach((e) => { const x = ch[e.id]; if (x && x.le && ['fait', 'en_cours', 'erreur', 'bloque'].indexOf(x.etat) >= 0) activite.push({ le: x.le, type: x.etat === 'fait' ? 'mission' : x.etat === 'en_cours' ? 'en_cours' : 'arret', agent: e.agent, titre: e.nom, detail: court(x.note || x.erreur || '', 150), site: nomDe(b), lien: '#/b/' + b.id }); });
+    }
+    reelles.slice(0, 12).forEach((x) => { const b = liste.find((y) => y.id === x.boutique_id); activite.push({ le: x.created_at, type: 'commande', agent: null, titre: 'Commande ' + (x.numero || x.id), detail: K.arrondi(Number(x.montant) || 0).toFixed(2).replace('.', ',') + ' €', site: b ? nomDe(b) : '', lien: '#/commandes' }); });
+    activite.sort((x, y) => Date.parse(y.le) - Date.parse(x.le));
+    return json(res, 200, {
+      moi: { prenom: c.prenom },
+      demarrage: {
+        etapes: [
+          { id: 'ia', fait: ec.ok, etat: ec.etat, detail: ec.detail },
+          { id: 'fournisseur', fait: CJ.branche(c) },
+          { id: 'produit', fait: liste.length > 0 },
+          { id: 'vendre', fait: fait('vendeur') && fait('stripe'), manque: (pret ? pret.points : []).filter((x) => x.groupe === 'vendre' && !x.fait && ['vendeur', 'stripe', 'emails', 'hebergement'].indexOf(x.id) >= 0).map((x) => x.titre) },
+          { id: 'ouvrir', fait: !!(pret && pret.en_vente > 0) }
+        ]
+      },
+      circuit: {
+        produits: { gardes: CAT.selectionDe(c).length, idees }, sites: { total: liste.length, fabrication: liste.filter((b) => b.statut === 'fabrication').length, en_ligne: liste.filter((b) => b.statut === 'en_ligne').length, en_vente: pret ? pret.en_vente : 0 },
+        paiements: { commandes: b30.total.commandes, ca: b30.total.ca, essai: !!(pret && pret.essai) }, fournisseur: { a_passer: reelles.filter((x) => x.statut === 'payee' || x.statut === 'preparation').length, branche: CJ.branche(c) },
+        livraison: { en_route: reelles.filter((x) => x.statut === 'expediee').length, livrees: reelles.filter((x) => x.statut === 'livree').length }, service: { messages: nm, retractations: nr }
+      },
+      chiffres: { jours: 30, total: b30.total, avant: { ca: K.arrondi(avant.ca), commandes: avant.commandes, marge: K.arrondi(avant.marge) }, serie: b30.serie },
+      alertes: alertes.slice(0, 6), alertes_total: alertes.length, battement,
+      sites: liste.slice(0, 12).map((b) => { const t = parB.get(b.id) || {}; return K.resume(b, { image_url: liens[K.resume(b).image] || null, url: b.statut === 'en_ligne' ? PUB.url(pub, b) : null, ca: t.ca || 0, commandes: t.commandes || 0, vues: t.vues || 0, gamme: (((b.source || {}).cj) || {}).gamme || null }); }),
+      activite: activite.slice(0, 14), pret: pret ? { pret: pret.pret, reste: pret.reste, reste_noms: pret.reste_noms } : null
+    });
+  }
+  // Le catalogue : une page de produits du fournisseur, chiffrés (ou la sélection gardée par Louis)
+  if (q.op === 'catalogue') {
+    const vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
+    const assujetti = (vendeur || {}).tva === 'assujetti';
+    const base = { univers: CAT.UNIVERS.map((u) => ({ cle: u.cle, nom: u.nom })), gammes: CAT.GAMMES, pays: CAT.PAYS, tris: CAT.TRIS, traduction: CAT.traductionAllumee(c), claude: PRET.etatClaude(c).etat, selection: CAT.selectionDe(c).length };
+    if (q.vue === 'selection') return json(res, 200, Object.assign(base, { branche: CJ.branche(c), filtres: { vue: 'selection' }, produits: await CAT.selection(db, c, { assujetti }), total: CAT.selectionDe(c).length, page: 1, pages: 1, rayons: [] }));
+    if (!CJ.branche(c)) return json(res, 200, Object.assign(base, { branche: false, produits: [], total: 0, page: 1, pages: 1, rayons: [], filtres: CAT.filtres(q) }));
+    try {
+      // la recherche de Louis, en anglais pour le fournisseur (seulement s'il a allumé la traduction ; sinon telle quelle)
+      let qEn = null;
+      if (q.q && base.traduction) qEn = (await CAT.enAnglais(db, c, q.q).catch(() => ({ en: null }))).en;
+      const r = await CAT.chercher(db, c, q, { assujetti, selection: CAT.selectionDe(c), noms: await CAT.nomsConnus(db), q_en: qEn });
+      return json(res, 200, Object.assign(base, r, { q_en: qEn }));
+    } catch (e) {
+      if (!(e instanceof CJ.ErreurCj)) throw e;
+      return json(res, e.code === 'limite' || e.code === 'occupe' ? 429 : 502, { erreur: e.code === 'cle' || e.code === 'jeton' ? 'Le fournisseur refuse ta clé : recolle-la dans Réglages.' : e.message, code: e.code });
+    }
+  }
+  if (q.op === 'catalogue_fiche') {
+    if (!CJ.branche(c)) return json(res, 400, { erreur: 'Branche d\'abord ton fournisseur (Réglages).' });
+    const vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
+    try {
+      return json(res, 200, { fiche: await CAT.detail(db, c, q.pid, { assujetti: (vendeur || {}).tva === 'assujetti', selection: CAT.selectionDe(c), noms: await CAT.nomsConnus(db), ce: q.ce === '1' ? true : q.ce === '0' ? false : null }), gammes: CAT.GAMMES });
+    } catch (e) {
+      if (!(e instanceof CJ.ErreurCj)) throw e;
+      return json(res, e.code === 'disparu' ? 404 : e.code === 'limite' || e.code === 'occupe' ? 429 : 502, { erreur: e.message, code: e.code });
+    }
   }
   if (q.op === 'boutique') {
     const b = await maBoutique(db, c, q.id);
@@ -485,6 +568,47 @@ async function action(req, res, db, e) {
   let c = s.createur;
   if (!K.ouvert(c)) return json(res, 403, { erreur: 'Le Comptoir n\'est pas ouvert sur ce compte : demande à Louis.' });
 
+  // Le catalogue : créer le site d'un produit, garder une fiche, allumer les noms en français, traduire une page
+  if (op === 'catalogue_lancer') {
+    const vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
+    let r;
+    try { r = await CAT.lancer(db, c, e, { assujetti: (vendeur || {}).tva === 'assujetti' }); }
+    catch (x) { if (!(x instanceof CJ.ErreurCj)) throw x; return json(res, 502, { erreur: x.message }); }
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, gamme: r.gamme, prix_vise: r.prix_vise, boutique: await vue(db, c, r.boutique) });
+  }
+  if (op === 'catalogue_garder') {
+    const r = await CAT.garder(db, c, e);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, selection: r.selection.length });
+  }
+  if (op === 'catalogue_fr') {
+    const reglages = Object.assign({}, c.reglages || {}, { comptoir_catalogue_fr: e.oui === true });
+    await db.update('hq_createurs', { reglages, journal: C.ligneJournal(c, e.oui === true ? 'Catalogue : noms en français allumés (Comptoir)' : 'Catalogue : noms en français éteints (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, traduction: e.oui === true });
+  }
+  if (op === 'catalogue_noms') {
+    try {
+      const r = await CAT.traduire(db, c, e.produits);
+      if (r.erreur) return json(res, 400, { erreur: r.erreur });
+      return json(res, 200, { ok: true, noms: r.noms, cout: r.cout });
+    } catch (x) {
+      if (!(x instanceof CL.ErreurStudio)) throw x;
+      return json(res, 409, { erreur: x.message, code: x.code });
+    }
+  }
+  // La clé Claude du compte, recollée depuis le Comptoir (la même que celle du studio : essayée, puis chiffrée)
+  if (op === 'cle_claude') {
+    const r = await CL.essayerCle(e.cle);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    const secrets = Object.assign({}, c.secrets || {}, { claude: Object.assign(SEC.chiffrer(r.cle, 'claude:' + c.id), { etat: r.credit === false ? 'credit' : 'ok', message: r.avertissement || null, espace: r.espace || null, porteur: !!r.porteur }) });
+    await db.update('hq_createurs', { secrets, journal: C.ligneJournal(c, 'Clé Claude branchée (Comptoir)', 'se termine par ' + r.cle.slice(-4)), updated_at: iso() }, { eq: { id: c.id } });
+    c = await db.one('hq_createurs', { eq: { id: c.id } });
+    // les recherches du radar arrêtées par l'ancienne clé repartent toutes seules
+    const arretees = (await db.select('hq_comptoir_idees', { eq: { createur_id: c.id, statut: 'erreur' }, select: 'id,erreur', limit: 20 }).catch(() => [])).filter((x) => /^Claude refuse/.test(String(x.erreur || ''))).map((x) => x.id);
+    if (arretees.length) await db.update('hq_comptoir_idees', { statut: 'attente', erreur: null, essais: 0, updated_at: iso() }, { in: { id: arretees } }).catch(() => null);
+    return json(res, 200, { ok: true, claude_etat: PRET.etatClaude(c).etat, claude_fin: r.cle.slice(-4), avertissement: r.avertissement || null });
+  }
   if (op === 'creer') {
     const r = await CH.creer(db, c, e);
     if (r.erreur) return json(res, 400, { erreur: r.erreur });

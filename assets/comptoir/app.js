@@ -17,7 +17,7 @@
   const arrondi = (x) => Math.round(Number(x) * 100) / 100;
 
   const S = {
-    etat: null, d: null, vue: 'boutiques', sel: null, b: null, onglet: 'dossier', sale: false,
+    etat: null, d: null, vue: 'accueil', sel: null, tb: null, tbEtape: null, cat: null, gammes: null, b: null, onglet: 'dossier', sale: false,
     apercu: { page: 'accueil', appareil: matchMedia('(max-width: 820px)').matches ? 'mobile' : 'ordi', signature: null, html: false },
     pompe: null, veille: null, commandes: null, messages: null, cmd: null, photos: [], creation: false
   };
@@ -70,13 +70,19 @@
   }
   async function charger() { S.d = await lire('accueil'); }
   function route() {
-    const h = location.hash.replace(/^#\/?/, '');
+    const h = location.hash.replace(/^#\/?/, '').split('?')[0];
     const m = h.match(/^b\/(\d+)/);
+    fermerMenu();
     if (m) { S.vue = 'boutiques'; choisir(Number(m[1])); }
     else if (h === 'nouvelle') { S.vue = 'boutiques'; choisir('nouvelle'); }
-    else if (h === 'commandes' || h === 'messages' || h === 'reglages' || h === 'radar' || h === 'pilotage') { S.vue = h; arreterPompe(); rendreVue(); }
-    else { S.vue = 'boutiques'; const enCours = S.d && S.d.boutiques[0]; choisir(enCours ? enCours.id : 'nouvelle', true); }
-    $$('.nav a').forEach((a) => a.classList.toggle('actif', a.dataset.vue === S.vue));
+    else if (['commandes', 'messages', 'reglages', 'radar', 'pilotage', 'catalogue', 'sites'].indexOf(h) >= 0) { S.vue = h; S.sel = null; arreterPompe(); rendreVue(); }
+    else { S.vue = 'accueil'; S.sel = null; arreterPompe(); rendreVue(); }
+    marquerMenu();
+  }
+  function marquerMenu() {
+    const actif = S.vue === 'boutiques' ? 'sites' : S.vue;
+    $$('[data-vue]').forEach((a) => { if (a.matches('.menu-lien, .onglet-bas')) { const oui = a.dataset.vue === actif; a.classList.toggle('actif', oui); if (oui) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); } });
+    majTitre();
   }
   window.addEventListener('hashchange', () => { if (S.etat && S.etat.ouvert) route(); });
 
@@ -84,7 +90,7 @@
     const app = $('#app');
     if (!S.etat || !S.etat.connecte) { app.innerHTML = vueConnexion(); return; }
     if (!S.etat.ouvert) { app.innerHTML = '<div class="plein-centre"><div class="carte-seule"><div class="logo">Comptoir</div><p>Le Comptoir n\'est pas ouvert sur ce compte. Demande à Louis.</p><button class="btn" data-action="deconnexion">Changer de compte</button></div></div>'; return; }
-    app.innerHTML = coquille() + '<main id="vue"></main>';
+    app.innerHTML = coquille();
     route();
   }
 
@@ -97,32 +103,49 @@
       '<button class="btn noir grand" type="submit">Entrer</button><p class="erreur" hidden></p></form></div>';
   }
 
-  /* ── la barre du haut ── */
-  function coquille() {
+  /* ── la coquille : le rail à gauche, la barre en haut, les onglets en bas sur un téléphone ── */
+  function railHtml() {
     const d = S.d, c = d.chiffres;
     const reste = d.pret ? d.pret.reste : (d.vendeur_manque.length || !d.stripe.branche ? 1 : 0);
-    return '<header class="barre"><a class="logo" href="#/" aria-label="Comptoir, accueil"><span class="logo-signe" aria-hidden="true"></span>Comptoir</a>' +
-      '<nav class="nav" aria-label="Sections"><a href="#/" data-vue="boutiques">Boutiques</a><a href="#/radar" data-vue="radar">Radar</a>' +
-      '<a href="#/commandes" data-vue="commandes">Commandes' + (c.a_preparer ? ' <span class="compte">' + c.a_preparer + '</span>' : '') + (c.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + c.retractations + '</span>' : '') + '</a>' +
-      '<a href="#/messages" data-vue="messages">Messages' + (c.messages ? ' <span class="compte">' + c.messages + '</span>' : '') + '</a>' +
-      '<a href="#/pilotage" data-vue="pilotage">Pilotage</a>' +
-      '<a href="#/reglages" data-vue="reglages">Réglages' + (reste ? ' <span class="compte rouge" title="' + (reste > 1 ? reste + ' points à régler avant de vendre' : 'Un point à régler avant de vendre') + '">' + reste + '</span>' : '') + '</a></nav>' +
-      '<div class="kpis"><div class="kpi"><span>Ventes 30 j</span><strong>' + eur(c.ventes_30j) + '</strong></div><div class="kpi"><span>Commandes 30 j</span><strong>' + c.commandes_30j + '</strong></div></div>' +
-      '<a class="btn noir" href="#/nouvelle"><span aria-hidden="true">+</span> Nouvelle boutique</a>' +
-      '<button class="btn fantome icone" data-action="deconnexion" title="Se déconnecter" aria-label="Se déconnecter"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/></svg></button></header>';
+    const nb = (n, cls, titre) => (n ? '<span class="compte' + (cls ? ' ' + cls : '') + '"' + (titre ? ' title="' + esc(titre) + '"' : '') + '>' + n + '</span>' : '');
+    const lien = (vue, href, icone, nom, extra) => '<a class="menu-lien" href="' + href + '" data-vue="' + vue + '">' + ic(icone) + '<span class="menu-nom">' + nom + '</span>' + (extra || '') + '</a>';
+    return '<a class="marque" href="#/" aria-label="Le Comptoir, accueil"><span class="logo-signe" aria-hidden="true"></span><span>Le Comptoir</span></a>' +
+      '<nav class="menu" aria-label="Sections">' + lien('accueil', '#/', 'accueil', 'Accueil') +
+      '<p class="menu-titre">Vendre</p>' + lien('catalogue', '#/catalogue', 'catalogue', 'Catalogue', d.moi.selection ? '<span class="compte discret" title="Produits gardés dans ta sélection">' + d.moi.selection + '</span>' : '') +
+      lien('sites', '#/sites', 'sites', 'Sites', d.boutiques.length ? '<span class="compte discret">' + d.boutiques.length + '</span>' : '') + lien('radar', '#/radar', 'radar', 'Radar') +
+      '<p class="menu-titre">Suivre</p>' + lien('commandes', '#/commandes', 'commandes', 'Commandes', nb(c.a_preparer, '', 'Commandes à préparer') + nb(c.retractations, 'rouge', 'Rétractations à traiter')) +
+      lien('messages', '#/messages', 'messages', 'Service client', nb(c.messages, '', 'Messages à traiter')) + lien('pilotage', '#/pilotage', 'chiffres', 'Chiffres') + '</nav>' +
+      '<div class="rail-bas">' + lien('reglages', '#/reglages', 'reglages', 'Réglages', nb(reste, 'rouge', reste > 1 ? reste + ' points à régler avant de vendre' : 'Un point à régler avant de vendre')) +
+      '<a class="pouls" href="#/pilotage" title="L\'état de la chaîne qui fait tourner tes sites">' + poulsHtml() + '</a>' +
+      '<div class="rail-compte"><span class="rail-avatar" aria-hidden="true">' + esc(String(d.moi.prenom || '?').charAt(0).toUpperCase()) + '</span><span class="ellipse rail-prenom">' + esc(d.moi.prenom || '') + '</span>' +
+      '<button class="btn fantome icone" data-action="theme" title="' + (themeNuit() ? 'Passer au jour' : 'Passer à la nuit') + '" aria-label="' + (themeNuit() ? 'Passer au jour' : 'Passer à la nuit') + '">' + ic(themeNuit() ? 'soleil' : 'lune') + '</button>' +
+      '<button class="btn fantome icone" data-action="deconnexion" title="Se déconnecter" aria-label="Se déconnecter">' + ic('sortir') + '</button></div>' +
+      '<a class="rail-tour" href="/">' + ic('tour') + 'Retour à la tour</a></div>';
   }
-  function majCoquille() { const h = $('.barre'); if (h && S.d) { const n = document.createElement('div'); n.innerHTML = coquille(); h.replaceWith(n.firstChild); $$('.nav a').forEach((a) => a.classList.toggle('actif', a.dataset.vue === S.vue)); } }
+  function coquille() {
+    const onglet = (vue, href, icone, nom) => '<a class="onglet-bas" href="' + href + '" data-vue="' + vue + '">' + ic(icone) + '<span>' + nom + '</span></a>';
+    return '<div class="coque"><aside class="rail" id="rail" aria-label="Le Comptoir">' + railHtml() + '</aside><div class="voile-rail" data-action="menu-fermer" aria-hidden="true"></div>' +
+      '<div class="scene"><header class="barre"><button class="btn fantome icone bouton-menu" data-action="menu" aria-label="Ouvrir le menu">' + ic('menu') + '</button><div class="barre-titre" id="barre-titre"></div>' +
+      '<a class="btn noir barre-nouveau" href="#/catalogue">' + ic('plus') + '<span>Nouveau site</span></a></header><main id="vue"></main></div>' +
+      '<nav class="onglets-bas" aria-label="Sections principales">' + onglet('accueil', '#/', 'accueil', 'Accueil') + onglet('catalogue', '#/catalogue', 'catalogue', 'Catalogue') + onglet('sites', '#/sites', 'sites', 'Sites') + onglet('commandes', '#/commandes', 'commandes', 'Commandes') +
+      '<button type="button" class="onglet-bas" data-action="menu">' + ic('menu') + '<span>Menu</span></button></nav></div>';
+  }
+  function majCoquille() { const r = $('#rail'); if (r && S.d) { r.innerHTML = railHtml(); marquerMenu(); } }
 
   function rendreVue() {
     const v = $('#vue');
     if (!v) return;
+    v.scrollTop = 0; window.scrollTo(0, 0);
+    majTitre();
     if (S.vue === 'commandes') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Commandes</h1><p class="doux">Les paiements reçus sur toutes les boutiques. Marque l\'expédition avec le suivi : le client reçoit l\'email.</p></div><div id="retractations" hidden></div><div id="commandes" class="carte-blanche"><div class="chargement">Chargement…</div></div></div><aside id="tiroir" class="tiroir" hidden></aside>'; chargerCommandes(); return; }
     if (S.vue === 'messages') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Messages</h1><p class="doux">Le service client de tes boutiques. Alma lit chaque message, retrouve la commande et prépare la réponse avec les faits sous les yeux : tu relis, tu envoies.</p></div><div id="messages" class="carte-blanche"><div class="chargement">Chargement…</div></div></div>'; S.filOuvert = null; S.fil = null; chargerMessages(); return; }
     if (S.vue === 'pilotage') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Pilotage</h1><p class="doux">Les vrais chiffres de tes boutiques : ce que les clients ont payé, ce que le fournisseur et le paiement ont coûté, la pub que tu notes. Et ce qui t\'attend aujourd\'hui.</p></div><div id="pilotage" class="pilotage"><div class="chargement">Chargement…</div></div></div>'; chargerPilotage(); return; }
     if (S.vue === 'reglages') { v.innerHTML = vueReglages(); return; }
     if (S.vue === 'radar') { v.innerHTML = vueRadar(); chargerRadar(); return; }
-    v.innerHTML = '<div class="atelier"><aside class="liste" id="liste" aria-label="Tes boutiques"></aside><section class="detail" id="detail"></section></div>';
-    majListe();
+    if (S.vue === 'accueil') { v.innerHTML = vueAccueil(); if (S.tb) rendreTableau(); chargerTableau(); return; }
+    if (S.vue === 'catalogue') { v.innerHTML = vueCatalogue(); if (S.cat.d) rendreCatalogue(); chargerCatalogue(true); return; }
+    if (S.vue === 'sites') { v.innerHTML = vueSites(); if (!S.tb) chargerTableau().then(() => { if (S.vue === 'sites' && S.tb) $('#vue').innerHTML = vueSites(); }); return; }
+    v.innerHTML = '<div class="atelier"><section class="detail" id="detail"></section></div>';
     majDetail();
   }
 
@@ -148,7 +171,7 @@
     if (remplace && id !== 'nouvelle' && location.hash !== '#/b/' + id) { history.replaceState(null, '', '#/b/' + id); }
     const change = S.sel !== id;
     S.sel = id;
-    if (!$('#detail') || !$('#liste')) rendreVue();
+    if (!$('#detail')) rendreVue();
     if (change) { arreterPompe(); S.b = null; S.sale = false; S.apercu.signature = null; S.apercu.page = 'accueil'; }
     majListe();
     if (id === 'nouvelle') { majDetail(); return; }
@@ -256,6 +279,7 @@
     majApercu();
   }
   function appliquer(b, force) {
+    setTimeout(majTitre, 0);
     const avant = S.b;
     S.b = b;
     // la ligne de la liste suit
@@ -1294,12 +1318,13 @@
       '<section class="carte-blanche" id="rg-stripe"><div class="section-tete"><h2>Le paiement (Stripe)</h2><p class="doux">' + (st.branche ? 'Branché : ' + (st.source === 'tour' ? 'la clé Stripe de la tour' : 'ta clé') + ', mode ' + (st.mode === 'test' ? 'test' : 'réel') + ', se termine par ' + esc(st.fin) + '.' : 'Pas encore branché.') + '</p></div>' +
       '<p class="petit doux">Conseil : un compte Stripe à part pour tes boutiques (dans Stripe, « Nouveau compte », même entreprise) garde tes ventes e-commerce séparées de Studio Novalem. Colle sa clé secrète (sk_…) ou une clé limitée (rk_…, droit « Checkout Sessions : écriture »). Une clé de test (sk_test_…) permet d\'essayer un achat sans être débité.</p>' +
       '<form data-form="stripe" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé Stripe</span><input name="cle" type="password" autocomplete="off" placeholder="sk_live_… ou rk_live_…"></label><button class="btn noir" type="submit">Brancher</button>' + (st.branche && st.source === 'compte' ? '<button class="btn fantome" type="button" data-action="stripe-retirer">Retirer ma clé</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche" id="rg-ia"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude ? ' (branchée)' : ' (pas branchée : studio, Réglages, Connexions)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
+      '<section class="carte-blanche" id="rg-ia"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude_etat === 'ok' ? ' (branchée)' : m.claude_etat === 'refusee' ? ' (refusée par Claude : recolle-la ci-dessous)' : m.claude_etat === 'credit' ? ' (plus de crédit sur ton compte Claude)' : ' (pas branchée : colle-la ci-dessous)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
+      '<form data-form="tb-cle-claude" class="formulaire ligne-form"><label class="champ"><span>Clé Claude' + (m.claude_etat === 'ok' ? ' <em class="doux">branchée' + (m.claude_fin ? ', se termine par ' + esc(m.claude_fin) : '') + '</em>' : m.claude_etat === 'refusee' ? ' <em class="rouge-texte">refusée par Claude : à recoller</em>' : m.claude_etat === 'credit' ? ' <em class="rouge-texte">plus de crédit</em>' : ' <em class="rouge-texte">pas branchée</em>') + '</span><input name="cle" type="password" autocomplete="off" placeholder="sk-ant-…" required><small>Sur platform.claude.com, « API keys », « Create key ». La même clé sert au studio vidéo.</small></label><button class="btn noir" type="submit">' + (m.claude ? 'Remplacer' : 'Brancher') + '</button></form>' +
       '<form data-form="budget" class="formulaire ligne-form"><label class="champ"><span>Budget IA du jour</span><div class="avec-unite"><input name="budget_jour" type="number" min="0.05" max="' + esc(m.budget_max || 200) + '" step="0.5" value="' + esc(m.budget_jour) + '"><span>$</span></div><small>Dépensé aujourd\'hui : ' + usd(m.depense_jour || 0) + '. Partagé avec le studio vidéo.</small></label><button class="btn noir" type="submit">Enregistrer</button></form></section>' +
       '<section class="carte-blanche" id="rg-videos"><div class="section-tete"><h2>Les pubs vidéo</h2><p class="doux">Kenza écrit trois pubs par boutique et fait le devis (environ 2 à 4 $). ' + (m.usine ? '' : 'L\'usine de montage n\'est pas branchée : les vidéos ne pourront pas être montées. ') + '</p></div>' +
       '<label class="interrupteur"><input type="checkbox" data-videos-auto' + (m.videos_auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Préparer les pubs vidéo sans attendre mon accord (voix et musique, dans le budget du jour)</span></label></section>' +
       '<section class="carte-blanche" id="rg-cj"><div class="section-tete"><h2>Les fournisseurs (CJ Dropshipping)</h2><p class="doux">' + (m.cj ? 'Branché, clé se terminant par ' + esc(m.cj_fin || '') + ' : Sami et Inès voient les vrais prix CJ et les vrais frais de port vers la France, entrepôt par entrepôt.' : 'Branche ta clé CJ (gratuite) : Sami et Inès comparent alors avec les vrais prix et le vrai port vers la France, au lieu des prix lus sur le web.') + '</p></div>' +
-      '<p class="petit doux">Sur cjdropshipping.com : Mon CJ, Authorization, API, puis copie la valeur de la colonne « API Key ». La tour ne commande rien chez CJ : elle cherche et demande des devis de port.</p>' +
+      '<p class="petit doux">Dans ton compte CJ : « Apps », « Install App », installe « API » ; puis sur <a href="https://www.cjdropshipping.com/my.html#/authorize/API" target="_blank" rel="noopener">la page API</a>, « Add API » (type « API Key ») et copie la clé de la colonne « API Key &amp; MCP Token ». Le Comptoir ne paie une commande chez CJ que sur ton clic, le montant sous les yeux, ou en mode automatique si tu l\'allumes toi-même, sous tes plafonds.</p>' +
       '<form data-form="cj" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…"></label><button class="btn noir" type="submit">Brancher</button>' + (m.cj ? '<button class="btn fantome" type="button" data-action="cj-retirer">Retirer</button>' : '') + '</form></section>' +
       '<section class="carte-blanche" id="rg-reseaux"><div class="section-tete"><h2>Les réseaux sociaux (upload-post)</h2><p class="doux">' + (m.uploadpost ? 'Branché, clé se terminant par ' + esc(m.uploadpost_fin || '') + ' : Yann peut publier les pubs sur tes comptes, boutique par boutique (onglet Réseaux de chaque boutique).' : 'Yann publie les pubs de tes boutiques sur TikTok, Instagram, YouTube et Facebook par upload-post : tu y relies tes comptes une fois, la tour ne voit jamais leurs mots de passe.') + '</p></div>' +
       '<p class="petit doux">Sur upload-post.com : crée un compte, ouvre « API Keys », copie ta clé et colle-la ici (c\'est la même clé que celle du studio vidéo). Leur offre gratuite suffit pour commencer : le nombre d\'envois par mois y est limité, et un envoi du Comptoir = une pub sur tous tes réseaux à la fois.</p>' +
@@ -1310,6 +1335,460 @@
     const v = {}; ['prenom', 'nom', 'forme', 'entreprise', 'adresse', 'cp', 'ville', 'pays', 'siret', 'email', 'telephone', 'tva'].forEach((k) => { v[k] = f[k].value.trim(); });
     try { const r = await agir('vendeur', { vendeur: v }); S.d.vendeur = r.vendeur; S.d.vendeur_manque = r.vendeur_manque; toast('Vendeur enregistré', 'ok'); majCoquille(); rendreVue(); }
     catch (e) { toast(e.message, 'ko'); }
+  }
+
+  /* ══ la nouvelle organisation : l'accueil (tableau de bord), le catalogue, les sites ══ */
+  const IC = (d) => '<svg class="ic" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
+  const ICONES = {
+    accueil: '<path d="M4 11.5 12 5l8 6.5"/><path d="M6 10.5V19h12v-8.5"/><path d="M10 19v-5h4v5"/>',
+    catalogue: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+    sites: '<path d="M4 9.5 5.5 5h13L20 9.5"/><path d="M4 9.5a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0 2.7 2.7 0 0 0 5.3 0"/><path d="M5.5 12.5V19h13v-6.5"/><path d="M10 19v-4h4v4"/>',
+    radar: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/><path d="M12 12 17.6 6.4"/>',
+    commandes: '<path d="M6 4h12v16l-3-1.8-3 1.8-3-1.8L6 20z"/><path d="M9 9h6M9 13h6"/>',
+    messages: '<path d="M5 6h14v10h-9l-4 3.5V16H5z"/>',
+    chiffres: '<path d="M5 5v14h14"/><path d="m8.5 15.5 3.2-4 2.8 2.3 4-5.8"/>',
+    reglages: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M6 6l1.6 1.6M16.4 16.4 18 18M6 18l1.6-1.6M16.4 7.6 18 6"/>',
+    lune: '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>',
+    soleil: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
+    sortir: '<path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"/><path d="M10 17l-5-5 5-5"/><path d="M5 12h11"/>',
+    chercher: '<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    dehors: '<path d="M14 5h5v5"/><path d="M19 5l-8 8"/><path d="M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4"/>',
+    signet: '<path d="M7 4h10v16l-5-3.5L7 20z"/>',
+    fermer: '<path d="M6 6l12 12M18 6 6 18"/>',
+    droite: '<path d="m9 6 6 6-6 6"/>', gauche: '<path d="m15 6-6 6 6 6"/>',
+    coche: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+    carte: '<rect x="3.5" y="6" width="17" height="12" rx="2"/><path d="M3.5 10h17"/>',
+    camion: '<path d="M3.5 7h10v9h-10z"/><path d="M13.5 10h4l3 3v3h-7"/><circle cx="7.5" cy="17.5" r="1.8"/><circle cx="17" cy="17.5" r="1.8"/>',
+    boite: '<path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5z"/><path d="m4 8.5 8 4.5 8-4.5M12 13v7"/>',
+    menu: '<path d="M4 7h16M4 12h16M4 17h16"/>',
+    filtres: '<path d="M5 7h14M8 12h8M10.5 17h3"/>',
+    video: '<rect x="4" y="6" width="11" height="12" rx="2"/><path d="m15 10.5 5-3v9l-5-3"/>',
+    tour: '<path d="M8 20V6l4-2 4 2v14"/><path d="M5 20h14"/><path d="M11 9h2M11 12.5h2M11 16h2"/>'
+  };
+  const ic = (n) => IC(ICONES[n] || '');
+  const nombre = (n) => new Intl.NumberFormat('fr-FR').format(Math.round(Number(n) || 0)).replace(/\u202f/g, ' ');
+  const prixCourt = (x) => { const n = Number(x) || 0; return (Math.abs(n) >= 100 && Number.isInteger(n) ? nombre(n) + ' €' : eur(n)); };
+  function ilya(d) {
+    const s = Math.max(0, (Date.now() - Date.parse(d)) / 1000);
+    if (s < 90) return 'à l\'instant';
+    if (s < 3600) return 'il y a ' + Math.round(s / 60) + ' min';
+    if (s < 86400) return 'il y a ' + Math.round(s / 3600) + ' h';
+    if (s < 86400 * 14) return 'il y a ' + Math.round(s / 86400) + ' j';
+    return 'le ' + jour(d);
+  }
+  const themeNuit = () => document.documentElement.getAttribute('data-theme') === 'nuit';
+  function changerTheme() {
+    const nuit = !themeNuit();
+    document.documentElement.setAttribute('data-theme', nuit ? 'nuit' : 'jour');
+    try { localStorage.setItem('tour_theme', nuit ? 'nuit' : 'jour'); } catch (e) { /* stockage indisponible */ }
+    const m = $('meta[name="theme-color"]'); if (m) m.setAttribute('content', nuit ? '#0A1226' : '#F2F4F8');
+    const b = $('[data-action="theme"]'); if (b) { b.innerHTML = ic(nuit ? 'soleil' : 'lune'); b.title = nuit ? 'Passer au jour' : 'Passer à la nuit'; b.setAttribute('aria-label', b.title); }
+    if (S.vue === 'accueil' && S.tb) rendreTableau();
+    if (S.vue === 'pilotage' && S.pi) rendrePilotage();
+  }
+  // l'état de la chaîne, dans le rail : elle tourne, un service est en panne, elle est arrêtée
+  function poulsHtml() {
+    const b = S.d && S.d.chaine;
+    if (!b || !b.connu) return '<span class="pouls-point gris" aria-hidden="true"></span><span class="pouls-texte"><strong>La chaîne</strong><small>pas encore de passage</small></span>';
+    const etat = b.arretee ? 'rouge' : b.en_panne ? 'jaune' : 'vert';
+    const titre = b.arretee ? 'La chaîne est arrêtée' : b.en_panne ? (b.en_panne > 1 ? b.en_panne + ' services en panne' : 'Un service en panne') : 'La chaîne tourne';
+    return '<span class="pouls-point ' + etat + '" aria-hidden="true"></span><span class="pouls-texte"><strong>' + titre + '</strong><small>' + (b.age_min < 1 ? 'à l\'instant' : 'il y a ' + b.age_min + ' min') + ' · ' + b.services + ' services</small></span>';
+  }
+  const TITRES = { accueil: ['Accueil', ''], catalogue: ['Catalogue', 'Les produits que tu peux vendre'], sites: ['Sites', 'Tes boutiques en ligne'], radar: ['Radar', 'Les idées d\'Inès'], commandes: ['Commandes', ''], messages: ['Service client', ''], pilotage: ['Chiffres', ''], reglages: ['Réglages', ''], boutiques: ['Sites', ''] };
+  function majTitre() {
+    const z = $('#barre-titre');
+    if (!z) return;
+    if (S.vue === 'boutiques') { z.innerHTML = '<a href="#/sites">Sites</a>' + ic('droite') + '<strong class="ellipse">' + esc(S.sel === 'nouvelle' ? 'Nouveau site' : ((S.b && (S.b.nom || 'Nouveau site')) || '…')) + '</strong>'; return; }
+    const t = TITRES[S.vue] || ['', ''];
+    z.innerHTML = '<strong>' + t[0] + '</strong>' + (t[1] ? '<span class="doux barre-sous">' + t[1] + '</span>' : '');
+  }
+  function fermerMenu() { const c = $('.coque'); if (c) c.classList.remove('menu-ouvert'); }
+
+  /* ── l'accueil ── */
+  const DEMARRAGE = {
+    ia: ['Brancher l\'IA de l\'équipe', 'Clé Claude'], fournisseur: ['Brancher le fournisseur', 'CJ Dropshipping, gratuit'], produit: ['Choisir un premier produit', 'Dans le catalogue'],
+    vendre: ['De quoi encaisser', 'Ton identité et Stripe'], ouvrir: ['Ouvrir les ventes', 'Quand le site te va']
+  };
+  function vueAccueil() {
+    S.tbVu = false;
+    return '<div class="tb" id="tb"><div class="tb-attente" aria-busy="true"><div class="squelette s-titre"></div><div class="squelette s-bloc"></div><div class="tb-tuiles"><div class="squelette s-tuile"></div><div class="squelette s-tuile"></div><div class="squelette s-tuile"></div><div class="squelette s-tuile"></div></div><div class="squelette s-bloc"></div></div></div>';
+  }
+  async function chargerTableau() {
+    try { const t = await lire('tableau'); S.tb = t; if (S.vue === 'accueil') rendreTableau(); }
+    catch (e) { const z = $('#tb'); if (z && S.vue === 'accueil') z.innerHTML = '<div class="vide"><p>' + esc(e.message) + '</p><button class="btn" data-action="tb-recharger">Réessayer</button></div>'; }
+  }
+  // les clics exacts, relus dans la documentation de chaque service (CJ : « How to Get API Key » ; Claude : « Get your API key »)
+  const PAS_CJ = '<ol class="pas"><li>Crée ton compte sur <a href="https://cjdropshipping.com/" target="_blank" rel="noopener">cjdropshipping.com</a> (gratuit, sans abonnement).</li>' +
+    '<li>Dans ton compte, menu de gauche : « Apps », puis « Install App ». Dans la catégorie « Others », installe « API ».</li>' +
+    '<li>Ouvre <a href="https://www.cjdropshipping.com/my.html#/authorize/API" target="_blank" rel="noopener">la page API de ton compte</a>, clique « Add API », donne un nom, choisis le type « API Key », puis « Confirm ».</li>' +
+    '<li>Sur la ligne créée, clique l\'icône « Copy » de la colonne « API Key &amp; MCP Token », et colle la clé ici.</li></ol>';
+  const PAS_CLAUDE = '<ol class="pas"><li>Ouvre <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">la page des clés de la Console Claude</a> (« Settings », puis « API keys »).</li>' +
+    '<li>Clique « Create key », donne-lui un nom, puis copie la clé tout de suite : elle ne s\'affiche qu\'une fois.</li><li>Colle-la ici.</li></ol>';
+  function panneauDemarrage(e) {
+    const m = S.d.moi;
+    if (e.id === 'ia') {
+      return (e.etat === 'refusee' || e.etat === 'credit' ? '<div class="alerte rouge">' + esc(e.detail) + '</div>' : '') +
+        '<p>Tes agents écrivent, analysent et répondent avec Claude, sur ta propre clé. Sans elle, rien ne se fabrique : ni proposition de produit, ni site, ni réponse à un client.</p>' +
+        PAS_CLAUDE +
+        '<form data-form="tb-cle-claude" class="cle-form"><label class="champ"><span class="sr">Clé Claude</span><input name="cle" type="password" autocomplete="off" placeholder="sk-ant-…" required></label><button class="btn noir" type="submit">Brancher</button></form>' +
+        '<p class="petit doux">La clé est essayée, puis rangée chiffrée. Claude facture à l\'usage, sur du crédit que tu charges dans sa Console (« Billing ») : ici, tu fixes un plafond par jour dans Réglages (aujourd\'hui : ' + usd(m.budget_jour) + ').</p>';
+    }
+    if (e.id === 'fournisseur') {
+      return '<p>Le catalogue, les vrais prix, les commandes et le suivi des colis passent par CJ Dropshipping : c\'est lui qui stocke les produits et les envoie à tes clients. Le compte est gratuit : tu ne paies que les produits commandés et leur port, au moment où un client a déjà payé.</p>' + PAS_CJ +
+        '<form data-form="tb-cle-cj" class="cle-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…" required></label><button class="btn noir" type="submit">Brancher</button></form>';
+    }
+    if (e.id === 'produit') {
+      return '<p>Parcours le catalogue du fournisseur : chaque produit montre ses vraies photos, ce qu\'il te coûte rendu en France, le prix auquel le vendre et ce qu\'il te reste. Sur une fiche, « Créer le site » lance l\'équipe : la marque, le logo, les pages, les textes, les mentions légales.</p>' +
+        '<div class="rangee"><a class="btn noir" href="#/catalogue">Ouvrir le catalogue</a><a class="btn fantome" href="#/nouvelle">J\'ai déjà un produit</a></div>';
+    }
+    if (e.id === 'vendre') {
+      return '<p>Deux choses pour encaisser : ton identité de vendeur (elle signe les mentions légales, les CGV et les factures) et ta clé Stripe (le paiement par carte).</p>' +
+        ((e.manque || []).length ? '<p class="petit">Il reste : ' + esc(e.manque.join(', ')) + '.</p>' : '') +
+        '<div class="rangee"><a class="btn noir" href="#/reglages">Régler dans Réglages</a></div>';
+    }
+    const enLigne = (S.tb.sites || []).find((x) => x.statut === 'en_ligne');
+    return '<p>Un site fini se publie tout seul, ventes fermées : tu peux le regarder, passer une commande d\'essai, corriger. Tu ouvres les ventes quand tout te va, dans l\'onglet « Vente » du site.</p>' +
+      '<div class="rangee">' + (enLigne ? '<a class="btn noir" href="#/b/' + enLigne.id + '">Ouvrir ' + esc(enLigne.nom) + '</a>' : '<a class="btn noir" href="#/sites">Voir mes sites</a>') + '<a class="btn fantome" href="#/reglages">Prêt à vendre ?</a></div>';
+  }
+  function blocDemarrage() {
+    const es = S.tb.demarrage.etapes, faites = es.filter((x) => x.fait).length;
+    if (faites === es.length) return '';
+    const premiere = es.find((x) => !x.fait);
+    const ouverte = es.find((x) => x.id === S.tbEtape) || premiere;
+    return '<section class="carte demarrage" aria-labelledby="dm-titre"><div class="dm-liste"><div class="dm-tete"><h2 id="dm-titre">Pour démarrer</h2><span class="dm-compte mono">' + faites + ' / ' + es.length + '</span></div>' +
+      '<div class="dm-barre" aria-hidden="true"><i style="width:' + Math.round((faites / es.length) * 100) + '%"></i></div><ol>' +
+      es.map((e, k) => '<li><button type="button" class="dm-etape' + (e.fait ? ' fait' : '') + (e.id === ouverte.id ? ' ouverte' : '') + '" data-action="tb-etape" data-id="' + e.id + '"' + (e.id === ouverte.id ? ' aria-current="step"' : '') + '>' +
+        '<span class="dm-rond">' + (e.fait ? ic('coche') : (k + 1)) + '</span><span class="dm-nom"><strong>' + DEMARRAGE[e.id][0] + '</strong><small>' + (e.fait ? 'Fait' : e.etat === 'refusee' ? 'Clé refusée : à recoller' : e.etat === 'credit' ? 'Plus de crédit' : DEMARRAGE[e.id][1]) + '</small></span></button></li>').join('') +
+      '</ol></div><div class="dm-panneau"><p class="surtitre">Étape ' + (es.indexOf(ouverte) + 1) + (ouverte.fait ? ' · faite' : '') + '</p><h3>' + DEMARRAGE[ouverte.id][0] + '</h3>' + panneauDemarrage(ouverte) + '</div></section>';
+  }
+  function blocCircuit() {
+    const c = S.tb.circuit, b = S.tb.battement;
+    const vivant = !!(b && b.connu && !b.arretee);
+    const n = (id, icone, nom, valeur, unite, aide, lien, alerte) => '<a class="noeud' + (alerte ? ' alerte' : '') + '" href="' + lien + '" data-noeud="' + id + '"><span class="noeud-icone">' + ic(icone) + '</span><span class="noeud-nom">' + nom + '</span>' +
+      '<span class="noeud-valeur">' + valeur + '<small>' + unite + '</small></span><span class="noeud-aide">' + aide + '</span></a>';
+    return '<section class="carte circuit' + (vivant ? ' vivant' : '') + '" aria-labelledby="ci-titre"><div class="carte-tete"><div><h2 id="ci-titre">Comment une vente se passe</h2><p class="doux">Tu ne touches jamais le produit : le client paie sur ton site, la commande part chez le fournisseur, qui livre le client.</p></div></div>' +
+      '<div class="noeuds">' +
+      n('produits', 'catalogue', 'Le produit', nombre(c.produits.gardes), c.produits.gardes > 1 ? 'gardés' : 'gardé', 'Tu le choisis dans le catalogue', '#/catalogue') +
+      n('sites', 'sites', 'Le site', nombre(c.sites.en_ligne), 'en ligne' + (c.sites.fabrication ? ' · ' + c.sites.fabrication + ' en fabrication' : ''), 'L\'équipe le fabrique et le publie', '#/sites') +
+      n('paiements', 'carte', 'Le paiement', nombre(c.paiements.commandes), c.paiements.commandes > 1 ? 'commandes en 30 j' : 'commande en 30 j', c.paiements.essai ? 'Clé Stripe d\'essai : rien de réel' : 'Le client paie par carte', '#/commandes') +
+      n('fournisseur', 'boite', 'Le fournisseur', nombre(c.fournisseur.a_passer), 'à commander', c.fournisseur.branche ? 'Sami passe la commande chez CJ' : 'CJ n\'est pas branché', '#/commandes', c.fournisseur.a_passer > 0) +
+      n('livraison', 'camion', 'La livraison', nombre(c.livraison.en_route), c.livraison.en_route > 1 ? 'colis en route' : 'colis en route', 'Le client reçoit son suivi par email', '#/commandes') +
+      n('service', 'messages', 'Le service client', nombre(c.service.messages), 'à traiter', 'Alma prépare les réponses', '#/messages', c.service.messages > 0) +
+      '</div></section>';
+  }
+  // une courbe miniature : trente jours, le dernier point marqué
+  function sparkline(vals) {
+    const w = 120, h = 34, m = 4, max = Math.max.apply(null, vals.concat(0));
+    if (!vals.length) return '';
+    const x = (k) => m + (k * (w - 2 * m)) / Math.max(1, vals.length - 1), y = (v) => (max > 0 ? h - m - (v / max) * (h - 2 * m) : h - m);
+    const d = vals.map((v, k) => (k ? 'L' : 'M') + x(k).toFixed(1) + ' ' + y(v).toFixed(1)).join(' ');
+    return '<svg class="spark" viewBox="0 0 ' + w + ' ' + h + '" width="' + w + '" height="' + h + '" aria-hidden="true"><path d="' + d + '"/><circle cx="' + x(vals.length - 1).toFixed(1) + '" cy="' + y(vals[vals.length - 1]).toFixed(1) + '" r="3.5"/></svg>';
+  }
+  function ecart(a, b, bonSiHaut) {
+    if (!(b > 0)) return a > 0 ? '<span class="ecart neutre">nouveau</span>' : '<span class="ecart neutre">pas encore de vente</span>';
+    const p = Math.round(((a - b) / b) * 100);
+    if (p === 0) return '<span class="ecart neutre">stable sur 30 j</span>';
+    const bon = (p > 0) === (bonSiHaut !== false);
+    return '<span class="ecart ' + (bon ? 'bon' : 'mauvais') + '"><span aria-hidden="true">' + (p > 0 ? '▲' : '▼') + '</span> ' + Math.abs(p) + ' %<span class="sr"> ' + (p > 0 ? 'de plus' : 'de moins') + '</span></span><span class="ecart-ref">que les 30 j d\'avant</span>';
+  }
+  function blocTuiles() {
+    const ch = S.tb.chiffres, t = ch.total, av = ch.avant, s = ch.serie;
+    const tuile = (label, valeur, pied, courbe, vers, genre) => '<div class="tuile"><span class="tuile-label">' + label + '</span><strong class="tuile-valeur"' + (vers > 0 ? ' data-vers="' + vers + '" data-genre="' + genre + '"' : '') + '>' + valeur + '</strong><div class="tuile-pied">' + pied + '</div>' + (courbe || '') + '</div>';
+    return '<section class="tb-tuiles" aria-label="Les trente derniers jours">' +
+      tuile('Ventes, 30 jours', prixCourt(t.ca), ecart(t.ca, av.ca), sparkline(s.map((j) => j.ca)), t.ca, 'eur') +
+      tuile('Commandes', nombre(t.commandes), ecart(t.commandes, av.commandes), sparkline(s.map((j) => j.commandes)), t.commandes, 'n') +
+      tuile('Marge avant pub', prixCourt(t.marge), (t.taux_marge != null ? '<span class="ecart neutre">' + String(t.taux_marge).replace('.', ',') + ' % des ventes</span>' : ecart(t.marge, av.marge)), sparkline(s.map((j) => j.marge)), t.marge, 'eur') +
+      tuile('Visites', nombre(t.vues), '<span class="ecart neutre">' + (t.conversion != null ? String(t.conversion).replace('.', ',') + ' % achètent' : 'pas encore de visite') + '</span>', '', t.vues, 'n') + '</section>';
+  }
+  function blocCourbe() {
+    const s = S.tb.chiffres.serie;
+    const table = '<table class="sr"><caption>Ventes par jour, trente derniers jours</caption><thead><tr><th>Jour</th><th>Ventes</th><th>Commandes</th></tr></thead><tbody>' + s.map((j) => '<tr><td>' + esc(j.jour) + '</td><td>' + eur(j.ca) + '</td><td>' + j.commandes + '</td></tr>').join('') + '</tbody></table>';
+    return '<section class="carte courbe" aria-labelledby="cb-titre"><div class="carte-tete"><div><h2 id="cb-titre">Ventes par jour</h2><p class="doux">Trente derniers jours, ce que les clients ont payé.</p></div><a class="lien-fin" href="#/pilotage">Tous les chiffres' + ic('droite') + '</a></div>' +
+      '<div class="courbe-zone" id="tb-courbe"></div>' + table + '</section>';
+  }
+  function dessinerCourbe(premiere) {
+    const z = $('#tb-courbe');
+    if (!z || !S.tb) return;
+    const s = S.tb.chiffres.serie, W = Math.max(320, Math.round(z.clientWidth || 640)), H = 220, g = 46, d = 12, h = 14, b = 26;
+    const max = Math.max.apply(null, s.map((j) => j.ca).concat(0));
+    // des graduations rondes : 0, puis trois pas
+    const pas = (() => { if (!(max > 0)) return 10; const brut = max / 3, p = Math.pow(10, Math.floor(Math.log10(brut))); const k = brut / p; return (k <= 1 ? 1 : k <= 2 ? 2 : k <= 5 ? 5 : 10) * p; })();
+    const haut = Math.max(pas * 3, Math.ceil(max / pas) * pas);
+    const x = (k) => g + (k * (W - g - d)) / Math.max(1, s.length - 1), y = (v) => h + (H - h - b) * (1 - v / haut);
+    const ligne = s.map((j, k) => (k ? 'L' : 'M') + x(k).toFixed(1) + ' ' + y(j.ca).toFixed(1)).join(' ');
+    let grille = '';
+    for (let v = 0; v <= haut + 0.001; v += pas) grille += '<line class="cb-grille" x1="' + g + '" x2="' + (W - d) + '" y1="' + y(v).toFixed(1) + '" y2="' + y(v).toFixed(1) + '"/><text class="cb-axe" x="' + (g - 8) + '" y="' + (y(v) + 4).toFixed(1) + '" text-anchor="end">' + nombre(v) + (v ? ' €' : '') + '</text>';
+    const dates = [0, Math.floor((s.length - 1) / 2), s.length - 1].map((k) => '<text class="cb-axe" x="' + x(k).toFixed(1) + '" y="' + (H - 6) + '" text-anchor="' + (k === 0 ? 'start' : k === s.length - 1 ? 'end' : 'middle') + '">' + esc(new Date(s[k].jour + 'T12:00:00').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short' })) + '</text>').join('');
+    z.innerHTML = '<svg' + (premiere === true ? ' class="trace"' : '') + ' viewBox="0 0 ' + W + ' ' + H + '" width="' + W + '" height="' + H + '" role="img" aria-label="Ventes par jour sur trente jours, ' + eur(S.tb.chiffres.total.ca) + ' au total">' + grille + dates +
+      (max > 0 ? '<path class="cb-aire" d="' + ligne + ' L' + x(s.length - 1).toFixed(1) + ' ' + y(0).toFixed(1) + ' L' + x(0).toFixed(1) + ' ' + y(0).toFixed(1) + ' Z"/>' : '') + '<path class="cb-ligne" pathLength="1" d="' + ligne + '"/>' +
+      '<line class="cb-fil" id="cb-fil" y1="' + h + '" y2="' + (H - b) + '" hidden/><circle class="cb-point" id="cb-point" r="4.5" hidden/></svg>' +
+      '<div class="cb-bulle" id="cb-bulle" hidden></div>' + (max > 0 ? '' : '<p class="cb-vide doux">Pas encore de vente sur la période. La courbe se remplira à la première commande.</p>');
+    z._geo = { s, x, y, W, g, d };
+  }
+  function survolCourbe(e) {
+    const z = $('#tb-courbe');
+    if (!z || !z._geo) return;
+    const fil = $('#cb-fil', z), pt = $('#cb-point', z), bu = $('#cb-bulle', z), G = z._geo;
+    const r = z.getBoundingClientRect();
+    if (!e || e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) { if (fil) { fil.setAttribute('hidden', ''); pt.setAttribute('hidden', ''); bu.hidden = true; } return; }
+    const px = (e.clientX - r.left) * (G.W / r.width);
+    const k = Math.max(0, Math.min(G.s.length - 1, Math.round(((px - G.g) / (G.W - G.g - G.d)) * (G.s.length - 1))));
+    const j = G.s[k], cx = G.x(k), cy = G.y(j.ca);
+    fil.setAttribute('x1', cx); fil.setAttribute('x2', cx); fil.removeAttribute('hidden');
+    pt.setAttribute('cx', cx); pt.setAttribute('cy', cy); pt.removeAttribute('hidden');
+    bu.innerHTML = '<span class="doux">' + esc(new Date(j.jour + 'T12:00:00').toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' })) + '</span><strong>' + eur(j.ca) + '</strong><span class="doux">' + j.commandes + (j.commandes > 1 ? ' commandes' : ' commande') + '</span>';
+    bu.hidden = false;
+    const gauche = (cx / G.W) * r.width;
+    bu.style.left = Math.max(6, Math.min(r.width - bu.offsetWidth - 6, gauche - bu.offsetWidth / 2)) + 'px';
+    bu.style.top = Math.max(0, (cy / 220) * r.height - bu.offsetHeight - 12) + 'px';
+  }
+  function blocAFaire() {
+    const al = S.tb.alertes || [];
+    return '<section class="carte afaire" aria-labelledby="af-titre"><div class="carte-tete"><h2 id="af-titre">À faire</h2>' + (S.tb.alertes_total > al.length ? '<a class="lien-fin" href="#/pilotage">Tout voir (' + S.tb.alertes_total + ')' + ic('droite') + '</a>' : '') + '</div>' +
+      (al.length ? '<ul>' + al.map((a) => { const nv = PI_NIVEAU[a.niveau] || PI_NIVEAU.info; return '<li><span class="pill ' + nv[0] + '">' + nv[1] + '</span><div class="af-texte"><strong>' + esc(a.titre) + '</strong>' + (a.detail ? '<span class="doux petit">' + esc(a.detail) + '</span>' : '') + '</div>' + (a.lien ? '<a class="btn petit" href="' + esc(a.lien) + '">Ouvrir</a>' : '') + '</li>'; }).join('') + '</ul>'
+        : '<div class="afaire-vide"><span class="rond-ok">' + ic('coche') + '</span><p><strong>Rien ne t\'attend.</strong><span class="doux">Ce qui demande ton clic s\'affichera ici.</span></p></div>') + '</section>';
+  }
+  function carteSite(b, compacte) {
+    const fond = b.couleurs ? b.couleurs.fond : 'var(--plaque)';
+    const prog = b.statut === 'fabrication' ? '<div class="progression" aria-label="' + b.avancement.faites + ' étapes sur ' + b.avancement.total + '"><i style="width:' + Math.round((b.avancement.faites / b.avancement.total) * 100) + '%"></i></div>' : '';
+    const gamme = b.gamme && S.gammes && S.gammes[b.gamme] ? '<span class="pill contour">' + esc(S.gammes[b.gamme].nom) + '</span>' : '';
+    return '<article class="site' + (compacte ? ' compacte' : '') + '"><a class="site-couverture" href="#/b/' + b.id + '" style="background:' + esc(fond) + '" aria-label="Ouvrir ' + esc(b.nom) + '">' + (b.image_url ? '<img src="' + esc(b.image_url) + '" alt="" loading="lazy">' : '<span class="site-sans">' + ic('sites') + '</span>') +
+      '<span class="site-etat"><span class="pill ' + (STATUT_CLASSE[b.statut] || '') + '">' + esc(b.statut_nom) + '</span>' + (b.statut === 'en_ligne' ? '<span class="pill ' + (b.ventes ? 'vert-plein' : 'contour') + '">' + (b.ventes ? 'Ventes ouvertes' : 'Ventes fermées') + '</span>' : '') + '</span></a>' + prog +
+      '<div class="site-corps"><div class="site-nom"><a href="#/b/' + b.id + '"><strong>' + esc(b.nom || 'Nouveau site') + '</strong></a>' + gamme + '</div><p class="doux ellipse">' + esc(b.produit_nom || 'L\'équipe lit le produit…') + '</p>' +
+      (compacte ? '' : '<dl class="site-chiffres"><div><dt>Ventes 30 j</dt><dd>' + prixCourt(b.ca || 0) + '</dd></div><div><dt>Commandes</dt><dd>' + nombre(b.commandes || 0) + '</dd></div><div><dt>Visites</dt><dd>' + nombre(b.vues || 0) + '</dd></div></dl>') +
+      '<div class="site-pied"><a class="btn petit" href="#/b/' + b.id + '">Ouvrir</a>' + (b.url ? (compacte ? '<a class="btn petit fantome icone" href="' + esc(b.url) + '" target="_blank" rel="noopener" title="Voir le site en ligne" aria-label="Voir le site en ligne">' + ic('dehors') + '</a>' : '<a class="btn petit fantome" href="' + esc(b.url) + '" target="_blank" rel="noopener">Voir le site' + ic('dehors') + '</a>') : '') + (b.prix ? '<span class="mono site-prix">' + eur(b.prix) + '</span>' : '') + '</div></div></article>';
+  }
+  function blocSitesAccueil() {
+    const ss = (S.tb.sites || []).slice(0, 3);
+    return '<section class="carte" aria-labelledby="ms-titre"><div class="carte-tete"><h2 id="ms-titre">Mes sites</h2><a class="lien-fin" href="#/sites">' + (S.tb.circuit.sites.total > 3 ? 'Les ' + S.tb.circuit.sites.total + ' sites' : 'Tous les sites') + ic('droite') + '</a></div>' +
+      (ss.length ? '<div class="sites-rangee">' + ss.map((b) => carteSite(b, true)).join('') + '</div>' : '<div class="vide-carte"><p><strong>Aucun site pour l\'instant.</strong><span class="doux">Le premier part d\'un produit du catalogue.</span></p><a class="btn noir" href="#/catalogue">Ouvrir le catalogue</a></div>') + '</section>';
+  }
+  function blocActivite() {
+    const ac = S.tb.activite || [], eq = S.d.equipe || {};
+    const icone = { commande: 'carte' };
+    return '<section class="carte activite" aria-labelledby="ac-titre"><div class="carte-tete"><h2 id="ac-titre">L\'équipe, en direct</h2></div>' +
+      (ac.length ? '<ol>' + ac.slice(0, 9).map((a) => {
+        const ag = a.agent ? eq[a.agent] : null;
+        return '<li class="' + esc(a.type) + '"><span class="avatar" style="--c:' + esc((ag || {}).couleur || '#5D6C82') + '">' + (ag ? esc(ag.prenom.charAt(0)) : ic(icone[a.type] || 'carte')) + '</span><a href="' + esc(a.lien) + '"><span class="ac-ligne"><strong>' + (ag ? esc(ag.prenom) : 'Paiement') + '</strong> ' + esc(a.titre) + (a.type === 'en_cours' ? '<span class="pulse" aria-label="en cours"></span>' : a.type === 'arret' ? ' <span class="pill rouge">Arrêtée</span>' : '') + '</span>' +
+          '<span class="doux petit ellipse">' + esc([a.site, a.detail].filter(Boolean).join(' · ')) + '</span></a><time class="doux petit" datetime="' + esc(a.le) + '">' + ilya(a.le) + '</time></li>';
+      }).join('') + '</ol>' : '<p class="doux vide-ligne">L\'équipe n\'a encore rien fait. Elle se met au travail dès qu\'un site est lancé.</p>') + '</section>';
+  }
+  function rendreTableau() {
+    const z = $('#tb');
+    if (!z || !S.tb) return;
+    const es = S.tb.demarrage.etapes, reste = es.filter((x) => !x.fait).length, urgents = (S.tb.alertes || []).filter((a) => a.niveau === 'urgent').length;
+    const h = new Date().getHours();
+    const phrase = reste ? (reste > 1 ? 'Encore ' + reste + ' étapes avant ta première vente.' : 'Plus qu\'une étape avant ta première vente.') : urgents ? (urgents > 1 ? urgents + ' points demandent ton attention.' : 'Un point demande ton attention.') : 'Tout tourne.';
+    z.innerHTML = '<header class="tb-tete"><div><h1>' + (h >= 18 || h < 5 ? 'Bonsoir' : 'Bonjour') + ' ' + esc(S.tb.moi.prenom || '') + '</h1><p class="doux">' + phrase + '</p></div><time class="tb-date mono doux">' + esc(new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })) + '</time></header>' +
+      blocDemarrage() + blocCircuit() + blocTuiles() + '<div class="tb-deux"><div class="tb-col">' + blocCourbe() + blocSitesAccueil() + '</div><div class="tb-col">' + blocAFaire() + blocActivite() + '</div></div>';
+    const premiere = !S.tbVu;
+    S.tbVu = true;
+    z.classList.toggle('entree', premiere);
+    dessinerCourbe(premiere);
+    if (premiere) compter(z);
+  }
+  // les chiffres montent jusqu'à leur valeur (déjà écrite : le compteur ne change rien à ce qui est lu à la fin)
+  function compter(racine) {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    $$('[data-vers]', racine).forEach((el) => {
+      const fin = Number(el.dataset.vers), eurs = el.dataset.genre === 'eur', texte = el.textContent, duree = 700;
+      if (!(fin > 0)) return;
+      let t0 = null;
+      const pas = (t) => {
+        if (t0 === null) t0 = t;
+        const p = Math.min(1, (t - t0) / duree), e = 1 - Math.pow(1 - p, 3);
+        if (!el.isConnected) return;
+        el.textContent = p >= 1 ? texte : nombre(fin * e) + (eurs ? ' €' : '');
+        if (p < 1) requestAnimationFrame(pas);
+      };
+      requestAnimationFrame(pas);
+    });
+  }
+
+  /* ── le catalogue ── */
+  const CAT_VUES = [['', 'Tout'], ['tendances', 'Tendances'], ['nouveautes', 'Nouveautés'], ['videos', 'Avec vidéo'], ['selection', 'Ma sélection']];
+  const PUB_VERDICT = { rentable: ['vert', 'Pub payante : peut tenir'], serre: ['jaune', 'Pub payante : serrée'], difficile: ['gris', 'Pub payante : non, contenu gratuit'], perte: ['rouge', 'À perte à ce prix'] };
+  const etroit = () => !!(window.matchMedia && window.matchMedia('(max-width: 860px)').matches);
+  function filtresCat() { if (!S.cat) S.cat = { f: { q: '', univers: '', gamme: '', rayon: '', pays: '', vue: '', tri: '', ce: false, page: 1 }, d: null, n: 0 }; return S.cat.f; }
+  function vueCatalogue() {
+    filtresCat();
+    return '<div class="cat" id="cat"><div class="cat-tete" id="cat-tete"></div><div id="cat-corps"><div class="cat-grille" aria-busy="true">' + new Array(12).fill('<div class="prod squelette-prod"><div class="squelette s-image"></div><div class="squelette s-ligne"></div><div class="squelette s-ligne courte"></div></div>').join('') + '</div></div></div><aside id="fiche" class="tiroir fiche" hidden></aside>';
+  }
+  async function chargerCatalogue(garderPage) {
+    const f = filtresCat();
+    if (!garderPage) f.page = 1;
+    const n = ++S.cat.n;
+    const corps = $('#cat-corps');
+    if (corps && S.cat.d) corps.classList.add('charge');
+    try {
+      const p = { page: f.page };
+      ['q', 'univers', 'gamme', 'rayon', 'pays', 'vue', 'tri'].forEach((k) => { if (f[k]) p[k] = f[k]; });
+      if (f.ce) p.ce = '1';
+      const d = await lire('catalogue', p);
+      if (n !== S.cat.n || S.vue !== 'catalogue') return;
+      S.cat.d = d; S.gammes = d.gammes;
+      if (S.d && S.d.moi) S.d.moi.selection = d.selection;
+      rendreCatalogue();
+      traduireCatalogue();
+    } catch (e) {
+      if (n !== S.cat.n || S.vue !== 'catalogue') return;
+      S.cat.d = S.cat.d || { branche: true, produits: [], univers: [], gammes: {}, pays: {}, tris: {}, rayons: [], total: 0, pages: 1, page: 1 };
+      rendreCatalogue(e.message);
+    }
+  }
+  function teteCatalogue() {
+    const d = S.cat.d, f = S.cat.f;
+    const puce = (cle, nom) => '<button type="button" class="puce' + (f.univers === cle ? ' active' : '') + '" data-action="cat-univers" data-cle="' + esc(cle) + '" aria-pressed="' + (f.univers === cle) + '">' + esc(nom) + '</button>';
+    const opt = (v, nom, sel) => '<option value="' + esc(v) + '"' + (sel ? ' selected' : '') + '>' + esc(nom) + '</option>';
+    const selection = f.vue === 'selection';
+    const actifs = [f.gamme, f.rayon, f.pays, f.tri, f.ce ? '1' : ''].filter(Boolean).length;
+    return '<div class="cat-ligne"><form class="cat-recherche" data-form="cat-recherche" role="search"><label class="sr" for="cat-q">Chercher un produit</label>' + ic('chercher') + '<input id="cat-q" name="q" type="search" value="' + esc(f.q) + '" placeholder="' + (d.traduction ? 'Chercher un produit : cave à vin, gamelle, lampe…' : 'Chercher un produit (en anglais) : wine cooler, pet bowl…') + '" autocomplete="off"' + (selection ? ' disabled' : '') + '></form>' +
+      '<div class="segments" role="tablist" aria-label="Ce qui est montré">' + CAT_VUES.map((v) => '<button type="button" role="tab" class="seg' + (f.vue === v[0] ? ' actif' : '') + '" aria-selected="' + (f.vue === v[0]) + '" data-action="cat-vue" data-vue="' + v[0] + '">' + v[1] + (v[0] === 'selection' && d.selection ? ' <span class="compte discret">' + d.selection + '</span>' : '') + '</button>').join('') + '</div></div>' +
+      (selection ? '' : '<div class="cat-univers" role="group" aria-label="Univers">' + puce('', 'Tous les univers') + (d.univers || []).map((u) => puce(u.cle, u.nom)).join('') + '</div>' +
+      '<details class="cat-plus"' + (etroit() && !S.cat.filtresOuverts ? '' : ' open') + '><summary>' + ic('filtres') + 'Filtres' + (actifs ? '<span class="compte">' + actifs + '</span>' : '') + '</summary><div class="cat-filtres"><div class="segments gammes" role="group" aria-label="Gamme">' + [['', 'Toutes les gammes']].concat(Object.keys(d.gammes || {}).map((k) => [k, d.gammes[k].nom])).map((g) => '<button type="button" class="seg' + (f.gamme === g[0] ? ' actif' : '') + '" aria-pressed="' + (f.gamme === g[0]) + '" data-action="cat-gamme" data-gamme="' + g[0] + '"' + (g[0] ? ' title="' + esc(d.gammes[g[0]].aide) + '"' : '') + '>' + esc(g[1]) + '</button>').join('') + '</div>' +
+      ((d.rayons || []).length ? '<label class="filtre"><span>Rayon</span><select data-cat="rayon">' + opt('', 'Tout l\'univers', !f.rayon) + d.rayons.map((r) => '<optgroup label="' + esc(r.nom) + '">' + r.feuilles.map((x) => opt(x.id, x.nom, f.rayon === x.id)).join('') + '</optgroup>').join('') + '</select></label>' : '') +
+      '<label class="filtre"><span>Expédié depuis</span><select data-cat="pays">' + Object.keys(d.pays || {}).map((k) => opt(k, d.pays[k], f.pays === k)).join('') + '</select></label>' +
+      '<label class="filtre"><span>Trier</span><select data-cat="tri">' + opt('', 'Au mieux', !f.tri) + Object.keys(d.tris || {}).map((k) => opt(k, d.tris[k], f.tri === k)).join('') + '</select></label>' +
+      '<label class="coche-filtre"><input type="checkbox" data-cat="ce"' + (f.ce ? ' checked' : '') + '><span>Certifié CE</span></label>' +
+      '<label class="interrupteur cat-fr" title="Claude traduit les noms et tes recherches, sur ta clé, avec son modèle le moins cher. Le coût réel s\'ajoute à ta dépense du jour."><input type="checkbox" data-cat="fr"' + (d.traduction ? ' checked' : '') + (d.claude !== 'ok' ? ' disabled' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Noms en français <small class="doux">' + (d.claude !== 'ok' ? 'clé Claude à brancher' : 'sur ta clé Claude') + '</small></span></label></div></details>');
+  }
+  function carteCatalogue(p, k) {
+    const e = p.eco, v = e ? PUB_VERDICT[e.pub] || PUB_VERDICT.difficile : null;
+    const nom = p.nom_fr || p.nom;
+    return '<article class="prod' + (typeof k === 'number' ? ' entre" style="--k:' + Math.min(k, 14) : '') + '" data-pid="' + esc(p.pid) + '"><button type="button" class="prod-image" data-action="cat-fiche" data-pid="' + esc(p.pid) + '" aria-label="Ouvrir la fiche : ' + esc(nom) + '"><img src="' + esc(p.image) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">' +
+      '<span class="prod-marques">' + (p.video ? '<span class="marque-p">' + ic('video') + 'Vidéo</span>' : '') + (p.ce ? '<span class="marque-p">CE</span>' : '') + (p.port_offert ? '<span class="marque-p">Port offert</span>' : '') + '</span></button>' +
+      '<button type="button" class="prod-garder' + (p.garde ? ' garde' : '') + '" data-action="cat-garder" data-pid="' + esc(p.pid) + '" aria-pressed="' + !!p.garde + '" title="' + (p.garde ? 'Retirer de ma sélection' : 'Garder dans ma sélection') + '" aria-label="' + (p.garde ? 'Retirer de ma sélection' : 'Garder dans ma sélection') + '">' + ic('signet') + '</button>' +
+      '<div class="prod-corps"><h3 class="prod-nom" data-nom title="' + esc(p.nom) + '">' + esc(nom) + '</h3>' +
+      (e ? '<dl class="prod-chiffres"><div><dt>Coût rendu</dt><dd>' + (e.port_estime ? '≈ ' : '') + eur(e.rendu) + '</dd></div><div><dt>À vendre</dt><dd>' + prixCourt(e.prix) + '</dd></div><div class="marge"><dt>Marge</dt><dd>' + eur(e.marge) + '</dd></div></dl>' +
+        '<p class="prod-pied"><span class="point ' + v[0] + '" aria-hidden="true"></span><span>' + v[1] + '</span></p>' : '<p class="doux petit">Prix à relire sur la fiche.</p>') +
+      (p.listes != null ? '<p class="prod-meta doux" title="Nombre de boutiques qui ont ajouté ce produit chez le fournisseur, et pièces en stock">' + (p.listes > 0 ? nombre(p.listes) + (p.listes > 1 ? ' boutiques' : ' boutique') : 'Pas encore vendu ailleurs') + (p.stock ? ' · ' + nombre(p.stock) + ' en stock' : '') + '</p>' : '') + '</div></article>';
+  }
+  function rendreCatalogue(erreur) {
+    const d = S.cat.d, f = S.cat.f, tete = $('#cat-tete'), corps = $('#cat-corps');
+    if (!tete || !corps || !d) return;
+    corps.classList.remove('charge');
+    if (!d.branche && f.vue !== 'selection') {
+      tete.innerHTML = '';
+      corps.innerHTML = '<section class="carte cat-brancher"><div><p class="surtitre">Le catalogue</p><h1>De vrais produits, de vraies photos, de vrais prix</h1><p class="doux">Le catalogue est celui de ton fournisseur, CJ Dropshipping : des centaines de milliers de produits, stockés en Chine et, pour une partie, dans ses entrepôts d\'Europe, qu\'il envoie directement à tes clients. Dès que ta clé est branchée, tu les parcours ici, chacun avec ce qu\'il te coûte, le prix auquel le vendre et ce qu\'il te reste.</p>' +
+        PAS_CJ +
+        '<form data-form="tb-cle-cj" class="cle-form"><label class="champ"><span class="sr">Clé API CJ</span><input name="cle" type="password" autocomplete="off" placeholder="CJ…@api@…" required></label><button class="btn noir" type="submit">Brancher le fournisseur</button></form>' +
+        '<p class="petit doux">Rien n\'est commandé ni payé par cette clé tant que tu ne l\'as pas décidé : elle sert d\'abord à lire le catalogue et les frais de port.</p></div>' +
+        '<ul class="cat-promesses"><li>' + ic('catalogue') + '<span><strong>Tu parcours</strong>Par univers, par gamme de prix, par entrepôt.</span></li><li>' + ic('chiffres') + '<span><strong>Tu compares</strong>Coût rendu, prix conseillé, marge, pour chaque produit.</span></li><li>' + ic('sites') + '<span><strong>Tu lances</strong>« Créer le site » : l\'équipe fabrique tout à partir de la fiche.</span></li></ul></section>';
+      return;
+    }
+    tete.innerHTML = teteCatalogue();
+    const ps = d.produits || [];
+    const resume = f.vue === 'selection' ? (ps.length ? ps.length + (ps.length > 1 ? ' produits gardés' : ' produit gardé') : '') : (d.total ? nombre(d.total) + (d.total >= 6000 ? ' produits et plus' : d.total > 1 ? ' produits' : ' produit') : '') + (d.q_en ? ' pour « ' + esc(d.q_en) + ' »' : '');
+    const taux = d.taux ? '1 $ = ' + String(d.taux.usd).replace('.', ',') + ' €' + (d.taux.source === 'BCE' ? ' (BCE)' : '') : '';
+    corps.innerHTML = (erreur ? '<div class="alerte rouge">' + esc(erreur) + ' <button class="btn petit" data-action="cat-recharger">Réessayer</button></div>' : '') +
+      '<div class="cat-resume"><span>' + resume + '</span><span class="doux petit">' + [taux, d.assujetti ? 'chiffres hors TVA' : 'en franchise de TVA : la TVA d\'import est un coût', 'port estimé tant que la fiche n\'est pas ouverte'].filter(Boolean).join(' · ') + '</span></div>' +
+      (ps.length ? '<div class="cat-grille">' + ps.map((x, k) => carteCatalogue(x, k)).join('') + '</div>' +
+        (d.pages > 1 ? '<nav class="cat-pages" aria-label="Pages"><button class="btn petit" data-action="cat-page" data-page="' + (d.page - 1) + '"' + (d.page <= 1 ? ' disabled' : '') + '>' + ic('gauche') + 'Précédente</button><span class="mono doux">Page ' + d.page + ' sur ' + d.pages + '</span><button class="btn petit" data-action="cat-page" data-page="' + (d.page + 1) + '"' + (d.page >= d.pages ? ' disabled' : '') + '>Suivante' + ic('droite') + '</button></nav>' : '')
+        : erreur ? '' : '<div class="vide-carte grand"><p><strong>' + (f.vue === 'selection' ? 'Ta sélection est vide.' : 'Aucun produit pour ces critères.') + '</strong><span class="doux">' + (f.vue === 'selection' ? 'Sur une fiche ou une carte, le signet garde un produit ici pour décider plus tard.' : (d.traduction ? 'Élargis la gamme ou l\'entrepôt, ou essaie un autre mot.' : 'Le catalogue du fournisseur est en anglais : cherche « wine cooler » plutôt que « cave à vin », ou allume « Noms en français ».')) + '</span></p>' + (f.vue === 'selection' ? '<button class="btn noir" data-action="cat-vue" data-vue="">Parcourir le catalogue</button>' : '<button class="btn" data-action="cat-vider">Enlever les filtres</button>') + '</div>');
+  }
+  // les noms en français, s'ils sont allumés : demandés pour ceux qui manquent, posés sur les cartes quand ils arrivent
+  async function traduireCatalogue() {
+    const d = S.cat.d;
+    if (!d || !d.traduction || d.claude !== 'ok' || S.cat.f.vue === 'selection') return;
+    const manque = (d.produits || []).filter((p) => !p.nom_fr).map((p) => ({ pid: p.pid, nom: p.nom }));
+    if (!manque.length) return;
+    const n = S.cat.n;
+    try {
+      const r = await agir('catalogue_noms', { produits: manque });
+      if (n !== S.cat.n || !S.cat.d) return;
+      S.cat.d.produits.forEach((p) => { if (r.noms[p.pid]) { p.nom_fr = r.noms[p.pid]; const el = $('.prod[data-pid="' + CSS.escape(p.pid) + '"] [data-nom]'); if (el) { el.textContent = p.nom_fr; el.classList.add('traduit'); } } });
+    } catch (e) { /* les noms restent ceux du fournisseur */ }
+  }
+  function produitDuCatalogue(pid) { return ((S.cat && S.cat.d && S.cat.d.produits) || []).find((p) => p.pid === pid) || null; }
+  async function garderProduit(pid, bouton) {
+    const p = produitDuCatalogue(pid) || (S.cat.fiche && S.cat.fiche.pid === pid ? { pid, nom: S.cat.fiche.nom, nom_fr: S.cat.fiche.nom_fr, image: S.cat.fiche.images[0], prix_usd: S.cat.fiche.prix_usd, listes: S.cat.fiche.listes, garde: S.cat.fiche.garde } : null);
+    if (!p) return;
+    const retirer = !!p.garde;
+    if (bouton) bouton.disabled = true;
+    try {
+      const r = await agir('catalogue_garder', retirer ? { pid, retirer: true } : { pid, produit: { nom: p.nom, nom_fr: p.nom_fr, image: p.image, prix_usd: p.prix_usd, listes: p.listes } });
+      p.garde = !retirer;
+      const liste = produitDuCatalogue(pid); if (liste) liste.garde = !retirer;
+      if (S.cat.fiche && S.cat.fiche.pid === pid) S.cat.fiche.garde = !retirer;
+      if (S.cat.d) S.cat.d.selection = r.selection;
+      if (S.d && S.d.moi) S.d.moi.selection = r.selection;
+      toast(retirer ? 'Retiré de ta sélection' : 'Gardé dans ta sélection', 'ok');
+      if (S.cat.f.vue === 'selection' && retirer) { S.cat.d.produits = S.cat.d.produits.filter((x) => x.pid !== pid); }
+      rendreCatalogue(); majCoquille();
+      if (S.cat.fiche && S.cat.fiche.pid === pid) rendreFiche();
+    } catch (e) { toast(e.message, 'ko'); if (bouton && bouton.isConnected) bouton.disabled = false; }
+  }
+  async function ouvrirFiche(pid) {
+    const z = $('#fiche');
+    if (!z) return;
+    const p = produitDuCatalogue(pid);
+    S.cat.fiche = null; S.cat.ficheVue = 0;
+    z.hidden = false;
+    z.innerHTML = '<div class="tiroir-tete"><div><p class="surtitre">Fiche du fournisseur</p><h2>' + esc(p ? (p.nom_fr || p.nom) : 'Produit') + '</h2></div><button class="btn fantome icone" data-action="cat-fermer" aria-label="Fermer la fiche">' + ic('fermer') + '</button></div><div class="tiroir-corps"><div class="squelette s-image"></div><div class="squelette s-ligne"></div><div class="squelette s-bloc"></div></div>';
+    const n = S.cat.nf = (S.cat.nf || 0) + 1;
+    try {
+      const r = await lire('catalogue_fiche', Object.assign({ pid }, p && p.ce != null ? { ce: p.ce ? '1' : '0' } : {}));
+      if (S.vue !== 'catalogue' || z.hidden || n !== S.cat.nf) return;
+      S.cat.fiche = r.fiche; S.gammes = r.gammes;
+      if (p && p.nom_fr && !r.fiche.nom_fr) r.fiche.nom_fr = p.nom_fr;
+      if (p && r.fiche.eco) { p.eco = r.fiche.eco; const carte = $$('.prod[data-pid]').find((x) => x.dataset.pid === pid); if (carte) carte.outerHTML = carteCatalogue(p); }
+      rendreFiche();
+    } catch (e) { if (!z.hidden && n === S.cat.nf) $('.tiroir-corps', z).innerHTML = '<div class="vide"><p>' + esc(e.message) + '</p><button class="btn" data-action="cat-fiche" data-pid="' + esc(pid) + '">Réessayer</button></div>'; }
+  }
+  function fermerFiche() { const z = $('#fiche'); if (z) { z.hidden = true; z.innerHTML = ''; } if (S.cat) S.cat.fiche = null; }
+  function rendreFiche() {
+    const z = $('#fiche'), f = S.cat && S.cat.fiche;
+    if (!z || !f) return;
+    const e = f.eco, v = PUB_VERDICT[e.pub] || PUB_VERDICT.difficile, k = Math.min(S.cat.ficheVue || 0, f.images.length - 1);
+    const ligne = (l, val, note) => '<div><dt>' + l + '</dt><dd>' + val + (note ? '<small class="doux">' + note + '</small>' : '') + '</dd></div>';
+    z.innerHTML = '<div class="tiroir-tete"><div><p class="surtitre">Fiche du fournisseur' + (f.rayon ? ' · ' + esc(f.rayon.split(' › ').pop()) : '') + '</p><h2>' + esc(f.nom_fr || f.nom) + '</h2>' + (f.nom_fr ? '<p class="doux petit">' + esc(f.nom) + '</p>' : '') + '</div><button class="btn fantome icone" data-action="cat-fermer" aria-label="Fermer la fiche">' + ic('fermer') + '</button></div>' +
+      '<div class="tiroir-corps">' +
+      '<div class="fiche-galerie"><div class="fiche-grande"><img src="' + esc(f.images[k] || '') + '" alt="' + esc(f.nom_fr || f.nom) + '" referrerpolicy="no-referrer"></div>' + (f.images.length > 1 ? '<div class="fiche-vignettes">' + f.images.map((u, i) => '<button type="button" class="' + (i === k ? 'active' : '') + '" data-action="cat-photo" data-k="' + i + '" aria-label="Photo ' + (i + 1) + '"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></button>').join('') + '</div>' : '') + '</div>' +
+      '<section class="fiche-chiffres"><div class="fiche-ch-tete"><h3>Ce que ça rapporte</h3><span class="pill ' + v[0] + '">' + v[1] + '</span></div>' +
+      '<dl class="fiche-eco">' + ligne('Achat', eur(e.achat), usd(f.prix_usd) + (f.prix_usd_max > f.prix_usd ? ' à ' + usd(f.prix_usd_max) + ' selon le modèle' : '')) + ligne('Port vers la France', eur(e.port), e.port_estime ? 'estimé' : 'devis du fournisseur') +
+      (e.hors_ue ? ligne('Douane et TVA d\'import', eur(e.detail.droit + e.detail.tva_import), 'colis venu de hors d\'Europe') : '') + ligne('Coût rendu', '<strong>' + eur(e.rendu) + '</strong>') + ligne('Prix de vente conseillé', '<strong>' + prixCourt(e.prix) + '</strong>', '× ' + String(e.multiple).replace('.', ',') + ' le coût') +
+      ligne('Frais de paiement', eur(e.paiement)) + '<div class="total"><dt>Marge par vente, avant pub</dt><dd><strong>' + eur(e.marge) + '</strong><small class="doux">' + String(e.taux_marge).replace('.', ',') + ' % du prix</small></dd></div></dl>' +
+      '<p class="petit doux">Une pub payante coûte en moyenne ' + eur(e.cpa_moyen) + ' par vente (estimation à 0,45 € le clic et 2 % d\'acheteurs). ' + (e.marge > e.cpa_moyen ? 'Ta marge la couvre.' : 'Ta marge ne la couvre pas : ce produit se vend par du contenu gratuit, des lots, ou plus cher.') + '</p></section>' +
+      ((f.livraisons || []).length ? '<section><h3>Livraison vers la France</h3><ul class="fiche-livraisons">' + f.livraisons.map((l, i) => '<li' + (i === 0 ? ' class="meilleure"' : '') + '><div><strong>Depuis ' + (l.depuis === 'CN' ? 'la Chine' : l.depuis === 'FR' ? 'la France' : 'l\'' + esc(l.pays)) + '</strong><span class="doux petit">' + esc(l.transporteur) + (l.delai_min ? ' · ' + l.delai_min + ' à ' + l.delai_max + ' jours' : '') + '</span></div><div class="mono">' + eur(l.port) + '<small class="doux">rendu ' + eur(l.eco.rendu) + '</small></div></li>').join('') + '</ul></section>' : '') +
+      ((f.stock || []).length ? '<section><h3>Stock</h3><div class="fiche-stock">' + f.stock.map((s) => '<span class="pill ' + (s.europe ? 'vert' : 'contour') + '">' + esc(s.pays) + ' · ' + nombre(s.total) + '</span>').join('') + '</div></section>' : '') +
+      (f.variantes.length > 1 ? '<section><h3>' + f.variantes.length + ' modèles</h3><div class="fiche-variantes">' + f.variantes.slice(0, 24).map((x) => '<span class="variante">' + (x.image ? '<img src="' + esc(x.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '') + '<span>' + esc(x.nom) + '</span><span class="mono doux">' + (x.prix_usd ? usd(x.prix_usd) : '') + '</span></span>').join('') + '</div></section>' : '') +
+      '<section><h3>Le produit</h3><dl class="fiche-faits">' + [f.poids ? ['Poids', nombre(f.poids) + ' g'] : null, f.variantes[0] && f.variantes[0].dimensions ? ['Dimensions', f.variantes[0].dimensions.map((x) => String(Math.round(x / 10)).replace('.', ',')).join(' × ') + ' cm'] : null, f.matieres.length ? ['Matières', f.matieres.join(', ')] : null, f.emballage.length ? ['Emballage', f.emballage.join(', ')] : null,
+        f.listes != null ? ['Vendu par', nombre(f.listes) + (f.listes > 1 ? ' boutiques' : ' boutique')] : null, f.sku ? ['Référence', f.sku] : null].filter(Boolean).map((x) => '<div><dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd></div>').join('') + '</dl>' +
+      (f.description ? '<details class="fiche-description"><summary>La description du fournisseur (en anglais)</summary><p>' + esc(f.description).replace(/\n/g, '<br>') + '</p></details>' : '') + '</section>' +
+      '<section class="fiche-conformite"><h3>Avant de vendre en Europe</h3><p class="petit">' + (f.conformite.ce === true ? 'Le fournisseur déclare une certification CE. ' : f.conformite.ce === false ? 'Le fournisseur ne déclare pas de certification CE. ' : '') + 'La loi demande d\'afficher sur ta page : ' + esc(f.conformite.a_demander.join(', ')) + '. L\'onglet « Vente » du site prépare le message à envoyer au fournisseur.</p></section>' +
+      '<p class="petit"><a href="' + esc(f.url) + '" target="_blank" rel="noopener">Voir la fiche chez CJ Dropshipping' + ic('dehors') + '</a></p></div>' +
+      '<div class="fiche-pied"><button class="btn" data-action="cat-garder" data-pid="' + esc(f.pid) + '" aria-pressed="' + !!f.garde + '">' + ic('signet') + (f.garde ? 'Gardé' : 'Garder') + '</button><button class="btn noir grand" data-action="cat-lancer" data-pid="' + esc(f.pid) + '">Créer le site</button></div>';
+  }
+  // la fenêtre de lancement : la gamme (elle donne le ton à l'équipe), le prix visé, des consignes
+  function ouvrirLancement() {
+    const f = S.cat && S.cat.fiche;
+    if (!f) return;
+    const g = S.gammes || {}, m = S.d.moi;
+    const el = document.createElement('div');
+    el.className = 'modale';
+    el.innerHTML = '<form class="modale-carte large lancement" data-form="cat-lancer" role="dialog" aria-modal="true" aria-labelledby="la-titre"><h3 id="la-titre">Créer le site de ce produit</h3><p class="doux">' + esc(f.nom_fr || f.nom) + '</p>' +
+      '<fieldset><legend>Comment veux-tu le vendre ?</legend><div class="gammes-choix">' + Object.keys(g).map((k) => '<label class="gamme-choix"><input type="radio" name="gamme" value="' + k + '"' + (k === f.gamme ? ' checked' : '') + '><span><strong>' + esc(g[k].nom) + '</strong><small>' + esc(g[k].vente) + '</small><em>' + esc(g[k].aide) + '</em></span></label>').join('') + '</div></fieldset>' +
+      '<div class="grille-2"><label class="champ"><span>Prix de vente visé</span><div class="avec-unite"><input name="prix" type="number" min="4" max="5000" step="0.1" value="' + esc(f.eco.prix) + '" required><span>€</span></div><small>Conseillé : ' + prixCourt(f.eco.prix) + ' pour ' + eur(f.eco.rendu) + ' de coût rendu.</small></label>' +
+      '<label class="champ"><span>Consignes pour l\'équipe <em class="doux">facultatif</em></span><textarea name="notes" rows="3" maxlength="900" placeholder="Ex. vise les propriétaires de grands chiens, ton sobre."></textarea></label></div>' +
+      (m.claude_etat !== 'ok' ? '<div class="alerte rouge">Ta clé Claude ' + (m.claude_etat === 'absente' ? 'n\'est pas branchée' : m.claude_etat === 'credit' ? 'n\'a plus de crédit' : 'est refusée') + ' : l\'équipe ne pourra pas travailler. <a href="#/">Règle-la depuis l\'accueil.</a></div>' : '<p class="petit doux">L\'équipe travaille sur ta clé Claude. Chaque étape affiche ce qu\'elle a coûté, et tout s\'arrête à ton budget du jour (' + usd(m.budget_jour) + '). Le site se publie ventes fermées : tu ouvres le paiement quand il te va.</p>') +
+      '<div class="modale-actions"><button class="btn fantome" type="button" data-r="non">Annuler</button><button class="btn noir" type="submit"' + (m.claude_etat !== 'ok' ? ' disabled' : '') + '>Lancer l\'équipe</button></div></form>';
+    document.body.appendChild(el);
+    const fin = () => { el.remove(); document.removeEventListener('keydown', clavier); };
+    const clavier = (e) => { if (e.key === 'Escape') fin(); };
+    document.addEventListener('keydown', clavier);
+    el.addEventListener('click', (e) => { if (e.target === el || e.target.closest('[data-r="non"]') || e.target.closest('a[href]')) fin(); });
+    el._fin = fin;
+    const premier = $('input[name="gamme"]:checked', el); if (premier) premier.focus();
+  }
+
+  /* ── les sites ── */
+  function vueSites() {
+    const bs = S.d.boutiques;
+    const parB = new Map(((S.tb && S.tb.sites) || []).map((x) => [x.id, x]));
+    const nouveau = '<a class="site nouveau" href="#/catalogue"><span class="site-plus">' + ic('plus') + '</span><strong>Nouveau site</strong><span class="doux">Choisis un produit dans le catalogue</span></a>';
+    return '<div class="page large"><div class="page-tete rangee-tete"><div><h1>Sites</h1><p class="doux">Chaque site vend un produit, sous sa propre marque. L\'équipe le fabrique, le publie et le tient à jour.</p></div><div class="rangee"><a class="btn fantome" href="#/nouvelle">J\'ai déjà un produit</a><a class="btn noir" href="#/catalogue">' + ic('plus') + 'Nouveau site</a></div></div>' +
+      '<div class="sites-grille">' + bs.map((b) => carteSite(Object.assign({}, b, parB.get(b.id) ? { ca: parB.get(b.id).ca, vues: parB.get(b.id).vues, commandes: parB.get(b.id).commandes, gamme: parB.get(b.id).gamme } : {}))).join('') + nouveau + '</div></div>';
   }
 
   /* ── les gestes ── */
@@ -1737,7 +2216,7 @@
       if (act === 'pause') { const r = await agir('pause', { id: b.id, pause: b.statut !== 'pause' }); S.b = null; appliquer(r.boutique, true); toast(r.publication, 'ok'); demarrerSuivi(); return; }
       if (act === 'archiver') {
         if (!(await confirmer('Archiver ' + (b.nom || 'cette boutique') + ' ?', b.statut === 'en_ligne' ? 'Elle disparaît d\'internet à la prochaine publication. Ses commandes restent dans le Comptoir.' : 'Elle sort de la liste. Ses commandes restent dans le Comptoir.', 'Archiver', true))) return;
-        await agir('archiver', { id: b.id }); await charger(); majCoquille(); location.hash = '#/'; return;
+        await agir('archiver', { id: b.id }); await charger(); majCoquille(); location.hash = '#/sites'; return;
       }
     } catch (x) { toast(x.message, 'ko'); }
   });
@@ -2305,6 +2784,101 @@
       }
     } catch (x) { a.disabled = false; toast(x.message, 'ko'); }
   }
+
+  /* ── les gestes de la nouvelle organisation : le menu, le thème, l'accueil, le catalogue ── */
+  async function apresCle() { await charger(); majCoquille(); if (S.vue === 'accueil') { S.tbEtape = null; await chargerTableau(); } else if (S.vue === 'catalogue') { S.cat.d = null; rendreVue(); } else if (S.vue === 'reglages') rendreVue(); }
+  document.addEventListener('submit', async (e) => {
+    const f = e.target.closest('form[data-form]');
+    if (!f) return;
+    const t = f.dataset.form;
+    if (t === 'tb-cle-claude' || t === 'tb-cle-cj') {
+      e.preventDefault();
+      const b = $('button[type="submit"]', f);
+      b.disabled = true;
+      try {
+        const r = await agir(t === 'tb-cle-claude' ? 'cle_claude' : 'cle_cj', { cle: f.cle.value });
+        toast(t === 'tb-cle-claude' ? (r.avertissement ? 'Clé Claude branchée : ' + r.avertissement : 'Clé Claude branchée : l\'équipe peut travailler') : 'Fournisseur branché : le catalogue est ouvert', 'ok');
+        await apresCle();
+      } catch (x) { toast(x.message, 'ko'); if (b.isConnected) b.disabled = false; }
+      return;
+    }
+    if (t === 'cat-recherche') { e.preventDefault(); filtresCat().q = f.q.value.trim(); if (S.cat.f.vue === 'selection') S.cat.f.vue = ''; chargerCatalogue(); return; }
+    if (t === 'cat-lancer') {
+      e.preventDefault();
+      const fi = S.cat && S.cat.fiche, b = $('button[type="submit"]', f), modale = f.closest('.modale');
+      if (!fi) return;
+      b.disabled = true; b.textContent = 'L\'équipe se met en place…';
+      try {
+        const r = await agir('catalogue_lancer', { pid: fi.pid, gamme: (f.gamme.value || fi.gamme), prix: f.prix.value, notes: f.notes.value.trim(), depuis: (fi.livraisons[0] || {}).depuis || null });
+        if (modale && modale._fin) modale._fin();
+        fermerFiche();
+        await charger(); majCoquille(); S.tb = null;
+        toast('Site lancé : l\'équipe part de la fiche du fournisseur', 'ok');
+        location.hash = '#/b/' + r.boutique.id;
+      } catch (x) { toast(x.message, 'ko'); if (b.isConnected) { b.disabled = false; b.textContent = 'Lancer l\'équipe'; } }
+    }
+  });
+  document.addEventListener('click', async (e) => {
+    const a = e.target.closest('[data-action]');
+    if (!a) return;
+    const act = a.dataset.action;
+    if (act === 'theme') return changerTheme();
+    if (act === 'menu') { const c = $('.coque'); if (c) c.classList.toggle('menu-ouvert'); return; }
+    if (act === 'menu-fermer') return fermerMenu();
+    if (act === 'tb-etape') { S.tbEtape = a.dataset.id; rendreTableau(); const pn = $('.dm-panneau'); if (pn && matchMedia('(max-width: 860px)').matches) pn.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); return; }
+    if (act === 'tb-recharger') return chargerTableau();
+    if (!/^cat-/.test(act)) return;
+    const f = filtresCat();
+    if (act === 'cat-univers') { f.univers = a.dataset.cle || ''; f.rayon = ''; return chargerCatalogue(); }
+    if (act === 'cat-vue') { f.vue = a.dataset.vue || ''; return chargerCatalogue(); }
+    if (act === 'cat-gamme') { f.gamme = a.dataset.gamme || ''; return chargerCatalogue(); }
+    if (act === 'cat-page') { f.page = Math.max(1, Number(a.dataset.page) || 1); await chargerCatalogue(true); const z = $('#cat'); if (z) z.scrollIntoView({ block: 'start' }); return; }
+    if (act === 'cat-vider') { Object.assign(f, { q: '', univers: '', gamme: '', rayon: '', pays: '', vue: '', tri: '', ce: false }); return chargerCatalogue(); }
+    if (act === 'cat-recharger') return chargerCatalogue(true);
+    if (act === 'cat-fiche') return ouvrirFiche(a.dataset.pid);
+    if (act === 'cat-fermer') return fermerFiche();
+    if (act === 'cat-garder') return garderProduit(a.dataset.pid, a);
+    if (act === 'cat-lancer') return ouvrirLancement();
+    if (act === 'cat-photo') {
+      const k = Number(a.dataset.k) || 0, fi = S.cat.fiche, g = $('.fiche-grande img');
+      if (!fi || !g) return;
+      S.cat.ficheVue = k; g.src = fi.images[k];
+      $$('.fiche-vignettes button').forEach((b, i) => b.classList.toggle('active', i === k));
+    }
+  });
+  document.addEventListener('change', async (e) => {
+    const c = e.target.closest('[data-cat]');
+    if (!c) return;
+    const f = filtresCat(), k = c.dataset.cat;
+    if (k === 'fr') {
+      c.disabled = true;
+      try { await agir('catalogue_fr', { oui: c.checked }); if (S.cat.d) S.cat.d.traduction = c.checked; toast(c.checked ? 'Noms en français allumés : Claude traduit chaque page' : 'Noms en français éteints', 'ok'); await chargerCatalogue(true); }
+      catch (x) { toast(x.message, 'ko'); c.checked = !c.checked; }
+      if (c.isConnected) c.disabled = false;
+      return;
+    }
+    if (k === 'ce') f.ce = c.checked; else f[k] = c.value;
+    chargerCatalogue();
+  });
+  // les filtres rangés du téléphone : ouverts une fois, ils le restent quand la liste se recharge
+  document.addEventListener('toggle', (e) => { const d = e.target; if (d && d.classList && d.classList.contains('cat-plus') && S.cat && etroit()) S.cat.filtresOuverts = d.open; }, true);
+  // une photo du fournisseur qui ne charge pas : la carte reste, sans image cassée
+  document.addEventListener('error', (e) => {
+    const t = e.target;
+    if (!t || t.tagName !== 'IMG') return;
+    const cadre = t.closest('.prod-image, .fiche-grande, .fiche-vignettes button, .variante, .site-couverture');
+    if (cadre) { cadre.classList.add('sans-image'); t.remove(); }
+  }, true);
+  document.addEventListener('pointermove', (e) => { if (S.vue === 'accueil') survolCourbe(e); });
+  document.addEventListener('pointerleave', () => survolCourbe(null));
+  let redimCourbe = null;
+  window.addEventListener('resize', () => { if (S.vue !== 'accueil' || !S.tb) return; clearTimeout(redimCourbe); redimCourbe = setTimeout(() => dessinerCourbe(false), 120); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { if (S.cat && S.cat.fiche && !$('.modale')) fermerFiche(); fermerMenu(); return; }
+    if (e.key === '/' && S.vue === 'catalogue' && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target.tagName || ''))) { const q = $('#cat-q'); if (q && !q.disabled) { e.preventDefault(); q.focus(); } }
+  });
+  // l'accueil reste à jour tant qu'il est ouvert (la chaîne passe toutes les cinq minutes)
+  setInterval(() => { if (!document.hidden && S.etat && S.etat.ouvert && S.vue === 'accueil' && !$('.dm-panneau input:focus')) chargerTableau(); }, 120000);
 
   demarrer();
 })();
