@@ -125,16 +125,17 @@
     const P = S.info.profils;
     const carte = (k) => '<label class="profil"><input type="radio" name="profil" value="' + k + '"' + (k === 'equilibre' ? ' checked' : '') + '><b>' + esc(P[k].nom) + '</b><span>' + nb(P[k].risque * 100, 0) + ' % risqué par position<br>entre en régime ' + esc(P[k].regimes.join(', ')) + '<br>pause à −' + nb(P[k].dd_pause * 100, 0) + ' %, arrêt à −' + nb(P[k].dd_arret * 100, 0) + ' %</span></label>';
     return '<div class="plein-centre"><form class="ouverture" data-form="creer">' +
-      '<div class="ouverture-tete">' + marque() + '<h1>Ouvrir la salle des marchés</h1><p>Quatorze agents achètent et revendent des cryptomonnaies au comptant sur Binance, en euros. Chaque position est une part du capital du moment : tout ce qui est gagné est réinvesti tout seul. On commence en simulation, sur les vrais cours.</p></div>' +
+      '<div class="ouverture-tete">' + marque() + '<h1>Ouvrir la salle des marchés</h1><p>Quinze agents achètent et revendent des cryptomonnaies au comptant sur Binance, en euros. Chaque position est une part du capital du moment : tout ce qui est gagné est réinvesti tout seul. On commence en simulation, sur les vrais cours.</p></div>' +
       '<div class="faits"><div><b>0,10 %</b><span>de frais par ordre, comptés comme chez Binance</span></div><div><b>1 h</b><span>une décision à chaque bougie d\'une heure, un stop toujours posé</span></div><div><b>0</b><span>retrait possible : la clé que tu brancheras plus tard ne pourra que trader</span></div></div>' +
       '<div class="ouverture-corps">' +
       '<label class="champ"><span>Capital de départ (fictif)</span><input name="capital" inputmode="decimal" value="10"><small>Le même montant que tu mettrais en vrai : 10 € suffisent (Binance demande 5 € par ordre au minimum).</small></label>' +
       '<div class="champ"><span>Profil de risque</span><div class="profils quatre">' + ['prudent', 'equilibre', 'offensif', 'audacieux'].map(carte).join('') + '</div></div>' +
       '<div class="champ"><span>Le cerveau</span><div class="encadre">' +
+      '<label class="case"><input type="checkbox" name="pilote" checked data-bascule="manuel"> <span><b>La pilote automatique</b> : Apolline règle les paires, le rythme, le sprint, le stratège IA et la mise à ta place, et apprend de chaque trade de son témoin. Ton profil reste le plafond.</span></label><div class="manuel" hidden>' +
       '<label class="case"><input type="checkbox" name="ia" checked> <span><b>Brancher le stratège IA</b> : Claude Haiku 5.5 lit la veille et juge chaque achat, avec les principes de la bibliothèque. Budget de 3 € par mois au plus, compté au centime ; une copie de la salle sans IA mesure ce qu\'il rapporte.</span></label>' +
       '<label class="case"><input type="checkbox" name="sprint"> <span><b>Brancher le sprint</b> : les poussées de 5 minutes, gardées 2 heures au plus (branché d\'office en Audacieux).</span></label>' +
       '<label class="champ" style="margin-top:4px"><span>Rythme des passages</span><select name="rythme">' + Object.keys(S.info.rythmes || {}).map((k) => '<option value="' + esc(k) + '">' + esc(S.info.rythmes[k].nom) + ' · ≈ ' + eur(S.info.rythmes[k].infra_usd / 1.1, 2) + ' de calcul par mois</option>').join('') + '</select><small>Analyser plus souvent ne veut pas dire trader plus souvent : sur 20 secondes, les frais d\'un aller-retour dépassent presque toujours le mouvement.</small></label>' +
-      '</div></div>' +
+      '</div></div></div>' +
       '<div class="ligne-actions"><button class="btn noir grand" type="submit">Ouvrir la salle en simulation</button><span class="doux">Le passage au réel se fait plus tard, dans les réglages.</span></div><p class="erreur" style="color:var(--baisse)" hidden></p></div></form></div>';
   }
 
@@ -170,6 +171,7 @@
       '<div class="scene" id="scene"><i class="coin hg"></i><i class="coin hd"></i><i class="coin bg"></i><i class="coin bd"></i><div class="scene-haut"><div class="onglets-paires" id="onglets"></div><span class="etiq" id="scene-t"></span></div><div class="scene-bas" id="scene-bas"></div></div>' +
       '<div class="colonne droite"><div class="colonne-tete"><span>Décisions et ordres</span><span>Céleste · Eliott</span></div><div class="decisions" id="decisions"></div></div>' +
       '</div></div></section>' +
+      panneau('pilote', 'La pilote · Apolline', (eq.apolline || {}).couleur || 'var(--encre)', 's12') +
       panneau('g-prix', 'Prix', 'var(--encre)', 's5', '<div class="graphe" id="graphe-prix" style="height:300px"><div class="graphe-info" id="prix-info"></div><canvas></canvas></div>') +
       panneau('g-courbe', 'Courbe du capital', 'var(--cobalt)', 's4', '<div class="graphe" id="graphe-courbe" style="height:300px"><div class="graphe-info" id="courbe-info"></div><canvas></canvas></div>', '<span class="choix" id="choix-courbe"><button data-jours="1">24 h</button><button data-jours="7">7 j</button><button data-jours="30" class="actif">30 j</button><button data-jours="365">Tout</button></span>') +
       panneau('debat', 'Le débat', eq.achille.couleur, 's3') +
@@ -216,6 +218,8 @@
     $('#cout-corps').innerHTML = vueCout();
     $('#cout-meta').textContent = d.couts && d.couts.projection_mois_eur != null ? '≈ ' + eur((d.couts.projection_mois_eur || 0) + (d.couts.infra_mois_eur || 0)) + ' / mois' : '';
     $('#sprint-corps').innerHTML = vueSprint();
+    $('#pilote-corps').innerHTML = vuePilote();
+    $('#pilote-meta').textContent = d.pilote && d.pilote.actif ? 'aux commandes' + (d.pilote.revue_le ? ' · revue ' + depuis(d.pilote.revue_le) : '') : 'coupée : réglages à la main';
     $('#chasse-corps').innerHTML = vueChasse();
     $('#chasse-meta').textContent = 'observe sans acheter' + (d.chasse && d.chasse.le ? ' · relevé ' + depuis(d.chasse.le) : '');
     $('#sprint-meta').textContent = d.sprint && d.sprint.actif ? 'branché · ' + ((d.rythmes || {})[d.salle.rythme] || {}).court : 'débranché';
@@ -325,7 +329,7 @@
   function vueDecisions() {
     const j = (S.d.journal || []).slice(0, 14);
     if (!j.length) return '<div class="vide" style="padding:12px">Rien encore : le premier ordre s\'affichera ici.</div>';
-    const TYPES = { achat: 'Achat', gain: 'Vente gagnante', perte: 'Vente perdante', gestion: 'Gestion', protection: 'Protection', erreur: 'À voir', info: 'Info', ia: 'Stratège IA' };
+    const TYPES = { achat: 'Achat', gain: 'Vente gagnante', perte: 'Vente perdante', gestion: 'Gestion', protection: 'Protection', erreur: 'À voir', info: 'Info', ia: 'Stratège IA', pilote: 'La pilote' };
     return j.map((x, i) => '<div class="decision ' + esc(x.type) + '" data-i="' + i + '"><div class="decision-tete"><b>' + esc(TYPES[x.type] || x.type) + (x.paire ? ' · ' + esc(nom(x.paire)) : '') + '</b><span>' + esc(jourHeure(x.t)) + '</span></div><p>' + esc(x.texte) + '</p></div>').join('');
   }
   async function majCerveau(premiere) {
@@ -379,7 +383,7 @@
   function vueJournal() {
     const j = S.d.journal || [];
     if (!j.length) return '<div class="vide">Le journal se remplit à chaque ordre.</div>';
-    const T = { achat: 'Achat', gain: 'Gain', perte: 'Perte', gestion: 'Gestion', protection: 'Garde', erreur: 'À voir', info: 'Info', ia: 'IA' };
+    const T = { achat: 'Achat', gain: 'Gain', perte: 'Perte', gestion: 'Gestion', protection: 'Garde', erreur: 'À voir', info: 'Info', ia: 'IA', pilote: 'Pilote' };
     return '<div class="defile journal">' + j.slice(0, 60).map((x) => '<div class="journal-ligne ' + esc(x.type) + '"><time>' + esc(jourHeure(x.t)) + '</time><span class="type">' + esc(T[x.type] || x.type) + '</span><p>' + esc(x.texte) + '</p></div>').join('') + '</div>';
   }
   /* ── le banc d'essai ── */
@@ -460,6 +464,9 @@
   function vueStratege() {
     const x = S.d.ia;
     const rep = x && x.reperes ? x.reperes.haiku.demande : ((S.info.reperes_ia || {}).haiku || {}).demande;
+    const pl = S.d.pilote;
+    if ((!x || !x.actif) && pl && pl.actif) return '<p class="texte-court">Branché, le stratège prend la voix de Claude avec les ' + (S.biblio ? S.biblio.principes.length : 59) + ' principes de la bibliothèque : il lit la veille, fait le point chaque heure et juge chaque achat proposé. C\'est Apolline qui décide de le brancher, quand il peut se payer.</p>' +
+      '<p class="note">' + esc((pl.ia && pl.ia.texte) || 'Apolline le juge à la prochaine revue.') + '</p>' + (x && x.cout_total_eur ? '<p class="note">Déjà dépensé : ' + eur(x.cout_total_eur) + ' depuis le premier branchement.</p>' : '');
     if (!x || !x.actif) return '<p class="texte-court">Branché, le stratège prend la voix de Claude avec les ' + (S.biblio ? S.biblio.principes.length : 55) + ' principes de la bibliothèque. Il lit la veille, fait le point chaque heure et juge chaque achat proposé par les bureaux : il peut refuser, réduire de moitié, ou grossir de moitié en profil Audacieux. Les stops et les disjoncteurs restent maîtres.</p>' +
       '<p class="note">Son coût est compté au centime dans un budget mensuel. Repère : environ ' + eur(rep || 1) + ' par mois avec Claude Haiku 5.5, appelé seulement quand il y a quelque chose à juger.</p><div class="ligne-actions" style="margin-top:10px"><button class="btn noir" data-action="ia_on">Brancher le stratège</button></div>' + (x && x.cout_total_eur ? '<p class="note">Déjà dépensé : ' + eur(x.cout_total_eur) + ' pour ' + x.appels_total + ' appels.</p>' : '');
     const part = x.budget_eur > 0 ? Math.min(1, x.cout_mois_eur / x.budget_eur) : 0;
@@ -498,13 +505,70 @@
   function vueSprint() {
     const sp = S.d.sprint || {}, e = sp.etat, R = sp.regles || {}, G = sp.gestion || {};
     const regles = 'Une poussée : sortie du plus haut de 2 h, volume ×' + nb(R.vol_x || 3, 0) + ', ' + nb((R.acheteurs || 0.55) * 100, 0) + ' % d\'acheteurs pressés. Stop à 1,5 ATR de 5 min (' + nb((R.stop_min || 0.008) * 100, 1) + ' à ' + nb((R.stop_max || 0.03) * 100, 0) + ' %), objectif ' + nb(G.objectif_r || 3, 0) + ' R, ' + nb(G.temps_max_h || 2, 0) + ' h au plus. Refusé si l\'aller-retour dépasse ' + nb((R.cout_max_r || 0.35) * 100, 0) + ' % du risque.';
+    const pilote = S.d.pilote && S.d.pilote.actif;
+    if (!sp.actif && pilote) {
+      const vs = S.d.pilote.voies.sprint;
+      return (e ? '<p class="mono doux" style="font-size:11px;margin-bottom:8px">Dernier regard ' + esc(depuis(e.t)) + ' · ' + e.vus + ' paires lues · en observation</p>' : '') + '<p class="texte-court">Zélie regarde toujours, mais le sprint est en observation : Apolline ne le joue que sur son témoin, sur papier. ' + esc(vs.raison ? cap(vs.raison) + '.' : '') + '</p><p class="note">' + esc(regles) + '</p>';
+    }
     if (!sp.actif) return '<p class="texte-court">La voie rapide de Zélie : elle regarde les bougies de 5 minutes à chaque passage et n\'achète qu\'une poussée franche, gardée quelques heures au plus.</p><p class="note">' + esc(regles) + '</p><div class="ligne-actions" style="margin-top:10px"><button class="btn noir" data-action="sprint_on">Brancher le sprint</button><button class="btn" data-action="banc_sprint_voir">Banc du sprint</button></div>';
     const lignes = e && e.meilleurs ? e.meilleurs.map((c) => '<tr><td class="nom">' + esc(nom(c.paire)) + '</td><td class="d">×' + nb(c.volx || 0, 1) + '</td><td class="d">' + nb((c.acheteurs || 0) * 100, 0) + ' %</td><td class="' + (c.ok ? 'hausse' : 'doux') + '" style="white-space:normal;padding-left:12px">' + esc(c.ok ? 'poussée' : (c.raisons || [])[0] || '') + '</td></tr>').join('') : '';
     return (e ? '<p class="mono doux" style="font-size:11px;margin-bottom:8px">Dernier regard ' + esc(depuis(e.t)) + ' · ' + e.vus + ' paires lues</p>' : '<div class="vide">Le premier regard arrive au prochain passage.</div>') +
       (lignes ? '<table class="tableau"><thead><tr><th>Paire</th><th class="d">Volume</th><th class="d">Pressés</th><th style="padding-left:12px">État</th></tr></thead><tbody>' + lignes + '</tbody></table>' : '') +
       (e && e.achat ? '<p class="note hausse">Sprint lancé sur ' + esc(nom(e.achat.paire)) + ' : ' + esc(e.achat.raison) + '</p>' : e && e.refus ? '<p class="note">Pas de sprint : ' + esc(e.refus) + '.</p>' : '') +
-      '<p class="note">' + esc(regles) + '</p><div class="ligne-actions" style="margin-top:8px"><button class="btn" data-action="sprint_off">Débrancher</button><button class="btn" data-action="banc_sprint_voir">Banc du sprint</button></div>';
+      '<p class="note">' + esc(regles) + '</p><div class="ligne-actions" style="margin-top:8px">' + (pilote ? '' : '<button class="btn" data-action="sprint_off">Débrancher</button>') + '<button class="btn" data-action="banc_sprint_voir">Banc du sprint</button></div>';
   }
+
+  /* ── la pilote : Apolline règle tout, mesure chaque voie sur son témoin, apprend ses leçons et les lève ── */
+  function vuePilote() {
+    const pl = S.d.pilote;
+    if (!pl) return '<div class="vide">La pilote arrive au prochain passage.</div>';
+    if (!pl.actif) return '<p class="texte-court">La pilote est coupée : tu règles la salle à la main. Rallumée, Apolline règle les paires, le rythme, les voies qui jouent, le stratège IA et la mise, sous le plafond de ton profil, et apprend de chaque trade de son témoin.</p><div class="ligne-actions" style="margin-top:10px"><button class="btn noir" data-action="pilote_on">Rendre les commandes à Apolline</button></div>';
+    const g = pl.regles || {}, prof = ((S.d.salle.profils || {})[S.d.salle.profil] || {}).nom || '';
+    const jour = (x) => new Date(x).toLocaleDateString('fr-FR', { timeZone: TZ, day: 'numeric', month: 'short' });
+    const ETAT = { jeu: ['hausse', 'En jeu'], demi: ['ambre', 'Demi-mise'], observation: ['', 'Observation'] };
+    // la moyenne par trade, frais compris ; la solidité (le t de Student) reste au survol
+    const mesure = (m) => m && m.n ? '<b class="' + cls(m.moy) + '" title="t de Student : ' + nb(m.t, 2) + '">' + pct(m.moy, 2) + '</b><small>' + m.n + ' trade' + (m.n > 1 ? 's' : '') + '</small>' + (m.reussite != null ? '<small>' + nb(m.reussite * 100, 0) + ' % gagnants</small>' : '') : '<b class="pale">—</b><small>pas de mesure</small>';
+    const suite = (v) => {
+      const x = pl.voies[v], m = x.mesure || {};
+      if (x.etat === 'observation') return 'Revient quand ses ' + (g.retour_n || 15) + ' derniers trades gagnent' + (m.recents != null ? ' (aujourd\'hui : ' + pct(m.recents, 2) + ')' : '') + '.';
+      if (x.etat === 'demi') return 'Pleine mise quand son gain se confirme sur ' + (g.jeu_n || 30) + ' trades, observation si elle perd nettement.';
+      return 'Repasse à demi-mise si son gain faiblit.';
+    };
+    // une voie : son nom, son état, sa mesure, et sur la ligne d'en dessous ce qui la fera changer
+    const rangee = (titre, qui, pastille, chiffre, quoi) => '<div class="pl-voie"><div class="pl-nom"><b>' + esc(titre) + '</b><small>' + esc(qui) + '</small></div>' + pastille + '<div class="pl-chiffre">' + chiffre + '</div><p class="pl-quoi">' + esc(quoi) + '</p></div>';
+    const ligneVoie = (titre, qui, v) => { const x = pl.voies[v], e = ETAT[x.etat] || ETAT.observation; return rangee(titre, qui, '<span class="pastille ' + e[0] + '">' + e[1] + '</span>', mesure(x.mesure), suite(v)); };
+    const ch = pl.chasse || {};
+    const IA = { essai: ['ambre', 'À l\'essai'], gardee: ['hausse', 'Gardé'], coupee: ['', 'Coupé'], trop_cher: ['', 'Trop cher'], sans_cle: ['', 'Sans clé'], attente: ['', 'En attente'] };
+    const ia = pl.ia || {}, ie = IA[ia.etat] || ['', 'À voir'];
+    const iaSuite = ia.etat === 'trop_cher' ? 'Essai seul dès ' + nb(ia.capital_min, 0) + ' € de capital : sa facture ne doit pas dépasser 2 % par mois.' : ia.etat === 'essai' && ia.essai ? 'Jugé contre l\'ombre le ' + jour(Date.parse(ia.essai.debut) + (g.ia_essai_j || 14) * 86400000) + ' : gardé s\'il rapporte plus qu\'il ne coûte.' : ia.etat === 'coupee' && ia.retente ? 'Nouvel essai le ' + jour(ia.retente) + '.' : ia.etat === 'gardee' ? 'Rejugé chaque mois contre l\'ombre.' : ia.etat === 'attente' ? 'Branché quand une voie jouera.' : ia.etat === 'sans_cle' ? 'Clé Anthropic absente des variables Vercel.' : '';
+    const voies = '<div class="pl-voies">' +
+      ligneVoie('Le fond', 'Céleste et les six bureaux, chaque heure', 'fond') + ligneVoie('Le sprint', 'Zélie, les poussées de 5 minutes', 'sprint') +
+      rangee('La chasse', 'Diane, les cascades', '<span class="pastille">Observation</span>', ch.n ? '<b class="' + cls(ch.moyenne) + '">' + pct(ch.moyenne || 0, 2) + '</b><small>' + ch.n + ' chasse' + (ch.n > 1 ? 's' : '') + '</small>' : '<b class="pale">—</b><small>aucune chasse</small>', 'Achète à partir de ' + (ch.seuil || 50) + ' chasses en gain.') +
+      rangee('Le stratège IA', 'Céleste avec Claude Haiku', '<span class="pastille ' + ie[0] + '">' + ie[1] + '</span>', '<b>≈ ' + eur(ia.cout_mois_eur || 0) + '</b><small>par mois</small>', iaSuite) +
+      '</div>';
+    const h = pl.histoire, tem = pl.temoin, mz = pl.mesures || {};
+    const bilan = (m, nom, j) => (m && m.n ? m.n + ' ' + nom + (m.n > 1 ? 's' : '') + ' sur ' + j + ' jours (' + pct(m.moy, 2) + ')' : 'aucun ' + nom + ' sur ' + j + ' jours');
+    const point = (x) => (/\.$/.test(x) ? x : x + '.');
+    const histoire = !h ? 'L\'histoire (90 jours de fond, 60 jours de sprint) se rejoue au prochain passage du cron.' : h.erreur ? 'L\'histoire n\'a pas pu se rejouer (' + h.erreur + ') : nouvel essai dans quelques heures.' : 'Histoire rejouée le ' + jour(h.le) + ' : ' + bilan(h.fond, 'trade de fond', h.jours_fond).replace('trade de fonds', 'trades de fond') + ', ' + bilan(h.sprint, 'sprint', h.jours_sprint) + '.';
+    const temoin = tem ? ' Le témoin (' + nb(g.temoin_capital || 1000, 0).replace(/ /g, '\u00a0') + ' € fictifs, sans filtre ni IA) a fermé ' + tem.fermes + ' trade' + (tem.fermes > 1 ? 's' : '') + ' depuis le ' + point(jour(tem.depuis)) : '';
+    const mise = pl.mise || {};
+    const miseTxt = mise.facteur < 1 ? 'mise : ' + nb(mise.facteur * 100, 0) + ' % (' + (mise.raison === 'relance' ? 'relance' : 'dans le creux') + ')' : 'mise : 100 % du profil ' + prof.toLowerCase();
+    const lec = (pl.lecons || []).map((l) => {
+      const pv = l.preuve || {}, ct = l.controle || {};
+      if (l.etat !== 'active') return '<li class="levee"><b>' + esc(cap(l.texte)) + '</b><span>Levée le ' + esc(jour(l.levee_le)) + ' : ' + esc(l.raison_levee || '') + '.</span></li>';
+      return '<li><b>' + esc(cap(l.texte)) + '</b><span>' + pct(pv.moy || 0, 2) + ' par trade sur ' + (pv.n || 0) + ', contre ' + pct(pv.ailleurs || 0, 2) + ' ailleurs · hasard : ' + nb((pv.hasard || 0) * 100, 1) + ' sur 100 · apprise le ' + esc(jour(l.nee_le)) + '</span><span>' + (ct.n ? 'Le témoin y est retourné ' + ct.n + ' fois depuis : ' + pct(ct.moy, 2) + ' en moyenne.' : 'Le témoin continue d\'y entrer pour vérifier.') + '</span></li>';
+    }).join('');
+    const nActives = (pl.lecons || []).filter((l) => l.etat === 'active').length;
+    const decs = (pl.decisions || []).slice(0, 8).map((x) => '<li><time>' + esc(Date.now() - Date.parse(x.t) > 20 * 3600000 ? jour(x.t) : heure(x.t)) + '</time><div><span class="titre">' + esc(x.texte) + '</span></div></li>').join('');
+    const r = pl.reel;
+    const reel = r ? '<div class="pl-pied"><span class="etiq">Le réel</span>' + r.criteres.map((c) => '<span class="' + (c.ok ? 'ok' : 'non') + '">' + (c.ok ? 'atteint · ' : 'pas encore · ') + esc(c.texte) + '</span>').join('') + '<span class="doux">' + (r.atteints ? 'Les critères de la tour sont atteints : le passage au réel reste ta décision, dans les réglages.' : 'Les critères de la tour avant d\'envisager le réel. Apolline ne passe jamais en réel seule.') + '</span></div>' : '';
+    return '<div class="pilote">' +
+      '<div><div class="pl-tete"><span class="etiq">Les voies</span><span class="mono doux">' + esc(miseTxt) + '</span></div>' + voies + '<p class="note">' + esc(histoire + temoin) + '</p></div>' +
+      '<div><div class="pl-tete"><span class="etiq">Ce que la salle a appris</span><span class="mono doux">' + nActives + ' leçon' + (nActives > 1 ? 's' : '') + ' en vigueur</span></div>' + (lec ? '<ul class="lecons">' + lec + '</ul>' : '<p class="pl-vide">Aucune leçon pour l\'instant. Il en faut la preuve : ' + (g.lecon_n || 25) + ' trades au moins dans une même condition (un régime, une séance, le week-end, un chiffre américain, une rumeur, une paire), une perte nette, et moins de ' + nb((g.lecon_p || 0.02) * 100, 0) + ' chances sur 100 que le hasard l\'explique.</p>') + '<p class="note">Une leçon interdit à la salle d\'entrer dans la condition. Le témoin, lui, continue d\'y entrer : quand il montre qu\'elle ne perd plus, la leçon tombe.</p></div>' +
+      '<div><div class="pl-tete"><span class="etiq">Ce qu\'Apolline a changé</span></div><ul class="titres pl-dec">' + (decs || '<li><time></time><div><span class="titre doux">Rien encore.</span></div></li>') + '</ul></div>' +
+      '</div>' + reel;
+  }
+  const cap = (x) => String(x || '').charAt(0).toUpperCase() + String(x || '').slice(1);
 
   /* ── la chasse de Diane : elle observe les cascades sans acheter ── */
   function vueChasse() {
@@ -754,6 +818,7 @@
   /* ── les réglages ── */
   function vueTiroir() {
     const d = S.d, s = d.salle, P = s.profils, cle = d.reel || {}, reel = s.mode === 'reel';
+    const pil = !!(d.pilote && d.pilote.actif);
     const carte = (k) => '<label class="profil"><input type="radio" name="profil" value="' + k + '"' + (k === s.profil ? ' checked' : '') + '><b>' + esc(P[k].nom) + '</b><span>' + nb(P[k].risque * 100, 0) + ' % par position · régimes : ' + esc(P[k].regimes.join(', ')) + ' · arrêt à −' + nb(P[k].dd_arret * 100, 0) + ' %</span></label>';
     const toutes = S.info.paires || s.paires;
     let blocReel = '';
@@ -776,12 +841,14 @@
     }
     return '<div class="voile" data-action="fermer_tiroir"></div><aside class="tiroir" role="dialog" aria-label="Réglages"><div class="tiroir-tete"><h2>Réglages de la salle</h2><button class="btn fantome" data-action="fermer_tiroir" aria-label="Fermer">' + ICO.fermer + '</button></div><div class="tiroir-corps">' +
       '<form class="section" data-form="reglages"><h3>Le profil de risque</h3><div class="profils" style="grid-template-columns:1fr">' + ['prudent', 'equilibre', 'offensif', 'audacieux'].map(carte).join('') + '</div>' +
+      '<h3 style="margin-top:6px">La pilote automatique</h3><label class="case"><input type="checkbox" name="pilote"' + (pil ? ' checked' : '') + ' data-bascule="manuel"> <span><b>Apolline règle tout</b> : les paires, le rythme, les voies qui jouent, le stratège IA et la mise. Elle apprend de chaque trade de son témoin et ne dépasse jamais ton profil.</span></label>' +
+      '<div class="manuel"' + (pil ? ' hidden' : '') + '>' +
       '<h3 style="margin-top:6px">Le rythme</h3><div class="profils" style="grid-template-columns:1fr">' + Object.keys(d.rythmes || {}).map((k) => '<label class="profil"><input type="radio" name="rythme" value="' + esc(k) + '"' + (k === s.rythme ? ' checked' : '') + '><b>' + esc(d.rythmes[k].nom) + '</b><span>' + esc(d.rythmes[k].texte) + ' Calcul : ≈ ' + eur(d.rythmes[k].infra_usd / ((d.ia && d.ia.eurusd) || 1.1)) + ' par mois.</span></label>').join('') + '</div>' +
       '<h3 style="margin-top:6px">Le sprint</h3><label class="case"><input type="checkbox" name="sprint"' + (s.sprint ? ' checked' : '') + '> <span>Les poussées de 5 minutes de Zélie, gardées 2 heures au plus, refusées quand les frais pèsent trop.</span></label>' +
       '<h3 style="margin-top:6px">Le stratège IA</h3><label class="case"><input type="checkbox" name="ia"' + (d.ia && d.ia.actif ? ' checked' : '') + '> <span>Claude juge chaque achat proposé et fait le point chaque heure, avec la bibliothèque et la veille. Une copie de la salle sans IA mesure ce qu\'il rapporte.</span></label>' +
       '<div class="profils" style="grid-template-columns:1fr 1fr">' + Object.keys(S.info.modeles || { haiku: 'Claude Haiku 5.5' }).map((k) => { const rp = ((d.ia && d.ia.reperes) || S.info.reperes_ia || {})[k] || {}; return '<label class="profil"><input type="radio" name="ia_modele" value="' + esc(k) + '"' + (k === ((d.ia && d.ia.modele) || 'haiku') ? ' checked' : '') + '><b>' + esc(S.info.modeles[k]) + '</b><span>≈ ' + eur(rp.demande || 0) + ' par mois</span></label>'; }).join('') + '</div>' +
       '<label class="champ"><span>Budget du stratège (euros par mois)</span><input name="ia_budget" inputmode="decimal" value="' + esc(String((d.ia && d.ia.budget_eur) || 3).replace('.', ',')) + '"><small>Au budget atteint, la salle repasse en calcul seul jusqu\'au mois suivant.</small></label>' +
-      '<h3 style="margin-top:6px">Les paires</h3><div class="puces">' + toutes.map((p) => '<label class="puce' + ((d.paires_volatiles || []).indexOf(p) >= 0 ? ' volatile' : '') + '"' + ((d.paires_volatiles || []).indexOf(p) >= 0 ? ' title="Volatile : carnet en euros mince"' : '') + '><input type="checkbox" name="paires" value="' + esc(p) + '"' + (s.paires.indexOf(p) >= 0 ? ' checked' : '') + (p === 'BTCEUR' ? ' disabled' : '') + '>' + esc(nom(p)) + '</label>').join('') + '</div><p>Bitcoin reste toujours : il mène le marché et donne le régime.</p><div class="ligne-actions"><button class="btn noir" type="submit">Enregistrer</button></div></form>' +
+      '<h3 style="margin-top:6px">Les paires</h3><div class="puces">' + toutes.map((p) => '<label class="puce' + ((d.paires_volatiles || []).indexOf(p) >= 0 ? ' volatile' : '') + '"' + ((d.paires_volatiles || []).indexOf(p) >= 0 ? ' title="Volatile : carnet en euros mince"' : '') + '><input type="checkbox" name="paires" value="' + esc(p) + '"' + (s.paires.indexOf(p) >= 0 ? ' checked' : '') + (p === 'BTCEUR' ? ' disabled' : '') + '>' + esc(nom(p)) + '</label>').join('') + '</div><p>Bitcoin reste toujours : il mène le marché et donne le régime.</p></div><div class="ligne-actions"><button class="btn noir" type="submit">Enregistrer</button></div></form>' +
       '<form class="section" data-form="apport"><h3>Ajouter de l\'argent</h3><p>Un apport travaille avec le reste et compte dans la mise (il n\'est pas pris pour un gain).' + (reel ? ' En réel, dépose d\'abord les euros sur Binance.' : '') + '</p><div class="ligne-actions"><input class="mono" name="montant" inputmode="decimal" placeholder="10" style="height:32px;width:110px;padding:0 10px;border:1px solid var(--trait-2);border-radius:4px"><button class="btn" type="submit">Ajouter</button></div></form>' +
       '<form class="section" data-form="banc"><h3>Le banc d\'essai</h3><p>La machine rejouée heure par heure sur l\'historique de Binance, avec les frais.</p><div class="ligne-actions"><select name="jours" style="height:32px;border:1px solid var(--trait-2);border-radius:4px;padding:0 8px">' + [30, 60, 90, 120].map((j) => '<option value="' + j + '"' + (j === 90 ? ' selected' : '') + '>' + j + ' jours</option>').join('') + '</select><button class="btn" type="submit">Lancer</button></div></form>' +
       '<div class="section"><h3>Le mode réel</h3>' + blocReel + '</div>' +
@@ -828,6 +895,7 @@
     if (a === 'banc_sprint') { S.banc = true; S.vueBanc = 'sprint'; majSalle(false); await faire('banc', { voie: 'sprint', jours: 30 }, 'Banc du sprint terminé.'); S.banc = false; majSalle(false); return; }
     if (a === 'banc_sprint_voir') { S.vueBanc = 'sprint'; majSalle(false); const z = $('#banc'); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
     if (a === 'ia_on') return faire('reglages', { ia: true }, 'Stratège branché : il fera le point à la prochaine heure terminée.');
+    if (a === 'pilote_on') return faire('reglages', { pilote: true }, 'Apolline reprend les commandes.');
     if (a === 'sprint_on') return faire('reglages', { sprint: true }, 'Sprint branché.');
     if (a === 'sprint_off') return faire('reglages', { sprint: false }, 'Sprint débranché.');
     if (a === 'rearmer') { if (await confirmer('Réarmer le disjoncteur ?', 'La machine repart, et le plus haut redevient le capital du moment.', 'Réarmer')) { await faire('rearmer', {}, 'Disjoncteur réarmé.'); fermerTiroir(); } return; }
@@ -859,10 +927,10 @@
     }
     if (k === 'creer') {
       const b = $('button[type="submit"]', f); b.disabled = true; b.textContent = 'Ouverture et premier passage…';
-      try { const r = await agir('creer', { capital: Number(v('capital').replace(',', '.')), profil: (f.querySelector('input[name="profil"]:checked') || {}).value, ia: !!(f.elements.ia && f.elements.ia.checked), sprint: f.elements.sprint && f.elements.sprint.checked ? true : undefined, rythme: v('rythme') || undefined }); S.d = r.salle; S.focus = choisirFocus(); rendre(); toast('La salle est ouverte. Céleste a pris sa première décision.'); } catch (x) { if (err) { err.hidden = false; err.textContent = x.message; } b.disabled = false; b.textContent = 'Ouvrir la salle en simulation'; }
+      try { const pil = !!(f.elements.pilote && f.elements.pilote.checked); const r = await agir('creer', pil ? { capital: Number(v('capital').replace(',', '.')), profil: (f.querySelector('input[name="profil"]:checked') || {}).value, pilote: true } : { capital: Number(v('capital').replace(',', '.')), profil: (f.querySelector('input[name="profil"]:checked') || {}).value, pilote: false, ia: !!(f.elements.ia && f.elements.ia.checked), sprint: f.elements.sprint && f.elements.sprint.checked ? true : undefined, rythme: v('rythme') || undefined }); S.d = r.salle; S.focus = choisirFocus(); rendre(); toast('La salle est ouverte. Céleste a pris sa première décision.'); } catch (x) { if (err) { err.hidden = false; err.textContent = x.message; } b.disabled = false; b.textContent = 'Ouvrir la salle en simulation'; }
       return;
     }
-    if (k === 'reglages') { const p = $$('input[name="paires"]:checked', f).map((x) => x.value); if (p.indexOf('BTCEUR') < 0) p.unshift('BTCEUR'); const coche = (n) => !!(f.elements[n] && f.elements[n].checked); const radio = (n) => (f.querySelector('input[name="' + n + '"]:checked') || {}).value; await faire('reglages', { profil: radio('profil'), paires: p, rythme: radio('rythme'), sprint: coche('sprint'), ia: coche('ia'), ia_modele: radio('ia_modele'), ia_budget: v('ia_budget') }, 'Réglages enregistrés.'); fermerTiroir(); demarrerDirect(); return; }
+    if (k === 'reglages') { const p = $$('input[name="paires"]:checked', f).map((x) => x.value); if (p.indexOf('BTCEUR') < 0) p.unshift('BTCEUR'); const coche = (n) => !!(f.elements[n] && f.elements[n].checked); const radio = (n) => (f.querySelector('input[name="' + n + '"]:checked') || {}).value; const pil = coche('pilote'); await faire('reglages', pil ? { profil: radio('profil'), pilote: true } : { profil: radio('profil'), pilote: false, paires: p, rythme: radio('rythme'), sprint: coche('sprint'), ia: coche('ia'), ia_modele: radio('ia_modele'), ia_budget: v('ia_budget') }, pil ? 'Réglages enregistrés : Apolline règle le reste.' : 'Réglages enregistrés.'); fermerTiroir(); demarrerDirect(); return; }
     if (k === 'apport') { await faire('apport', { montant: Number(v('montant').replace(',', '.')) }, 'Apport ajouté.'); fermerTiroir(); return; }
     if (k === 'banc') { fermerTiroir(); S.banc = true; majSalle(false); await faire('banc', { jours: Number(v('jours')) }, 'Banc d\'essai terminé.'); S.banc = false; majSalle(false); return; }
     if (k === 'cle') { const r = await faire('cle_binance', { cle: v('cle') }, 'Clé vérifiée et branchée : retraits interdits.'); if (r) ouvrirTiroir(); return; }
@@ -879,6 +947,9 @@
   document.addEventListener('change', (e) => {
     const r = e.target.closest('input[name="profil"]');
     if (r && r.value === 'audacieux' && r.checked) { const f = r.closest('form'); const sp = f && f.elements.sprint; if (sp) sp.checked = true; }
+    // la pilote cochée cache les réglages à la main (ils sont à elle), décochée les montre
+    const b = e.target.closest('input[data-bascule]');
+    if (b) { const f = b.closest('form'); const z = f && f.querySelector('.' + b.dataset.bascule); if (z) z.hidden = b.checked; }
   });
   window.addEventListener('resize', () => { if (S.d) dessinerTout(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && S.d) passage(); });
