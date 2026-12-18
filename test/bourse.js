@@ -61,6 +61,23 @@ const facteur = (p, t) => (CHOC[p] && t >= CHOC[p].depuis ? CHOC[p].k : 1);
 function heureDe(p, t) { const i = Math.floor((t - DEBUT) / H); return SERIES[p][Math.max(0, Math.min(N - 1, i))]; }
 function prix(p, t) { const b = heureDe(p, t), f = ((t - DEBUT) % H) / H; return (b.o + (b.c - b.o) * f) * facteur(p, t); }
 const fmt = (b, d) => [b.t, String(b.o), String(b.h), String(b.l), String(b.c), String(b.v), b.t + d - 1, String(b.qv), 0, String(b.tb)];
+// une cascade sur les bougies de 5 minutes en dollars (la chasse de Diane) : { SOLUSDT: { debut, prix } }
+const CASCADE = {};
+// o, c, h, l (en fraction du prix de départ), volume, volume des acheteurs pressés : six bougies de chute, le plus bas,
+// la bougie de rebond, puis la reprise qui touche l'objectif (la moitié de la chute)
+const FORME = [[1, 0.985, 1.0015, 0.984, 10, 2], [0.985, 0.97, 0.9865, 0.969, 10, 2], [0.97, 0.955, 0.9715, 0.954, 10, 2], [0.955, 0.94, 0.9565, 0.939, 10, 2],
+  [0.94, 0.925, 0.9415, 0.924, 10, 2], [0.925, 0.91, 0.9265, 0.909, 10, 2], [0.91, 0.905, 0.911, 0.895, 15, 4], [0.905, 0.912, 0.913, 0.9, 6, 4],
+  [0.912, 0.93, 0.931, 0.911, 5, 3.5], [0.93, 0.95, 0.952, 0.929, 5, 3.5]];
+function bougie5(sE, s, t0) {
+  const cs = CASCADE[s];
+  if (cs && t0 >= cs.debut) {
+    const j = Math.round((t0 - cs.debut) / 300000), f = FORME[Math.min(j, FORME.length - 1)], P = cs.prix;
+    if (j < FORME.length) return { t: t0, o: P * f[0], c: P * f[1], h: P * f[2], l: P * f[3], v: f[4], qv: f[4] * P, tb: f[5] };
+    return { t: t0, o: P * 0.95, c: P * 0.95, h: P * 0.9505, l: P * 0.9495, v: 1, qv: P, tb: 0.5 };
+  }
+  const a = prix(sE, t0), z = prix(sE, Math.min(t0 + 299999, HORLOGE));
+  return { t: t0, o: a, h: Math.max(a, z) * 1.0004, l: Math.min(a, z) * 0.9996, c: z, v: 1, qv: z, tb: 0.5 };
+}
 
 /* ── Binance simulé : données publiques, et le compte (signatures HMAC vérifiées) ── */
 const CLES = {};          // clé API -> { publique (Ed25519) ou secret (HMAC), retrait }
@@ -117,6 +134,15 @@ global.fetch = async function (url, o) {
   if (u.pathname === '/api/v3/time') return rep(200, { serverTime: t });
   if (u.pathname === '/api/v3/klines') {
     const s = q.get('symbol'), iv = q.get('interval'), lim = Number(q.get('limit') || 500), depuis = Number(q.get('startTime') || 0);
+    if (iv === '5m' && /USDT$/.test(s)) {
+      const sE = s.replace(/USDT$/, 'EUR');
+      if (!SERIES[sE]) return rep(400, { code: -1121, msg: 'Invalid symbol.' });
+      const fin = Math.floor(t / 300000) * 300000;
+      const d0 = depuis ? Math.floor(depuis / 300000) * 300000 : fin - (lim - 1) * 300000;
+      const out = [];
+      for (let t0 = d0; t0 <= t && out.length < lim; t0 += 300000) out.push(fmt(bougie5(sE, s, t0), 300000));
+      return rep(200, out);
+    }
     if (!SERIES[s]) return rep(400, { code: -1121, msg: 'Invalid symbol.' });
     if (iv === '1h') {
       const out = SERIES[s].filter((b) => b.t + H <= t && b.t >= depuis).map((b) => { const f = facteur(s, b.t); return Object.assign({}, b, { o: b.o * f, h: b.h * f, l: b.l * f, c: b.c * f }); });
@@ -302,7 +328,7 @@ async function avancer(c, heures) {
   const v = r.d.salle;
   egal([v.salle.mode, v.resume.mise], ['simulation', 10], 'en simulation, avec 10 €');
   vrai(v.resume.capital > 9.9 && v.resume.capital <= 10, 'au départ, seuls les frais et l\'écart du carnet entament le capital (' + v.resume.capital + ' €)');
-  egal(Object.keys(v.equipe).length, 13, 'treize agents');
+  egal(Object.keys(v.equipe).length, 14, 'quatorze agents');
   egal(v.ordre_bureaux.length, 6, 'six bureaux d\'analyse');
   vrai(!!(v.analyse && v.decision), 'la première décision est prise tout de suite');
   vrai(v.analyse.regime.etat === 'haussier', 'le marché simulé monte : le régime est haussier');
@@ -399,9 +425,9 @@ async function avancer(c, heures) {
   r = await api('POST', { op: 'mode', mode: 'simulation' });
   egal([r.code, r.d.salle.salle.mode], [200, 'simulation'], 'retour en simulation');
 
-  /* 13. la ville : l'île de la Bourse, ses treize agents, les vrais chiffres */
+  /* 13. la ville : l'île de la Bourse, ses quatorze agents, les vrais chiffres */
   const ville = await VILLE.etat(db);
-  egal([ville.company.id, ville.agents.length, ville.resume.ouverte], ['bourse', 13, true], 'la Bourse a son bâtiment et ses treize agents');
+  egal([ville.company.id, ville.agents.length, ville.resume.ouverte], ['bourse', 14, true], 'la Bourse a son bâtiment et ses quatorze agents');
   vrai(ville.agents.every((x) => /^bsr_/.test(x.id) && x.company_id === 'bourse'), 'des agents à elle');
   const monde = await W.monde();
   vrai(monde.companies.some((x) => x.id === 'bourse') && monde.bourse && monde.bourse.ouverte, 'la ville de la tour reçoit la Bourse et ses chiffres');
@@ -569,6 +595,66 @@ async function avancer(c, heures) {
   ['BTCEUR', 'ETHEUR'].forEach((pp) => { s5[pp] = []; for (let i = 0; i < 1400; i++) { const c0 = SERIES[pp][300 + Math.floor(i / 12)].c * (1 + 0.002 * Math.sin(i / 7)); s5[pp].push({ t: DEBUT + 300 * H + i * 300000, o: c0 * 0.999, h: c0 * 1.003, l: c0 * 0.997, c: c0, v: i % 97 === 50 ? 40 : 1, tb: i % 97 === 50 ? 36 : 0.5 }); } });
   const bs = BANC.lancerSprint(s5, { capital: 10, profil: 'audacieux' });
   vrai(bs.mesures && bs.mesures.jours >= 3 && typeof bs.mesures.rendement === 'number', 'le banc du sprint rejoue ' + bs.mesures.jours + ' jours de bougies de 5 minutes (' + bs.mesures.positions + ' sprints)');
+
+  /* 15. la chasse de Diane : elle observe les cascades sans acheter, et recoupe les titres */
+  const CH = require('../lib/bourse/chasse');
+  {
+    // une cascade dessinée à la main : la règle la voit ; sans volume, elle ne la voit pas
+    const b = [];
+    for (let i = 0; i < 320; i++) { const c0 = 100 * (1 + 0.0008 * Math.sin(i / 5)); b.push({ t: i * 300000, o: c0, h: c0 * 1.001, l: c0 * 0.999, c: c0 * (1 + 0.0002 * Math.cos(i)), v: 1, tb: 0.5 }); }
+    const P0 = b[b.length - 1].c;
+    FORME.slice(0, 8).forEach((f) => b.push({ t: b.length * 300000, o: P0 * f[0], c: P0 * f[1], h: P0 * f[2], l: P0 * f[3], v: f[4], tb: f[5] }));
+    const d = CH.detecter(b, b.length - 1, { cout: 0.0035 });
+    vrai(d.ok && d.stop < d.bas && d.bas < d.cible && d.cible < d.haut && d.distance > 0.008 && d.gain > d.distance, 'Diane voit la cascade : ' + d.raisons.join(', '));
+    const calme = b.map((x, i) => (i >= 320 ? Object.assign({}, x, { v: 1, tb: 0.5 }) : x));
+    const d2 = CH.detecter(calme, calme.length - 1, { cout: 0.0035 });
+    vrai(!d2.ok && d2.manque.some((m) => /volume/.test(m)), 'sans volume ni vendeurs pressés, une chute n\'est pas une cascade (' + d2.manque[0] + ')');
+    const d3 = CH.detecter(b, b.length - 2, { cout: 0.0035 });
+    vrai(!d3.ok, 'pas de chasse avant la bougie de rebond (' + (d3.manque || [])[0] + ')');
+    vrai(CH.MESURE.chasses === 207 && CH.MESURE.moyenne < 0 && CH.MESURE.hasard < 0 && CH.SEUIL_ACHAT.n === 50, 'la mesure d\'un an est gardée avec le code : ' + CH.MESURE.chasses + ' chasses, ' + (CH.MESURE.moyenne * 100).toFixed(2) + ' % par chasse');
+  }
+  {
+    // recouper les titres : une rumeur (une seule rédaction), une nouvelle recoupée, une annonce officielle
+    const t = HORLOGE, it = (src, ton, paires, min, genre) => ({ cle: src + min, genre: genre || 'actu', source: src, titre: src + ' ' + min, paires, ton, publie_le: new Date(t - min * 60000).toISOString() });
+    const items = [it('CoinDesk', -1, ['SOLEUR'], 30), it('Decrypt', -1, ['SOLEUR'], 50), it('The Block', -1, ['XRPEUR'], 20), it('Binance · retraits de la cote', -1, ['ADAEUR'], 60, 'annonce'), it('DL News', 1, ['XRPEUR'], 10)];
+    egal(items.map((x) => V.recoupement(items, x)), ['recoupe', 'recoupe', 'seul', 'officiel', 'seul'], 'chaque titre porte son recoupement (A6)');
+    egal([V.nouvellesDe({ items }, 'XRPEUR', t).niveau, V.nouvellesDe({ items }, 'SOLEUR', t).niveau, V.nouvellesDe({ items }, 'ADAEUR', t).niveau, V.nouvellesDe({ items }, 'BTCEUR', t).niveau], ['seul', 'recoupe', 'officiel', 'aucune'], 'Diane sait d\'où vient une panique : rumeur, nouvelle recoupée, annonce officielle, ou rien');
+    const ctxIA = ST.contexte(await salleDe(louis).then((x) => x.etat), null, { items }, t, []);
+    vrai(ctxIA.veille.titres.every((x) => ['seul', 'recoupe', 'officiel', null].indexOf(x.recoupement) >= 0) && ctxIA.veille.titres.some((x) => x.recoupement === 'seul') && /Un titre seul est une rumeur/.test(ST.ROLE), 'le stratège reçoit le recoupement de chaque titre et la règle : une rumeur ne grossit jamais une mise');
+  }
+  {
+    // en direct : une cascade sur SOL, notée au passage, suivie sans acheter, puis finie à l'objectif
+    l = await salleDe(louis);
+    const avantPos = l.etat.positions.length, avantTrades = l.etat.stats.positions;
+    const base = Math.floor(HORLOGE / 300000) * 300000;
+    CASCADE.SOLUSDT = { debut: base - 40 * 60000, prix: prix('SOLEUR', base - 40 * 60000) };
+    l.etat.chasse = null;
+    await db.update('hq_bourse', { etat: l.etat }, { eq: { createur_id: louis.id } });
+    await P.salle(db, await salleDe(louis), {});
+    l = await salleDe(louis);
+    const ch = l.etat.chasse;
+    const o1 = ch && ch.obs.find((x) => x.paire === 'SOLEUR');
+    vrai(!!ch && !!ch.le && ch.scan.length >= 2 && !!o1 && o1.etat === 'en_cours' && o1.chute > 0.09 && ['seul', 'recoupe', 'officiel', 'aucune'].indexOf(o1.nouvelle) >= 0, 'Diane note la cascade sur SOL (' + (o1 ? (o1.chute * 100).toFixed(1) + ' %, nouvelle : ' + o1.nouvelle : 'rien') + ') et la suit');
+    vrai(l.etat.positions.length === avantPos && l.etat.stats.positions === avantTrades && !l.etat.positions.some((x) => x.voie === 'chasse'), 'elle n\'achète pas : aucune position ouverte par la chasse');
+    HORLOGE += 12 * 60000;
+    await P.salle(db, await salleDe(louis), {});
+    l = await salleDe(louis);
+    const o2 = l.etat.chasse.obs.find((x) => x.id === o1.id);
+    vrai(o2 && o2.etat === 'finie' && o2.raison === 'objectif' && o2.ret > 0.03 && l.etat.chasse.cumul.n === 1 && l.etat.chasse.cumul.somme === o2.ret, 'la chasse notée finit à l\'objectif : ' + (o2 ? (o2.ret * 100).toFixed(2) + ' % après frais' : '?') + ', comptée une seule fois');
+    HORLOGE += 6 * 60000;
+    await P.salle(db, await salleDe(louis), {});
+    l = await salleDe(louis);
+    vrai(l.etat.chasse.cumul.n === 1 && l.etat.chasse.obs.filter((x) => x.paire === 'SOLEUR' && x.etat !== 'finie').length === 0, 'la même cascade n\'est jamais notée deux fois');
+    delete CASCADE.SOLUSDT;
+    r = await api('GET', { op: 'salle' });
+    const vc = r.d.salle.chasse;
+    vrai(vc && vc.observe === true && vc.achete === false && vc.cumul.n === 1 && vc.mesure.chasses === 207 && vc.obs.length >= 1 && vc.scan.length >= 2, 'la page reçoit la chasse : la mesure d\'un an, les relevés, les chasses notées');
+    vrai(r.d.salle.veille.items.every((x) => x.recoupement === null || ['seul', 'recoupe', 'officiel'].indexOf(x.recoupement) >= 0), 'les titres de la veille arrivent recoupés sur la page');
+    const VI = require('../lib/bourse/ville');
+    const w = await VI.etat(db);
+    const ag = (w.agents || []).find((x) => x.id === 'bsr_diane');
+    vrai(!!ag && ag.status === 'working' && /Chasse notée sur SOL/.test(ag.current_task || '') && w.agents.length === 14, 'Diane a son pupitre dans la ville : « ' + (ag && ag.current_task) + ' »');
+  }
 
   console.log('Bourse : ' + OK + ' vérifications passées');
 })().catch((e) => { console.error(e); process.exit(1); });

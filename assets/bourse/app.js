@@ -125,7 +125,7 @@
     const P = S.info.profils;
     const carte = (k) => '<label class="profil"><input type="radio" name="profil" value="' + k + '"' + (k === 'equilibre' ? ' checked' : '') + '><b>' + esc(P[k].nom) + '</b><span>' + nb(P[k].risque * 100, 0) + ' % risqué par position<br>entre en régime ' + esc(P[k].regimes.join(', ')) + '<br>pause à −' + nb(P[k].dd_pause * 100, 0) + ' %, arrêt à −' + nb(P[k].dd_arret * 100, 0) + ' %</span></label>';
     return '<div class="plein-centre"><form class="ouverture" data-form="creer">' +
-      '<div class="ouverture-tete">' + marque() + '<h1>Ouvrir la salle des marchés</h1><p>Treize agents achètent et revendent des cryptomonnaies au comptant sur Binance, en euros. Chaque position est une part du capital du moment : tout ce qui est gagné est réinvesti tout seul. On commence en simulation, sur les vrais cours.</p></div>' +
+      '<div class="ouverture-tete">' + marque() + '<h1>Ouvrir la salle des marchés</h1><p>Quatorze agents achètent et revendent des cryptomonnaies au comptant sur Binance, en euros. Chaque position est une part du capital du moment : tout ce qui est gagné est réinvesti tout seul. On commence en simulation, sur les vrais cours.</p></div>' +
       '<div class="faits"><div><b>0,10 %</b><span>de frais par ordre, comptés comme chez Binance</span></div><div><b>1 h</b><span>une décision à chaque bougie d\'une heure, un stop toujours posé</span></div><div><b>0</b><span>retrait possible : la clé que tu brancheras plus tard ne pourra que trader</span></div></div>' +
       '<div class="ouverture-corps">' +
       '<label class="champ"><span>Capital de départ (fictif)</span><input name="capital" inputmode="decimal" value="10"><small>Le même montant que tu mettrais en vrai : 10 € suffisent (Binance demande 5 € par ordre au minimum).</small></label>' +
@@ -179,8 +179,9 @@
       panneau('positions', 'Positions ouvertes · Eliott', eq.eliott.couleur, 's5') +
       panneau('journal', 'Journal des ordres', 'var(--encre)', 's4') +
       panneau('banc', 'Banc d\'essai', eq.heloise.couleur, 's3') +
-      panneau('sprint', 'Le sprint · Zélie', eq.zelie.couleur, 's4') +
-      panneau('bibliotheque', 'La bibliothèque des agents', 'var(--encre)', 's8') +
+      panneau('sprint', 'Le sprint · Zélie', eq.zelie.couleur, 's5') +
+      panneau('chasse', 'La chasse · Diane', (eq.diane || {}).couleur || 'var(--ambre)', 's7') +
+      panneau('bibliotheque', 'La bibliothèque des agents', 'var(--encre)', 's12') +
       '<section class="p s12" id="memoire"><header class="p-tete"><span class="etiq" style="--c:' + eq.heloise.couleur + '">Mémoire · Héloïse · qui voit juste</span><span class="meta" id="memoire-meta"></span></header><div class="p-corps" id="memoire-corps"></div></section>' +
       '<section class="pied" id="pied"></section>' +
       '</main>';
@@ -215,6 +216,8 @@
     $('#cout-corps').innerHTML = vueCout();
     $('#cout-meta').textContent = d.couts && d.couts.projection_mois_eur != null ? '≈ ' + eur((d.couts.projection_mois_eur || 0) + (d.couts.infra_mois_eur || 0)) + ' / mois' : '';
     $('#sprint-corps').innerHTML = vueSprint();
+    $('#chasse-corps').innerHTML = vueChasse();
+    $('#chasse-meta').textContent = 'observe sans acheter' + (d.chasse && d.chasse.le ? ' · relevé ' + depuis(d.chasse.le) : '');
     $('#sprint-meta').textContent = d.sprint && d.sprint.actif ? 'branché · ' + ((d.rythmes || {})[d.salle.rythme] || {}).court : 'débranché';
     if (premiere || !$('#bibliotheque-corps .principe')) { if (S.biblio) majBiblio(); else chargerBiblio(); }
     majBarre();
@@ -443,7 +446,7 @@
       macro ? k('Chiffre américain', esc(dans(macro.le)), esc(macro.titre), Math.abs(Date.parse(macro.le) - Date.now()) < 20 * 60000 ? 'baisse' : '') : k('Chiffre américain', '—', 'rien à fort impact d\'ici la fin de la semaine')
     ];
     const lignes = (S.d.salle.paires || []).filter((p) => der[p]).slice(0, 8).map((p) => { const x = der[p]; return '<tr><td class="nom">' + esc(nom(p)) + '</td><td class="d ' + (x.funding > 0.0005 ? 'baisse' : '') + '">' + (x.funding != null ? (x.funding >= 0 ? '+' : '−') + nb(Math.abs(x.funding * 100), 4) + ' %' : '—') + '</td><td class="d ' + cls(x.oi_var24 || 0) + '">' + (x.oi_var24 != null ? pct(x.oi_var24) : '—') + '</td><td class="d">' + (x.ls != null ? nb(x.ls, 2) : '—') + '</td></tr>'; }).join('');
-    const items = (v.items || []).slice(0, 10).map((x) => '<li class="' + (x.grave ? 'grave' : x.ton < 0 ? 'neg' : x.ton > 0 ? 'pos' : '') + '"><time>' + esc(depuis(x.le).replace('il y a ', '')) + '</time><div>' + (/^https?:\/\//.test(x.lien || '') ? '<a href="' + esc(x.lien) + '" target="_blank" rel="noopener noreferrer">' + esc(x.titre) + '</a>' : '<span class="titre">' + esc(x.titre) + '</span>') + '<span class="src">' + esc(x.source) + (x.paires.length ? ' · ' + x.paires.map((p) => '<b>' + esc(nom(p)) + '</b>').join(' ') : '') + (x.grave ? ' · <b class="baisse">grave</b>' : '') + '</span></div></li>').join('');
+    const items = (v.items || []).slice(0, 10).map((x) => '<li class="' + (x.grave ? 'grave' : x.ton < 0 ? 'neg' : x.ton > 0 ? 'pos' : '') + '"><time>' + esc(depuis(x.le).replace('il y a ', '')) + '</time><div>' + (/^https?:\/\//.test(x.lien || '') ? '<a href="' + esc(x.lien) + '" target="_blank" rel="noopener noreferrer">' + esc(x.titre) + '</a>' : '<span class="titre">' + esc(x.titre) + '</span>') + '<span class="src">' + esc(x.source) + (x.paires.length ? ' · ' + x.paires.map((p) => '<b>' + esc(nom(p)) + '</b>').join(' ') : '') + (x.grave ? ' · <b class="baisse">grave</b>' : '') + (x.recoupement ? ' · <span class="rc ' + esc(x.recoupement) + '" title="' + esc(x.recoupement === 'seul' ? 'Une seule rédaction : une rumeur tant que rien ne la confirme (A6)' : x.recoupement === 'recoupe' ? 'Une autre rédaction dit la même chose' : 'Annonce officielle de Binance') + '">' + (x.recoupement === 'seul' ? 'rumeur' : x.recoupement === 'recoupe' ? 'recoupé' : 'officiel') + '</span>' : '') + '</span></div></li>').join('');
     const src = v.sources || {}, noms = Object.keys(src), ok = noms.filter((n) => src[n].ok);
     const ko = noms.filter((n) => !src[n].ok).map((n) => n + ' : ' + (src[n].erreur || 'erreur')).join(' ; ');
     return '<div class="vks">' + cases.join('') + '</div>' + (pf ? jauge(pf.valeur) : '') +
@@ -501,6 +504,30 @@
       (lignes ? '<table class="tableau"><thead><tr><th>Paire</th><th class="d">Volume</th><th class="d">Pressés</th><th style="padding-left:12px">État</th></tr></thead><tbody>' + lignes + '</tbody></table>' : '') +
       (e && e.achat ? '<p class="note hausse">Sprint lancé sur ' + esc(nom(e.achat.paire)) + ' : ' + esc(e.achat.raison) + '</p>' : e && e.refus ? '<p class="note">Pas de sprint : ' + esc(e.refus) + '.</p>' : '') +
       '<p class="note">' + esc(regles) + '</p><div class="ligne-actions" style="margin-top:8px"><button class="btn" data-action="sprint_off">Débrancher</button><button class="btn" data-action="banc_sprint_voir">Banc du sprint</button></div>';
+  }
+
+  /* ── la chasse de Diane : elle observe les cascades sans acheter ── */
+  function vueChasse() {
+    const ch = S.d.chasse || {}, M = ch.mesure || {}, c = ch.cumul, seuil = ch.seuil || { n: 50 };
+    const k = (t, val, sous, cl) => '<div class="vk"><span>' + esc(t) + '</span><b class="' + (cl || '') + '">' + val + '</b><small>' + sous + '</small></div>';
+    const jour = (x) => new Date(x).toLocaleDateString('fr-FR', { timeZone: TZ, day: 'numeric', month: 'short' });
+    const cases = [
+      k('Sur un an', pct(M.moyenne || 0, 2), esc((M.chasses || 0) + ' chasses, frais compris'), 'baisse'),
+      k('Au hasard', pct(M.hasard || 0, 2), 'mêmes paires, mêmes sorties'),
+      k('En direct', c && c.n ? pct(c.moyenne || 0, 2) : '—', c && c.n ? esc(c.n + ' chasse' + (c.n > 1 ? 's' : '') + ' depuis le ' + jour(c.depuis)) : 'aucune chasse finie', c && c.n ? (c.moyenne > 0 ? 'hausse' : 'baisse') : ''),
+      k('Elle achète ?', 'Non', esc('pas avant ' + seuil.n + ' chasses en gain'))
+    ];
+    const etats = (ch.scan || []).slice().sort((a, b) => (b.ok - a.ok) || (b.chute_1h - a.chute_1h)).slice(0, 6).map((x) => '<tr><td class="nom">' + esc(nom(x.paire)) + '</td><td class="d ' + (x.chute_1h >= 0.015 ? 'baisse' : '') + '">' + (x.chute_1h > 0 ? '−' + nb(x.chute_1h * 100, 1) + ' %' : '0 %') + '</td><td class="' + (x.ok ? 'hausse' : x.etat === 'calme' ? 'doux' : '') + '" style="padding-left:12px" title="' + esc(x.detail || '') + '">' + esc(x.etat) + '</td></tr>').join('');
+    const NIV = { seul: ['rumeur', 'ambre'], recoupe: ['recoupée', 'baisse'], officiel: ['officielle', 'noire'], aucune: ['sans titre', ''] };
+    const obs = (ch.obs || []).slice(0, 5).map((x) => {
+      const n = NIV[x.nouvelle] || NIV.aucune;
+      const fin = x.etat === 'finie' ? '<b class="' + (x.ret > 0 ? 'hausse' : 'baisse') + '">' + pct(x.ret, 2) + '</b> après frais (' + esc(x.raison) + ')' : x.etat === 'en_cours' ? 'en cours, suivie sans acheter' : 'données manquantes';
+      return '<li class="' + (x.nouvelle === 'recoupe' || x.nouvelle === 'officiel' ? 'neg' : '') + '"><time>' + esc(Date.now() - Date.parse(x.le) > 20 * 3600000 ? jour(x.le) : heure(x.le)) + '</time><div><span class="titre"><b>' + esc(nom(x.paire)) + '</b> · −' + nb(x.chute * 100, 1) + ' % en ' + esc(x.duree_min) + ' min, volume ×' + nb(x.volx || 0, 1) + '</span><span class="src"><span class="pastille ' + n[1] + '">' + n[0] + '</span> ' + (x.titre ? esc(String(x.titre).slice(0, 90)) + ' · ' : '') + fin + '</span></div></li>';
+    }).join('');
+    return '<div class="vks">' + cases.join('') + '</div>' +
+      (etats ? '<table class="tableau derives"><thead><tr><th>Paire</th><th class="d">Chute sur 1 h</th><th style="padding-left:12px">État</th></tr></thead><tbody>' + etats + '</tbody></table>' : '<div class="vide" style="margin-top:10px">' + (ch.le ? 'Relevé fait, mais pas encore assez de bougies de 5 minutes pour juger (il en faut 26 heures).' : 'Le premier relevé arrive au prochain passage (toutes les 5 minutes).') + '</div>') +
+      '<ul class="titres">' + (obs || '<li><time></time><div><span class="titre doux">Aucune cascade notée pour l\'instant.</span></div></li>') + '</ul>' +
+      '<p class="note">Diane observe sans acheter. Sur un an et ' + esc(M.contrats || 8) + ' contrats Binance, acheter le premier rebond après une cascade a rendu ' + pct(M.moyenne || 0, 2) + ' par chasse après frais, pas mieux qu\'au hasard. Elle note chaque cascade, d\'où venait la panique (rumeur isolée, nouvelle recoupée, annonce officielle) et ce que la chasse aurait donné. Elle ne passera à l\'achat que si sa mesure en direct devient positive sur au moins ' + esc(seuil.n) + ' chasses.</p>';
   }
 
   /* ── la bibliothèque ── */
