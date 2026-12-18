@@ -261,7 +261,7 @@
     const resume = { id: b.id, slug: b.slug, nom: b.nom, statut: b.statut, statut_nom: b.statut_nom, produit_nom: b.produit_nom, prix: b.prix, avancement: b.avancement, couleurs: b.couleurs, ventes: b.ventes, image_url: b.image ? (b.liens || {})[b.image] : null, url: b.url };
     if (i >= 0) S.d.boutiques[i] = Object.assign({}, S.d.boutiques[i], resume); else S.d.boutiques.unshift(resume);
     majListe();
-    suivreVideos(); suivre3d();
+    suivreVideos(); suivre3d(); suivreRushes();
     if (force || !avant || avant.id !== b.id) { majDetail(); return; }
     majTete(); majChaine(); majBandeau(); majAlertes();
     if (!S.sale && (b.updated_at !== avant.updated_at)) majPanneau();
@@ -878,6 +878,8 @@
       return;
     }
     const t = e.target;
+    if (t.matches('[data-droits-videos]')) { S.droitsVideos = t.checked; majPanneau(); return; }
+    if (t.matches('[data-videos]')) { const f = Array.from(t.files || []); t.value = ''; deposerVideos(f); return; }
     if (t.matches('[data-fichiers]')) { ajouterFichiers(t.files); t.value = ''; return; }
     if (t.matches('[data-ajout-photos]')) {
       const fichiers = Array.from(t.files || []); t.value = '';
@@ -947,6 +949,16 @@
         const r = await agir('videos_tourner', { id: b.id });
         appliquer(r.boutique); toast('Kenza prépare les pubs', 'ok'); return;
       }
+      if (act === 'rushes-supprimer') {
+        if (!(await confirmer('Supprimer cette vidéo ?', 'Ses fichiers sont effacés. Les pubs déjà montées restent ; celles à venir ne pourront plus s\'en servir.', 'Supprimer'))) return;
+        const r = await agir('rushes_supprimer', { id: b.id, clip: a.dataset.clip });
+        appliquer(r.boutique); toast('Vidéo supprimée', 'ok'); return;
+      }
+      if (act === 'rushes-relancer') {
+        a.disabled = true;
+        const r = await agir('rushes_relancer', { id: b.id });
+        appliquer(r.boutique); toast('C\'est reparti', 'ok'); suivreRushes(); return;
+      }
       if (act === 'modele3d-refaire') {
         if (!(await confirmer('Refaire le modèle 3D ?', 'Une nouvelle reconstruction à partir des photos gardées : environ ' + dollars(((b.modele3d || {}).prix) || 1.2) + ' chez fal sur ton budget IA du jour, puis les rendus à l\'usine (gratuit). L\'ancien modèle et ses rendus sont effacés.', 'Refaire'))) return;
         a.disabled = true;
@@ -978,8 +990,12 @@
   document.addEventListener('dragover', (e) => { const z = e.target.closest && e.target.closest('[data-depot]'); if (z) { e.preventDefault(); z.classList.add('survol'); } });
   document.addEventListener('dragleave', (e) => { const z = e.target.closest && e.target.closest('[data-depot]'); if (z) z.classList.remove('survol'); });
   document.addEventListener('drop', (e) => { const z = e.target.closest && e.target.closest('[data-depot]'); if (z) { e.preventDefault(); z.classList.remove('survol'); ajouterFichiers(e.dataTransfer.files); } });
+  // (et des vidéos sur la leur)
+  document.addEventListener('dragover', (e) => { const z = e.target.closest && e.target.closest('[data-depot-videos]'); if (z) { e.preventDefault(); z.classList.add('survol'); } });
+  document.addEventListener('dragleave', (e) => { const z = e.target.closest && e.target.closest('[data-depot-videos]'); if (z) z.classList.remove('survol'); });
+  document.addEventListener('drop', (e) => { const z = e.target.closest && e.target.closest('[data-depot-videos]'); if (z) { e.preventDefault(); z.classList.remove('survol'); deposerVideos(e.dataTransfer.files); } });
   document.addEventListener('keydown', (e) => {
-    const z = e.target.closest && e.target.closest('[data-depot]');
+    const z = e.target.closest && e.target.closest('[data-depot], [data-depot-videos]');
     if (z && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); $('input', z).click(); }
     const tr = e.target.closest && e.target.closest('tr[data-commande]');
     if (tr && e.key === 'Enter') tr.click();
@@ -1103,9 +1119,9 @@
     const v = b.videos || {}, pl = v.plan, t = v.tournage, m = S.d.moi;
     const avecN = (o) => Object.entries(o || {}).map(([n, p]) => Object.assign({ n: Number(n) }, p)).filter((p) => p.ok && p.video);
     const anciennes = avecN(v.anciennes);
-    if (!pl) return attenteEquipe('Kenza écrit trois pubs vidéo verticales (TikTok, Reels, Shorts) une fois la boutique en ligne : les angles de Zoé, montés sur les plans 3D du vrai produit et ses vraies photos.') +
+    if (!pl) return blocRushes(b) + attenteEquipe('Kenza écrit trois pubs vidéo verticales (TikTok, Reels, Shorts) une fois la boutique en ligne : les angles de Zoé, montés sur tes vraies vidéos du produit, ses plans 3D et ses vraies photos.') +
       (anciennes.length ? '<div class="formulaire"><h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div></div>' : '');
-    let h = '<div class="formulaire">';
+    let h = blocRushes(b) + '<div class="formulaire">';
     // les vidéos montées
     const pretes = t && t.etat === 'pret' ? avecN(t.pubs) : [];
     if (pretes.length) h += '<h3 class="titre-bloc">Les pubs prêtes</h3><div class="videos-grille">' + pretes.map((p) => carteVideo(b, p, pl.pubs.find((x) => x.n === p.n))).join('') + '</div>' +
@@ -1120,9 +1136,10 @@
     if (t && (t.avertissements || []).length) h += '<p class="petit doux">' + t.avertissements.map(esc).join(' · ') + '</p>';
     // le devis et le feu vert
     const prets = v.plans3d || [], manque3d = pl.banque.some((p) => p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0);
+    const manqueFilm = pl.banque.some((p) => p.source === 'video' && (v.manque || []).indexOf(p.id) >= 0);
     if (!t || t.etat === 'pret') {
       const dv = v.devis || {}, d = dv.detail || {};
-      const manque = !m.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !m.usine ? 'L\'usine de montage n\'est pas branchée (jeton GitHub de la tour).' : manque3d ? 'Ces pubs utilisent les plans 3D du produit : le studio 3D ne les a pas encore (onglet Studio 3D).' : '';
+      const manque = !m.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !m.usine ? 'L\'usine de montage n\'est pas branchée (jeton GitHub de la tour).' : manque3d ? 'Ces pubs utilisent les plans 3D du produit : le studio 3D ne les a pas encore (onglet Studio 3D).' : manqueFilm ? 'Ces pubs utilisent une vidéo que tu as supprimée : demande à Kenza de réécrire les pubs (bouton plus haut).' : '';
       h += '<div class="devis-videos"><div><p class="surtitre">' + (t ? 'Refaire les pubs' : 'Préparer les pubs') + '</p><p><strong class="mono">' + dollars(dv.total) + '</strong> pour les ' + pl.pubs.length + ' pubs</p>' +
         '<p class="petit doux">Les voix (' + (dv.caracteres || 0) + ' caractères, ' + dollars(d.voix) + ') et une musique (' + dollars(d.musique) + '), chez fal. Les images ne coûtent rien de plus : ce sont les plans 3D déjà rendus et les vraies photos. Pris sur ton budget IA du jour ; ce qui ne sert pas est rendu.</p></div>' +
         (manque ? '<p class="petit rouge-texte">' + esc(manque) + '</p>' : '<div class="video-actions"><button type="button" class="btn noir" data-action="videos-tourner">' + (t ? 'Refaire' : 'Préparer') + ' les ' + pl.pubs.length + ' pubs</button></div>') + '</div>';
@@ -1130,13 +1147,112 @@
     if (anciennes.length && !pretes.length) h += '<h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div>';
     // le plan de Kenza : chaque plan est le vrai produit (un plan 3D ou une vraie photo)
     const L = b.liens || {}, f3 = ((b.modele3d || {}).fichiers || {}).plans || {};
-    const imageDe = (p) => { if (!p) return null; if (p.source === 'plan3d') { const x = f3[p.plan3d]; return x && x.vignette ? L[x.vignette] : null; } const s = (pl.sources || [])[p.image]; return s ? L[s.chemin] : null; };
+    const filmee = (p) => { const c = ((b.rushes || {}).clips || []).find((x) => x.id === p.clip); return c ? (c.scenes || []).find((x) => x.n === p.scene) : null; };
+    const imageDe = (p) => { if (!p) return null; if (p.source === 'video') { const x = filmee(p); return x && x.vignette ? L[x.vignette] : null; } if (p.source === 'plan3d') { const x = f3[p.plan3d]; return x && x.vignette ? L[x.vignette] : null; } const s = (pl.sources || [])[p.image]; return s ? L[s.chemin] : null; };
     const srcDe = (id) => imageDe(pl.banque.find((x) => x.id === id));
-    h += '<h3 class="titre-bloc">Les plans du vrai produit (réutilisés dans chaque pub)</h3><div class="banque">' + pl.banque.map((p) => '<figure><span class="banque-img">' + (imageDe(p) ? '<img src="' + esc(imageDe(p)) + '" alt="" loading="lazy">' : '') + '<b>' + esc(p.id) + '</b>' + (p.source === 'plan3d' ? '<i class="pill bleu">3D</i>' : '') + '</span><figcaption class="petit"><strong>' + esc(p.idee || '') + '</strong><br><span class="doux">' + esc(p.source === 'plan3d' ? PLAN3D[p.plan3d] || 'plan 3D' : ZOOM[p.mouvement] || 'vraie photo') + (p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0 ? ' · pas encore rendu' : '') + '</span></figcaption></figure>').join('') + '</div>';
+    h += '<h3 class="titre-bloc">Les plans du vrai produit (réutilisés dans chaque pub)</h3><div class="banque">' + pl.banque.map((p) => '<figure><span class="banque-img">' + (imageDe(p) ? '<img src="' + esc(imageDe(p)) + '" alt="" loading="lazy">' : '') + '<b>' + esc(p.id) + '</b>' + (p.source === 'plan3d' ? '<i class="pill bleu">3D</i>' : p.source === 'video' ? '<i class="pill vert">Filmé</i>' : '') + '</span><figcaption class="petit"><strong>' + esc(p.idee || '') + '</strong><br><span class="doux">' + esc(p.source === 'video' ? 'ta vidéo, ' + String(p.duree || '').replace('.', ',') + ' s' : p.source === 'plan3d' ? PLAN3D[p.plan3d] || 'plan 3D' : ZOOM[p.mouvement] || 'vraie photo') + (p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0 ? ' · pas encore rendu' : '') + (p.source === 'video' && (v.manque || []).indexOf(p.id) >= 0 ? ' · vidéo supprimée' : '') + '</span></figcaption></figure>').join('') + '</div>';
     h += pl.pubs.map((p) => '<article class="script"><div class="script-tete"><strong>' + esc(p.nom) + '</strong><span class="doux petit">' + esc(p.angle || '') + ' · environ ' + String(p.duree).replace('.', ',') + ' s · voix ' + esc(p.voix) + '</span></div>' +
       '<p class="accroche-ecran">' + esc(p.accroche || '') + '</p><ol class="repliques">' + p.repliques.map((r) => '<li><span class="banque-mini">' + (srcDe(r.plan) ? '<img src="' + esc(srcDe(r.plan)) + '" alt="" loading="lazy">' : '') + '</span><span>' + esc(r.texte) + (r.ecran ? ' <span class="pill contour">' + esc(r.ecran) + '</span>' : '') + '</span></li>').join('') + '</ol>' +
       '<p class="petit"><strong>Fin :</strong> ' + esc(p.cta) + '</p>' + (p.legende ? '<p class="petit doux">' + esc(p.legende) + ' ' + esc((p.hashtags || []).join(' ')) + '</p>' : '') + '</article>').join('');
     return h + '</div>';
+  }
+
+  /* ── les vraies vidéos du produit : déposées par Louis, dérushées par l'usine, regardées par Kenza ── */
+  const ETAT_CLIP = { depose: 'En attente de l\'usine', usine: 'À l\'usine (mise au propre, scènes)', regard: 'Kenza regarde les scènes' };
+  function blocRushes(b) {
+    const r = b.rushes || { clips: [], places: 8, max_mo: 49, utiles: 0 }, L = b.liens || {}, me = S.d.moi, env = S.envoiVideos && S.envoiVideos.id === b.id ? S.envoiVideos : null;
+    const pl = (b.videos || {}).plan, t = (b.videos || {}).tournage;
+    let h = '<div class="formulaire rushes"><h3 class="titre-bloc">Tes vraies vidéos du produit</h3>' +
+      '<p class="petit doux">Filme le produit avec ton téléphone (en main, en usage, le déballage) ou dépose les vidéos que ton fournisseur t\'a données. L\'usine les met au propre, Kenza regarde chaque scène et monte ses pubs avec les meilleures : rien ne vend mieux que le vrai produit filmé pour de vrai.</p>';
+    if (!me.usine) h += '<div class="bandeau jaune"><p>L\'usine n\'est pas branchée (jeton GitHub de la tour) : les vidéos ne peuvent pas encore être dérushées.</p></div>';
+    // les vidéos déjà là
+    if (r.clips.length) h += '<div class="clips">' + r.clips.map((c) => {
+      const utiles = (c.scenes || []).filter((x) => x.utilisable).length;
+      const tete = '<div class="clip-tete"><strong>' + esc(c.nom) + '</strong>' +
+        (c.etat === 'pret' ? '<span class="pill ' + (utiles ? 'vert' : 'jaune') + '">' + (utiles ? utiles + ' scène' + (utiles > 1 ? 's' : '') + ' utile' + (utiles > 1 ? 's' : '') + ' sur ' + c.scenes.length : 'aucune scène utile') + '</span>' : c.etat === 'erreur' ? '<span class="pill rouge">Arrêtée</span>' : '<span class="pill bleu"><span class="pulse" aria-hidden="true"></span>' + esc(ETAT_CLIP[c.etat] || c.etat) + '</span>') +
+        (c.meta ? '<span class="doux petit">' + String(c.meta.duree).replace('.', ',') + ' s · ' + c.meta.largeur + ' x ' + c.meta.hauteur + (c.meta.hdr ? ' · HDR converti' : '') + (c.meta.portrait ? '' : ' · horizontale, recadrée au centre dans les pubs') + (c.meta.coupee ? ' · coupée à 2 minutes' : '') + '</span>' : '') +
+        '<button type="button" class="mini" data-action="rushes-supprimer" data-clip="' + esc(c.id) + '">Supprimer</button></div>';
+      const err = c.erreur ? '<p class="petit rouge-texte">' + esc(c.erreur) + '</p>' : '';
+      const scenes = (c.scenes || []).length ? '<div class="scenes">' + c.scenes.map((x) => '<figure class="scene' + (x.utilisable ? '' : ' ecartee') + '">' +
+        (c.video && L[c.video] ? '<a href="' + esc(L[c.video]) + '#t=' + x.t0 + ',' + x.t1 + '" target="_blank" rel="noopener" title="Voir la scène">' : '<span>') + (x.vignette && L[x.vignette] ? '<img src="' + esc(L[x.vignette]) + '" alt="" loading="lazy">' : '') + '<b>' + x.n + '</b>' + (c.video && L[c.video] ? '</a>' : '</span>') +
+        '<figcaption class="petit">' + (x.montre ? esc(x.montre) : '<span class="doux">pas encore regardée</span>') + '<br><span class="doux">' + String(Math.round((x.t1 - x.t0) * 10) / 10).replace('.', ',') + ' s' + (x.genre ? ' · ' + esc(x.genre) : '') + (x.note != null ? ' · ' + x.note + '/10' : '') + '</span>' +
+        (x.pourquoi && x.montre ? '<br><span class="rouge-texte">Écartée : ' + esc(x.pourquoi) + '</span>' : '') + (x.utilisable && x.visage ? '<br><span class="doux">Un visage est reconnaissable : il te faut l\'accord de la personne.</span>' : '') + '</figcaption></figure>').join('') + '</div>' : '';
+      return '<article class="clip">' + tete + err + scenes + '</article>';
+    }).join('') + '</div>';
+    if (r.clips.some((c) => c.etat === 'erreur')) h += '<div class="video-actions"><button type="button" class="btn petit" data-action="rushes-relancer">Relancer les vidéos arrêtées</button></div>';
+    // l'envoi en cours
+    if (env) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Envoi</strong> ' + env.fichiers.map((f) => esc(f.nom) + ' ' + (f.erreur ? '(' + esc(f.erreur) + ')' : f.pct + ' %')).join(' · ') + '</p></div>';
+    // le dépôt
+    else if (r.places > 0) h += '<label class="case-droits petit"><input type="checkbox" data-droits-videos' + (S.droitsVideos ? ' checked' : '') + '><span>Ces vidéos sont à moi, ou mon fournisseur m\'autorise à les utiliser dans mes pubs.</span></label>' +
+      '<label class="depot' + (S.droitsVideos ? '' : ' inactif') + '" tabindex="0" data-depot-videos><input type="file" accept="video/mp4,video/quicktime,.mp4,.mov" multiple hidden data-videos' + (S.droitsVideos ? '' : ' disabled') + '><strong>Dépose tes vidéos ici</strong><span class="doux petit">MP4 ou MOV, ' + r.max_mo + ' Mo au plus chacune (environ 40 s en 1080p), encore ' + r.places + ' place' + (r.places > 1 ? 's' : '') + '. Le mieux : vertical, 5 à 30 secondes, sans texte incrusté ni musique.</span></label>';
+    else h += '<p class="petit doux">Huit vidéos au plus : supprime celles qui ne servent pas pour en déposer d\'autres.</p>';
+    // la suite : Kenza réécrit avec ces scènes
+    const utilise = pl && (pl.banque || []).some((p) => p.source === 'video');
+    if (r.utiles && pl && !utilise && !(t && (t.etat === 'tournage' || t.etat === 'montage'))) h += '<div class="devis-videos"><div><p class="surtitre">' + r.utiles + ' scène' + (r.utiles > 1 ? 's' : '') + ' prête' + (r.utiles > 1 ? 's' : '') + ' à monter</p><p class="petit doux">Les pubs actuelles ont été écrites sans tes vidéos. Kenza peut les réécrire en ouvrant sur tes vraies images (environ 0,10 $ d\'IA, puis le devis voix et musique habituel).</p></div><div class="video-actions"><button type="button" class="btn noir" data-action="refaire" data-etape="videos">Réécrire les pubs avec mes vidéos</button></div></div>';
+    else if (r.utiles && !pl) h += '<p class="petit doux">' + r.utiles + ' scène' + (r.utiles > 1 ? 's' : '') + ' prête' + (r.utiles > 1 ? 's' : '') + ' : Kenza s\'en servira pour écrire les pubs, une fois la boutique en ligne.</p>';
+    return h + '</div>';
+  }
+  // L'envoi : chaque vidéo part droit dans le stockage (lien signé), avec sa progression ; puis la tour les prend
+  function envoyerFichier(url, fichier, type, suivi) {
+    return new Promise((ok, ko) => {
+      const x = new XMLHttpRequest();
+      x.open('PUT', url);
+      x.setRequestHeader('Content-Type', type);
+      x.setRequestHeader('x-upsert', 'true');
+      x.upload.onprogress = (e) => { if (e.lengthComputable) suivi(Math.round((e.loaded / e.total) * 100)); };
+      x.onload = () => (x.status >= 200 && x.status < 300 ? ok() : ko(new Error('envoi refusé (' + x.status + ')')));
+      x.onerror = () => ko(new Error('connexion coupée pendant l\'envoi'));
+      x.send(fichier);
+    });
+  }
+  async function deposerVideos(liste) {
+    const b = S.b;
+    if (!b || S.envoiVideos) return;
+    const fichiers = Array.from(liste || []).filter((f) => f && f.size);
+    if (!fichiers.length) return;
+    if (!S.droitsVideos) { toast('Coche d\'abord la case sur tes droits.', 'ko'); return; }
+    const typeDe = (f) => (/quicktime/.test(f.type) || /\.mov$/i.test(f.name) ? 'video/quicktime' : /mp4/.test(f.type) || /\.mp4$/i.test(f.name) ? 'video/mp4' : f.type || 'inconnu');
+    let r;
+    try { r = await agir('rushes_envoi', { id: b.id, droits: true, fichiers: fichiers.map((f) => ({ nom: f.name, taille: f.size, type: typeDe(f) })) }); }
+    catch (x) { toast(x.message, 'ko'); return; }
+    const env = S.envoiVideos = { id: b.id, fichiers: r.envois.map((e) => ({ nom: e.nom, pct: 0 })) };
+    const peindre = () => { if (S.b && S.b.id === b.id && S.onglet === 'videos') majPanneau(); };
+    peindre();
+    const faits = [];
+    let dernier = 0;
+    for (let i = 0; i < r.envois.length; i++) {
+      const e = r.envois[i];
+      try {
+        await envoyerFichier(e.url, fichiers[i], e.type, (pct) => { env.fichiers[i].pct = pct; if (Date.now() - dernier > 400) { dernier = Date.now(); peindre(); } });
+        env.fichiers[i].pct = 100; faits.push({ id: e.id, chemin: e.chemin, nom: e.nom });
+      } catch (x) { env.fichiers[i].erreur = x.message; }
+      peindre();
+    }
+    try {
+      if (faits.length) {
+        const x = await agir('rushes_ajouter', { id: b.id, clips: faits });
+        S.envoiVideos = null;
+        if (S.b && S.b.id === b.id) appliquer(x.boutique);
+        (x.refus || []).forEach((m) => toast(m, 'ko'));
+        if (x.ajoutees) toast(x.ajoutees + ' vidéo' + (x.ajoutees > 1 ? 's' : '') + ' à l\'usine : quelques minutes', 'ok');
+      } else { S.envoiVideos = null; peindre(); toast('Aucune vidéo n\'est partie.', 'ko'); }
+    } catch (x) { S.envoiVideos = null; peindre(); toast(x.message, 'ko'); }
+    suivreRushes();
+  }
+  // le dérushage avance tant que la page le regarde (sinon le passage régulier)
+  async function suivreRushes() {
+    const b = S.b;
+    if (!b || !(b.rushes || {}).en_cours || S.pompeRushes) return;
+    const id = b.id;
+    S.pompeRushes = true;
+    try {
+      while (S.b && S.b.id === id && S.vue === 'boutiques' && (S.b.rushes || {}).en_cours) {
+        await attendre(12000);
+        if (!S.b || S.b.id !== id) break;
+        const r = await agir('rushes_avancer', { id }).catch(() => null);
+        if (r && r.boutique && S.b && S.b.id === id) { appliquer(r.boutique); if (r.note) { toast(r.note, 'ko'); break; } }
+      }
+    } finally { S.pompeRushes = false; }
   }
 
   /* ── le studio 3D d'Élise : le vrai produit reconstruit en 3D, vérifié, puis les rendus studio de l'usine ── */

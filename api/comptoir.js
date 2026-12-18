@@ -31,6 +31,7 @@ const CJ = require('../lib/comptoir/cj');
 const CRO = require('../lib/comptoir/equipe/croissance');
 const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
+const RU = require('../lib/comptoir/equipe/rushes');
 const G = require('../lib/studio/github');
 const { open } = require('../lib/db');
 const { court, nettoie } = require('../lib/util');
@@ -59,7 +60,7 @@ function repondrePublic(res, code, obj) {
 async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
 async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
-  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b)), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' } }).catch(() => 0);
@@ -67,7 +68,7 @@ async function vue(db, c, b) {
   return K.publique(b, {
     liens, url: b.statut === 'en_ligne' || b.statut === 'pause' ? PUB.url(pub, b) : null, en_ligne: !!b.publie_le && b.statut === 'en_ligne',
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
-    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b)
+    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
 }
 async function contexteApercu(db, c, b) {
@@ -455,6 +456,26 @@ async function action(req, res, db, e) {
       return json(res, 200, { ok: true, avance, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
     } catch (x) {
       if (x && x.code && /^fal/.test(x.code)) return json(res, 409, { erreur: x.message });
+      return json(res, 409, { erreur: court(x.message, 300) });
+    }
+  }
+  // Les vraies vidéos du produit : les déposer (liens d'envoi, puis l'entrée dans la boutique et le dérushage à
+  // l'usine), suivre, relancer, supprimer
+  if (op === 'rushes_envoi') {
+    try {
+      const r = await RU.liensDepot(db, b, e.fichiers, e.droits);
+      return r.code === 200 ? json(res, 200, { ok: true, envois: r.envois }) : json(res, r.code, { erreur: r.erreur });
+    } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+  }
+  if (op === 'rushes_ajouter' || op === 'rushes_avancer' || op === 'rushes_relancer' || op === 'rushes_supprimer') {
+    try {
+      let extra = {};
+      if (op === 'rushes_ajouter') { const r = await RU.ajouter(db, b, e.clips); b = r.b; extra = { ajoutees: r.ajoutees, refus: r.refus }; }
+      else if (op === 'rushes_relancer') b = await RU.relancer(db, b);
+      else if (op === 'rushes_supprimer') { if (!/^[a-f0-9]{8}$/.test(String(e.clip || ''))) return json(res, 400, { erreur: 'vidéo inconnue' }); b = await RU.supprimer(db, b, e.clip); }
+      else { const r = await RU.avancer(db, c, b); b = r.b; extra = { avance: !!r.avance, note: r.erreur || null }; }
+      return json(res, 200, Object.assign({ ok: true, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) }, extra));
+    } catch (x) {
       return json(res, 409, { erreur: court(x.message, 300) });
     }
   }

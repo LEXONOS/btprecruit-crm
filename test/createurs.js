@@ -1439,7 +1439,8 @@ async function jusqua(id, statuts, n) {
   const progT = v.publication.en.plateformes.youtube;
   assert.strictEqual(progT.etat, 'programmee'); assert.strictEqual(progT.profil, 'studio-en');
   const heureNYT = Number(new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', hour: '2-digit', hourCycle: 'h23' }).format(new Date(progT.prevu_le)));
-  assert.strictEqual(heureNYT, 18, '18 h à New York : ' + progT.prevu_le);
+  // (18 h, ou le créneau suivant du jour, 20 h puis 22 h, quand ce test tourne après 18 h à New York)
+  assert.ok([18, 20, 22].indexOf(heureNYT) >= 0, '18 h à New York (ou le créneau suivant du jour) : ' + progT.prevu_le);
   assert.ok(new Date(progT.prevu_le).getTime() > Date.now(), 'dans le futur');
   assert.strictEqual(v.publication.en.plateformes.tiktok.etat, 'programmee');
   assert.ok(!v.publication.fr, 'le français reste au bouton');

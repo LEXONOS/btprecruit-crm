@@ -526,3 +526,22 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .packs-3d img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 12px; display: block; background: #EDEDEF; }
 .packs-3d .mini { position: absolute; right: 8px; bottom: 8px; }
 .banque-img .pill { position: absolute; left: 6px; bottom: 6px; font-style: normal; }
+
+/* ── les vraies vidéos du produit (onglet Vidéos) ── */
+.rushes { margin-bottom: 18px; }
+.rushes .depot.inactif { opacity: .55; cursor: not-allowed; }
+.rushes .depot.inactif:hover { border-color: var(--ligne-2); background: var(--surface-2); }
+.case-droits { display: flex; gap: 8px; align-items: flex-start; margin: 10px 0 8px; cursor: pointer; }
+.case-droits input { margin-top: 2px; }
+.clips { display: grid; gap: 14px; margin: 12px 0; }
+.clip { border: 1px solid var(--ligne); border-radius: 12px; padding: 12px; background: var(--surface); }
+.clip-tete { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.clip-tete .mini { margin-left: auto; }
+.clip-tete .pill .pulse { margin-right: 6px; }
+.scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin-top: 10px; }
+.scene { margin: 0; display: grid; gap: 5px; align-content: start; }
+.scene > a, .scene > span { position: relative; display: block; border-radius: 9px; overflow: hidden; background: var(--surface-3); aspect-ratio: 9 / 16; }
+.scene img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scene b { position: absolute; left: 6px; top: 6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 6px; background: rgba(17, 24, 39, .82); color: #fff; font-size: 11.5px; line-height: 20px; text-align: center; }
+.scene.ecartee img { opacity: .38; filter: grayscale(1); }
+.scene figcaption { line-height: 1.35; }

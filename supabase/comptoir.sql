@@ -171,3 +171,11 @@ create unique index if not exists hq_comptoir_retractations_commande on public.h
 create index if not exists hq_comptoir_retractations_compte on public.hq_comptoir_retractations (createur_id, id desc);
 create index if not exists hq_comptoir_retractations_accuse on public.hq_comptoir_retractations (recue_le) where accuse_envoye_le is null;
 alter table public.hq_comptoir_retractations enable row level security;
+
+-- Les vraies vidéos du produit (décembre 2026, lib/comptoir/equipe/rushes.js) : ce que Louis dépose (filmé lui-même ou
+-- donné par son fournisseur), dérushé par l'usine (copie propre, scènes, planche) et regardé par Kenza
+alter table public.hq_boutiques add column if not exists rushes jsonb;
+-- le stockage accepte aussi les vidéos des iPhone (MOV)
+update storage.buckets
+   set allowed_mime_types = (select array_agg(distinct t) from unnest(coalesce(allowed_mime_types, array[]::text[]) || array['video/mp4', 'video/quicktime']) as t)
+ where id = 'comptoir';

@@ -134,13 +134,28 @@ function horodater(pub, dureeVoix) {
 
 /* ── les morceaux d'image ── */
 const COMMUN = ['-r', String(FPS), '-an', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-g', String(FPS)];
-// une vidéo de plan, recadrée en vertical plein cadre ; serre = un cadrage plus serré (la coupe se voit sans changer de plan)
-async function morceauVideo(src, depart, d, serre, out) {
+// une vidéo de plan, recadrée en vertical plein cadre ; serre = un cadrage plus serré (la coupe se voit sans changer de plan).
+// dispo = ce que la scène filmée offre à partir de « depart » : on ne déborde jamais sur la scène suivante ; une scène un
+// peu courte est ralentie (1,6 fois au plus, c'est encore naturel), et seulement après l'image se fige.
+async function morceauVideo(src, depart, d, serre, out, dispo) {
   const zoom = serre ? 1.14 : 1;
-  const vf = 'scale=' + Math.round(L * zoom) + ':' + Math.round(H * zoom) + ':force_original_aspect_ratio=increase:flags=lanczos,crop=' + L + ':' + H + ',setsar=1,fps=' + FPS +
-    ',unsharp=5:5:0.35:5:5:0,tpad=stop_mode=clone:stop_duration=' + d.toFixed(3) + ',format=yuv420p';
-  await lancer(FFMPEG, ['-y', '-loglevel', 'error', '-ss', depart.toFixed(3), '-i', src, '-t', d.toFixed(3), '-vf', vf].concat(COMMUN, [out]));
+  const court = dispo != null && dispo < d - 0.04;
+  const lent = court ? Math.min(1.6, d / Math.max(0.2, dispo)) : 1;
+  const vf = 'scale=' + Math.round(L * zoom) + ':' + Math.round(H * zoom) + ':force_original_aspect_ratio=increase:flags=lanczos,crop=' + L + ':' + H + ',setsar=1' +
+    (lent > 1.01 ? ',setpts=' + lent.toFixed(4) + '*PTS' : '') + ',fps=' + FPS + ',unsharp=5:5:0.35:5:5:0,tpad=stop_mode=clone:stop_duration=' + d.toFixed(3) + ',format=yuv420p';
+  await lancer(FFMPEG, ['-y', '-loglevel', 'error', '-ss', depart.toFixed(3)].concat(dispo != null ? ['-t', Math.max(0.2, dispo).toFixed(3)] : [], ['-i', src, '-t', d.toFixed(3), '-vf', vf], COMMUN, [out]));
   return out;
+}
+// D'où part un morceau dans la vidéo de son plan. Un plan 3D se lit en entier, et repart d'un autre moment à chaque
+// réutilisation. Une scène filmée ne se lit que dans sa fenêtre (debut, fin) : assez longue, elle avance aussi d'une
+// réutilisation à l'autre ; trop courte, elle part de son début et sera ralentie.
+function fenetre(plan, dureeVideo, dejaVu, d) {
+  if (plan.debut == null || plan.fin == null) return { depart: Math.max(0, Math.min(dureeVideo - 0.3, (dejaVu || 0) % Math.max(0.5, dureeVideo - d))), dispo: null };
+  const a = Math.max(0, Math.min(dureeVideo - 0.2, Number(plan.debut) || 0)), z = Math.max(a + 0.2, Math.min(dureeVideo, Number(plan.fin) || dureeVideo));
+  const fen = z - a;
+  if (fen <= d + 0.05) return { depart: a, dispo: fen };
+  const depart = a + ((dejaVu || 0) % (fen - d));
+  return { depart, dispo: z - depart };
 }
 // une vraie photo qui bouge doucement : un zoom avant ou arrière (au choix de Kenza, sinon en alternance)
 async function morceauImage(src, d, i, out, mouvement) {
@@ -275,10 +290,9 @@ async function monter(cmd, pub, P, logo, musique, dossier, cache) {
       // un plan réutilisé repart d'un autre moment ; une réplique qui suit la même image se cadre autrement
       const src = plan.video ? cache.video[sg.plan] : null;
       if (src) {
-        const dv = cache.duree[sg.plan] || 5;
-        const depart = Math.max(0, Math.min(dv - 0.3, (vu[sg.plan] || 0) % Math.max(0.5, dv - dd)));
+        const f = fenetre(plan, cache.duree[sg.plan] || 5, vu[sg.plan], dd);
         vu[sg.plan] = (vu[sg.plan] || 0) + dd;
-        await morceauVideo(src, depart, dd, p === 1 || (morceaux.length && morceaux[morceaux.length - 1].plan === sg.plan && p === 0), out);
+        await morceauVideo(src, f.depart, dd, p === 1 || (morceaux.length && morceaux[morceaux.length - 1].plan === sg.plan && p === 0), out, f.dispo);
       } else if (cache.image[sg.plan]) {
         await morceauImage(cache.image[sg.plan], dd, k, out, plan.mouvement);
         if (plan.video && !avertissements.some((a) => a.indexOf(sg.plan) >= 0)) avertissements.push('plan ' + sg.plan + ' : photo animée (la vidéo du plan manquait)');
@@ -342,9 +356,16 @@ async function main() {
   let musique = null;
   if (cmd.musique) { try { musique = await telecharger(cmd.musique, path.join(dossier, 'musique.mp3'), 4000); } catch (e) { journal('musique indisponible :', String(e.message).slice(0, 120)); } }
   // les plans de la banque, téléchargés une fois pour les trois pubs
+  // (plusieurs scènes filmées viennent souvent de la même vidéo : elle n'est téléchargée qu'une fois)
   const cache = { video: {}, image: {}, duree: {} };
+  const dejaLa = {};
   for (const [id, p] of Object.entries(cmd.plans || {})) {
-    if (p.video) { try { cache.video[id] = await telecharger(p.video, path.join(dossier, 'plan-' + id + '.mp4'), 10000); cache.duree[id] = await duree(cache.video[id]); } catch (e) { journal('plan ' + id + ' :', String(e.message).slice(0, 120)); } }
+    if (p.video) {
+      try {
+        if (!dejaLa[p.video]) { const f = await telecharger(p.video, path.join(dossier, 'plan-' + id + '.mp4'), 10000); dejaLa[p.video] = { f, d: await duree(f) }; }
+        cache.video[id] = dejaLa[p.video].f; cache.duree[id] = dejaLa[p.video].d;
+      } catch (e) { journal('plan ' + id + ' :', String(e.message).slice(0, 120)); }
+    }
     if (p.image) { try { cache.image[id] = await telecharger(p.image, path.join(dossier, 'photo-' + id + '.jpg'), 2000); } catch (e) { /* la vidéo suffit */ } }
   }
   const sortie = arg('sortie');
@@ -379,4 +400,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { horodater, couper, ajuster, sousTitres, surligne, adresseAutorisee };
+module.exports = { horodater, couper, ajuster, sousTitres, surligne, adresseAutorisee, fenetre };

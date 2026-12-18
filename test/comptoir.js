@@ -130,6 +130,26 @@ function sortieDe(outil, prompt) {
   if (outil === 'rapport') return { resume: 'La boutique est en ligne, la marge tient au scénario bon. Décision : monter le prix à 31,90 € ou vendre des lots.', etat: [{ pole: 'Marque', statut: 'pret', detail: 'Logo et charte prêts' }], decisions: [{ decision: 'Ouvrir les ventes', pourquoi: 'Tout est prêt', qui: 'louis' }], risques: [{ risque: 'Coût de pub', impact: 4, parade: 'Lots' }], plan: [{ semaine: 1, objectif: '20 ventes', actions: ['Lancer TikTok'] }], kpi: [{ nom: 'Coût par vente', cible: '< 21 €', frequence: 'chaque jour' }] };
   if (outil === 'radar') return { produits: [{ nom: 'Lampe de lecture à pince', niche: 'Lecteurs du soir en couple', description: 'Une lampe à pince', probleme: 'La lumière réveille', pourquoi: ['Douleur forte', 'Démontrable'], public: 'Lecteurs', preuves: ['10 M de vues #booktok (décembre 2026)'], demande: 4, tendance: 'hausse', concurrence: 3, demonstrable: 5, risque: 2, risques: ['Batterie'], prix_marche_bas: 15, prix_marche_haut: 45, prix_conseille: 31.5, cout_achat_eur: 4.7, port_eur: 2, entrepot: 'chine', saisonnalite: 'Noël', angle: 'Lire sans réveiller', strategie: 'Lots de 2 pour les couples', structure_site: ['Héros immersif', 'Avant après'], idees_pub: ['Le voisin qui dort'], mots_cles_en: 'clip book light', lien_fournisseur: 'https://fr.aliexpress.com/item/1005003.html', sources: [{ titre: 'TikTok', url: 'https://www.tiktok.com/tag/booktok' }] }, { nom: 'Gourde filtrante', niche: 'Randonneurs', probleme: 'Eau', pourquoi: ['Utile'], demande: 3, tendance: 'stable', concurrence: 5, demonstrable: 2, risque: 4, prix_conseille: 19.9, cout_achat_eur: 9, port_eur: -1, entrepot: 'chine', angle: 'Boire partout', mots_cles_en: 'filter bottle', lien_fournisseur: '' }, { nom: 'Produit sans coût', niche: 'x', probleme: 'x', pourquoi: [], demande: 3, tendance: 'stable', concurrence: 3, demonstrable: 3, risque: 3, prix_conseille: 20, cout_achat_eur: 0, entrepot: 'chine', angle: 'x', mots_cles_en: 'x' }], tendances: ['Booktok'], methode: 'TikTok et Amazon.' };
   if (outil === 'relecture') return { note: 8.5, corrections: [{ champ: 'accroche', avant: 'Votre voisin dort, vous lisez.', apres: 'Votre voisin dort. Vous lisez.', raison: 'rythme' }, { champ: 'puces.2', avant: 'Se pince partout', apres: 'Se pince sur le lit, le bureau, le livre', raison: 'concret' }, { champ: 'details.0.texte', avant: 'texte qui n\'existe pas', apres: 'x', raison: 'test' }], alertes: ['Vérifie le marquage CE de la batterie avant de vendre.'], bloquant: !!CLAUDE.bloque, raison_blocage: CLAUDE.bloque ? 'promesse de santé' : '' };
+  if (outil === 'scenes_vues') return { videos: [{ video: 1, scenes: [
+    { n: 1, montre: 'La lampe pincée sur un livre, une main l\'allume', produit: true, genre: 'demonstration', texte: false, autre_marque: false, filigrane: false, visage: false, note: 8 },
+    { n: 2, montre: 'La lampe, un prix incrusté en bas', produit: true, genre: 'detail', texte: true, autre_marque: false, filigrane: false, visage: false, note: 7 },
+    { n: 3, montre: 'Un bureau vide', produit: false, genre: 'ambiance', texte: false, autre_marque: false, filigrane: false, visage: false, note: 2 },
+    { n: 4, montre: 'La lampe en gros plan', produit: true, genre: 'detail', texte: false, autre_marque: false, filigrane: false, visage: false, note: 6 },
+    { n: 5, montre: 'Une femme lit au lit avec la lampe', produit: true, genre: 'en_main', texte: false, autre_marque: false, filigrane: false, visage: true, note: 6 },
+    { n: 9, montre: 'Une case qui n\'existe pas', produit: true, genre: 'autre', texte: false, autre_marque: false, filigrane: false, visage: false, note: 9 }] }] };
+  if (outil === 'videos_pub' && CLAUDE.filme) return {
+    banque: [
+      { id: 'v1', source: 'video', scene: 0, idee: 'La main allume la lampe sur le livre' },
+      { id: 'v2', source: 'video', scene: 1 },
+      { id: 'v3', source: 'video', scene: 7, idee: 'Une scène qui n\'existe pas' },
+      { id: 'v4', source: 'video', scene: 0, idee: 'La même scène une deuxième fois' },
+      { id: 'p1', source: 'plan3d', plan3d: 'tour', idee: 'Le modèle écarté ne doit plus servir' },
+      { id: 'p2', source: 'photo', image: 0, mouvement: 'zoom_avant', idee: 'La vraie photo de la lampe noire' }
+    ],
+    pubs: [{ nom: 'En vrai', angle: 'Le voisin qui dort', accroche: 'Regarde ça', voix: 'Jessica', cta: 'Lien dans la bio', legende: 'La lampe des lecteurs du soir.', hashtags: ['#lecture'], repliques: [
+      { texte: 'Regarde comme elle se pince sur ton livre.', plan: 'v1' }, { texte: 'Elle éclaire tes pages, pas ton voisin.', plan: 'v2' }, { texte: 'Trois intensités, lumière chaude.', plan: 'p2' }, { texte: 'Le lien est dans la bio.', plan: 'v1' }] }],
+    musique: { prompt: 'Warm lo-fi beat, 90 bpm, instrumental' }
+  };
   if (outil === 'videos_pub') return {
     banque: [
       { id: 'p1', source: 'plan3d', plan3d: 'tour', idee: 'La lampe tourne sur elle-même' },
@@ -1048,6 +1068,145 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal(['2026-12-17T12:00:00', '2026-12-31T22:00:00', '2027-01-01T10:00:00', '2027-02-10T12:00:00', '2027-02-11T12:00:00', '2027-02-14T12:00:00', '2027-03-27T12:00:00', '2027-06-21T12:00:00', '2027-07-14T12:00:00', '2027-10-31T12:00:00', '2027-09-15T12:00:00'].map(id_),
       ['noel', 'nouvel_an', 'nouvel_an', 'carnaval', null, 'saint_valentin', 'paques', 'fete_musique', 'quatorze_juillet', 'halloween', null], 'la ville se décore selon la saison : Noël, nouvel an, carnaval jusqu\'au Mercredi des cendres, Saint-Valentin, Pâques, fête de la musique, 14 juillet, Halloween');
     egal([F.fete(new Date('2027-09-15T12:00:00'), 'noel').id, F.fete(new Date('2026-12-17T12:00:00'), 'aucune')], ['noel', null], 'on peut forcer une fête ou n\'en mettre aucune');
+  }
+
+  /* 8 sexies. les vraies vidéos du produit : le dépôt, le dérushage à l'usine, le regard de Kenza, les pubs montées avec */
+  {
+    const RU = require('../lib/comptoir/equipe/rushes');
+    const mp4 = (n) => Buffer.concat([Buffer.from([0, 0, 0, 24]), Buffer.from('ftypisom'), crypto.randomBytes(n || 60000)]);
+    const fiche = (nom, taille, type) => ({ nom, taille, type });
+    // le dépôt : l'attestation de droits, le type, le poids
+    egal([(await api('POST', { op: 'rushes_envoi', id, fichiers: [fiche('lampe.mp4', 3e6, 'video/mp4')] })).code,
+      (await api('POST', { op: 'rushes_envoi', id, droits: true, fichiers: [fiche('lampe.avi', 3e6, 'video/x-msvideo')] })).code,
+      (await api('POST', { op: 'rushes_envoi', id, droits: true, fichiers: [fiche('lampe.mp4', 80e6, 'video/mp4')] })).code,
+      (await api('POST', { op: 'rushes_envoi', id, droits: true, fichiers: Array.from({ length: 9 }, (x, k) => fiche('v' + k + '.mp4', 3e6, 'video/mp4')) })).code,
+      (await api('POST', { op: 'rushes_envoi', id, droits: true, fichiers: [] })).code], [400, 400, 400, 400, 400],
+    'déposer une vidéo : sans la case des droits, d\'un autre format, de plus de 49 Mo, à plus de huit, ou rien : refusé');
+    r = await api('POST', { op: 'rushes_envoi', id, droits: true, fichiers: [fiche('Lampe en main (essai).MP4', 3e6, 'video/mp4'), fiche('IMG_0042.MOV', 4e6, 'video/quicktime'), fiche('faux.mp4', 2e6, 'video/mp4')] });
+    const env = r.d.envois;
+    egal([r.code, env.length, /^b\/\d+\/rushes\/[a-f0-9]{8}-origine\.mp4$/.test(env[0].chemin), /-origine\.mov$/.test(env[1].chemin), env[1].type, env[0].nom, /^https:\/\/stockage\.test\/envoi\/b\//.test(env[0].url)],
+      [200, 3, true, true, 'video/quicktime', 'Lampe en main essai', true], 'les liens d\'envoi : un par vidéo, dans l\'espace de la boutique, le nom nettoyé');
+    // la page envoie les fichiers (le troisième n'est pas une vidéo), puis les annonce
+    STOCK.set(env[0].chemin, mp4()); STOCK.set(env[1].chemin, mp4()); STOCK.set(env[2].chemin, jpeg(800, 800, 'pas une video'));
+    const avantGh = GHX.length;
+    r = await api('POST', { op: 'rushes_ajouter', id, clips: env.map((e) => ({ id: e.id, chemin: e.chemin, nom: e.nom })).concat([{ id: 'abcdef12', chemin: 'b/999/rushes/abcdef12-origine.mp4', nom: 'ailleurs' }]) });
+    const g = GHX.slice(avantGh).filter((x) => /comptoir-rushes\.yml\/dispatches$/.test(x.url));
+    egal([r.code, r.d.ajoutees, r.d.refus.length, r.d.boutique.rushes.clips.map((x) => x.etat), STOCK.has(env[2].chemin), g.length, g[0].corps.inputs.boutique, r.d.boutique.rushes.en_cours, r.d.boutique.rushes.places],
+      [200, 2, 2, ['usine', 'usine'], false, 1, String(id), true, 6], 'deux vraies vidéos entrent (l\'en-tête est vérifié), le faux fichier est effacé, un chemin d\'une autre boutique est ignoré, l\'usine est lancée');
+    const kz = (await require('../lib/comptoir/ville').etat(db)).agents.find((a) => a.name === 'Kenza');
+    egal([kz.status, /Dérushage des vraies vidéos/.test(kz.current_task), kz.boutique], ['working', true, id], 'dans la ville, Kenza est au travail pendant le dérushage');
+    // l'usine : la commande, les liens d'envoi, le compte rendu de chaque vidéo
+    egal([(await porteUsine('GET', { op: 'rushes', boutique: String(id) }, 'mauvais')).code, (await porteUsine('GET', { op: 'rushes', boutique: '999999' })).code], [401, 409], 'la porte de l\'usine : le secret, et rien à dérusher pour une boutique inconnue');
+    const cu = (await porteUsine('GET', { op: 'rushes', boutique: String(id) })).d;
+    egal([/^[a-f0-9]{24}$/.test(cu.jeton), cu.clips.map((x) => x.id), cu.clips.every((x) => /^https:\/\/stockage\.test\/b\/\d+\/rushes\/[a-f0-9]{8}-origine\.(mp4|mov)$/.test(x.url))], [true, [env[0].id, env[1].id], true], 'la commande : les deux vidéos, par liens signés');
+    const noms = ['video.mp4', 'planche.jpg', 's-01.jpg', 's-02.jpg', 's-03.jpg', 's-04.jpg', 's-05.jpg'];
+    const dem = (clip, fichiers, jeton) => porteUsine('POST', { op: 'rushes_televerser', boutique: id, jeton: jeton || cu.jeton, clip, fichiers });
+    egal([(await dem(env[0].id, [{ nom: 'script.sh', taille: 10 }])).code, (await dem(env[0].id, [{ nom: 's-13.jpg', taille: 10 }])).code, (await dem('00000000', [{ nom: 'video.mp4', taille: 10 }])).code,
+      (await dem(env[0].id, [{ nom: 'video.mp4', taille: 60 * 1048576 }])).code, (await dem(env[0].id, [{ nom: 'video.mp4', taille: 10 }], 'f'.repeat(24))).code, (await porteUsine('POST', { op: 'rushes_clip', boutique: id, jeton: cu.jeton, clip: 'pas-un-id', ok: true })).code],
+      [400, 400, 400, 400, 409, 400], 'un fichier inconnu, une treizième scène, une vidéo inconnue, un fichier trop lourd, un jeton périmé, un identifiant mal formé : refusés');
+    const l1 = (await dem(env[0].id, noms.map((n) => ({ nom: n, taille: 5000 })))).d;
+    noms.forEach((n) => STOCK.set(l1.chemins[n], n === 'video.mp4' ? mp4(9000) : jpeg(270, 480, n)));
+    const scenes = [{ n: 1, t0: 0, t1: 3.2, flou: 5.1, lumiere: 120 }, { n: 2, t0: 3.2, t1: 6, flou: 5.5, lumiere: 110 }, { n: 3, t0: 6, t1: 9, flou: 6, lumiere: 100 }, { n: 4, t0: 9, t1: 12, flou: 14.2, lumiere: 90 }, { n: 5, t0: 12, t1: 13.9, flou: 6.2, lumiere: 80 }];
+    r = await porteUsine('POST', { op: 'rushes_clip', boutique: id, jeton: cu.jeton, clip: env[0].id, ok: true, chemins: Object.assign({}, l1.chemins, { 's-03.jpg': 'b/999/ailleurs.jpg' }), meta: { duree: 13.9, largeur: 1080, hauteur: 1920, ips: 30, portrait: true, hdr: true }, scenes });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    let c1 = b.rushes.clips[0];
+    egal([r.code, r.d.reste, c1.etat, c1.video, c1.origine, STOCK.has(env[0].chemin), c1.scenes.length, c1.scenes[2].vignette, c1.meta.hdr, b.rushes.usine.etat], [200, 1, 'regard', l1.chemins['video.mp4'], null, false, 5, null, true, 'demande'],
+      'la première vidéo revient dérushée : sa copie propre, cinq scènes (un chemin hors de sa place est ignoré), l\'original effacé');
+    r = await porteUsine('POST', { op: 'rushes_clip', boutique: id, jeton: cu.jeton, clip: env[1].id, ok: false, erreur: 'ffmpeg : moov atom not found' });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([r.d.reste, b.rushes.clips[1].etat, /moov atom/.test(b.rushes.clips[1].erreur), b.rushes.usine.etat, STOCK.has(env[1].chemin), (await porteUsine('POST', { op: 'rushes_clip', boutique: id, jeton: cu.jeton, clip: env[0].id, ok: true })).code],
+      [0, 'erreur', true, 'fini', true, 409], 'la deuxième est illisible : arrêtée avec la raison, son original gardé ; l\'usine a fini, un compte rendu en retard est refusé');
+    // une panne de l'IA pendant le regard : la page reste à jour et réessaie, cinq pannes d'affilée arrêtent la vidéo avec la raison
+    CLAUDE.panne = 99;
+    const pannes = [];
+    for (let k = 0; k < 5; k++) { r = await api('POST', { op: 'rushes_avancer', id }); pannes.push([r.code, r.d.avance, !!r.d.note, r.d.boutique.rushes.clips[0].etat].join()); }
+    egal([pannes.slice(0, 4), pannes[4], /Overloaded|surcharg/i.test(r.d.boutique.rushes.clips[0].erreur), r.d.boutique.rushes.en_cours],
+      [['200,false,false,regard', '200,false,false,regard', '200,false,false,regard', '200,false,false,regard'], '200,true,true,erreur', true, false],
+      'l\'IA en panne : le regard réessaie quatre fois sans rien casser, la cinquième arrête la vidéo avec la raison');
+    CLAUDE.panne = 0;
+    r = await api('POST', { op: 'rushes_relancer', id });
+    egal([r.d.boutique.rushes.clips[0].etat, r.d.boutique.rushes.clips[0].erreur, r.d.boutique.rushes.en_cours], ['regard', null, true], 'relancée, la vidéo déjà dérushée revient au regard (pas à l\'usine)');
+    // la relance renvoie aussi l'illisible à l'usine, seule, sous un nouveau jeton : elle échoue encore
+    const cu2 = (await porteUsine('GET', { op: 'rushes', boutique: String(id) })).d;
+    egal([cu2.jeton !== cu.jeton, cu2.clips.map((x) => x.id)], [true, [env[1].id]], 'la relance : un nouveau jeton, et seule la vidéo encore à dérusher repart à l\'usine');
+    await porteUsine('POST', { op: 'rushes_clip', boutique: id, jeton: cu2.jeton, clip: env[1].id, ok: false, erreur: 'ffmpeg : moov atom not found' });
+    // le regard de Kenza : la photo du produit et la planche, puis le code tranche
+    r = await api('POST', { op: 'rushes_avancer', id });
+    const vu = CLAUDE.appels[CLAUDE.appels.length - 1];
+    c1 = r.d.boutique.rushes.clips[0];
+    egal([vu.outil, (vu.prompt.match(/\[image https:\/\/stockage\.test\//g) || []).length, c1.etat, c1.scenes.map((x) => x.utilisable), c1.scenes.map((x) => x.pourquoi), c1.scenes[4].visage, r.d.boutique.rushes.utiles, r.d.boutique.rushes.en_cours],
+      ['scenes_vues', 2, 'pret', [true, false, false, false, true], [null, 'du texte est incrusté', 'le produit ne s\'y voit pas', 'floue', null], true, 2, false],
+      'Kenza regarde la planche à côté d\'une photo du produit : deux scènes servent ; le texte incrusté, l\'absence du produit et le flou écartent les autres');
+    vrai(r.d.boutique.liens[c1.video] && r.d.boutique.liens[c1.scenes[0].vignette] && RU.scenesUtiles(b = await db.one('hq_boutiques', { eq: { id } })).map((x) => x.scene + ':' + x.note).join() === '1:8,5:6', 'la page lit la copie propre et les vignettes ; les meilleures scènes d\'abord');
+    // Kenza réécrit ses pubs avec les scènes filmées (le modèle 3D écarté ne sert plus)
+    CLAUDE.filme = true;
+    r = await api('POST', { op: 'refaire', id, etape: 'videos' });
+    r = await api('POST', { op: 'avancer', id });
+    CLAUDE.filme = false;
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const pf = b.videos.plan, pK2 = CLAUDE.appels.filter((x) => x.outil === 'videos_pub').pop().prompt;
+    vrai(/Scènes filmées[^\n]*"scene":0,"montre":"La lampe pincée sur un livre[^\n]*"scene":1,"montre":"Une femme lit au lit/.test(pK2) && !/prix incrusté/.test(pK2), 'Kenza ne reçoit que les scènes qui servent, la meilleure en premier');
+    egal([pf.banque.map((x) => x.id + ':' + x.source), pf.banque[0].clip, pf.banque[0].scene, pf.banque[0].duree, pf.banque[1].scene, pf.banque[1].idee, pf.pubs[0].repliques.map((x) => x.plan), r.d.boutique.videos.manque],
+      [['v1:video', 'v2:video', 'p2:photo'], env[0].id, 1, 3.2, 5, 'Une femme lit au lit avec la lampe', ['v1', 'v2', 'p2', 'v1'], []],
+      'la banque : deux scènes filmées (une scène inconnue, un doublon et le plan 3D écarté tombent), une vraie photo ; sans idée, la scène garde ce que Kenza y a vu');
+    vrai(/1 pubs? écrites? sur 3 plans du vrai produit/.test(r.d.boutique.chaine.find((x) => x.id === 'videos').note), 'la mission dit ce qu\'elle a écrit');
+    // la préparation, puis la commande de l'usine : la vidéo et la fenêtre de chaque scène
+    r = await api('POST', { op: 'videos_tourner', id });
+    for (let k = 0; k < 8 && r.d.boutique.videos.tournage.etat === 'tournage'; k++) r = await api('POST', { op: 'videos_avancer', id });
+    const cf = (await porteUsine('GET', { op: 'pub', boutique: String(id) })).d;
+    egal([r.d.boutique.videos.tournage.etat, cf.plans.v1.video === 'https://stockage.test/' + c1.video, cf.plans.v1.debut, cf.plans.v1.fin, cf.plans.v2.video === cf.plans.v1.video, cf.plans.v2.debut, cf.plans.v2.fin, cf.plans.p2.video, !!cf.plans.p2.image],
+      ['montage', true, 0, 3.2, true, 12, 13.9, null, true], 'la commande du montage : la même copie propre pour les deux scènes, chacune avec sa fenêtre');
+    // supprimer la vidéo : ses fichiers partent, les pubs qui comptaient dessus le disent, rien ne part au montage
+    r = await api('POST', { op: 'rushes_supprimer', id, clip: env[0].id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([r.d.boutique.rushes.clips.length, STOCK.has(c1.video), STOCK.has(c1.scenes[0].vignette), r.d.boutique.videos.manque, r.d.boutique.rushes.utiles], [1, false, false, ['v1', 'v2'], 0], 'la vidéo supprimée : fichiers effacés, la banque signale ses deux plans perdus');
+    const repli = (await porteUsine('GET', { op: 'pub', boutique: String(id) })).d.plans.v1;
+    egal([repli.video, /^https:\/\/stockage\.test\//.test(repli.image), repli.mouvement], [null, true, 'zoom_avant'], 'un montage déjà parti remplace la scène disparue par une vraie photo (jamais un trou)');
+    let refus = null;
+    try { await VID.lancer(db, await db.one('hq_createurs', { eq: { id: b.createur_id } }), Object.assign({}, b, { videos: { plan: b.videos.plan } })); } catch (x) { refus = x.message; }
+    vrai(/vidéo du produit qui n'est plus là/.test(refus || ''), 'pas de nouvelle préparation sur une vidéo supprimée : rien n\'est dépensé');
+    // l'usine qui ne revient pas, puis la relance (l'original de la deuxième vidéo est toujours là)
+    r = await api('POST', { op: 'rushes_relancer', id });
+    egal([r.d.boutique.rushes.clips[0].etat, GHX.filter((x) => /comptoir-rushes\.yml/.test(x.url)).length], ['usine', 3], 'relancer : la vidéo arrêtée repart à l\'usine avec son original');
+    b = await db.one('hq_boutiques', { eq: { id } });
+    await db.update('hq_boutiques', { rushes: Object.assign({}, b.rushes, { usine: Object.assign({}, b.rushes.usine, { demande_le: new Date(Date.now() - 31 * 60000).toISOString() }) }) }, { eq: { id } });
+    r = await api('POST', { op: 'rushes_avancer', id });
+    egal([r.d.boutique.rushes.clips[0].etat, /30 minutes/.test(r.d.boutique.rushes.clips[0].erreur), r.d.boutique.rushes.en_cours], ['erreur', true, false], 'une usine qui ne revient pas en 30 minutes : la vidéo s\'arrête avec la raison');
+    r = await api('POST', { op: 'rushes_supprimer', id, clip: env[1].id });
+    egal([r.d.boutique.rushes.clips.length, Array.from(STOCK.keys()).filter((k) => /\/rushes\//.test(k)).length], [0, 0], 'tout supprimé : plus aucun fichier de vidéo dans le stockage');
+    // un dépôt abandonné en route (le lien est donné, le fichier arrive, l'onglet se ferme) : effacé deux heures plus tard
+    r = await api('POST', { op: 'rushes_envoi', id, droits: true, fichiers: [{ nom: 'abandon.mp4', taille: 2e6, type: 'video/mp4' }, { nom: 'suivie.mp4', taille: 2e6, type: 'video/mp4' }] });
+    const ab = r.d.envois;
+    ab.forEach((x) => STOCK.set(x.chemin, mp4(30000)));
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal(b.rushes.depots.slice(-2).map((x) => x.chemin), ab.map((x) => x.chemin), 'les liens de dépôt donnés sont notés');
+    r = await api('POST', { op: 'rushes_ajouter', id, clips: [{ id: ab[1].id, chemin: ab[1].chemin, nom: 'suivie.mp4' }] });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const notes = b.rushes.depots.map((x) => x.chemin);
+    egal([r.d.ajoutees, notes.indexOf(ab[0].chemin) >= 0, notes.indexOf(ab[1].chemin) >= 0, await RU.tick(db, Date.now() + 60000), STOCK.has(ab[0].chemin)], [1, true, false, 0, true], 'la vidéo ajoutée sort de la liste ; l\'autre dépôt, récent, attend');
+    await db.update('hq_boutiques', { rushes: Object.assign({}, b.rushes, { depots: b.rushes.depots.map((x) => Object.assign({}, x, { le: new Date(Date.now() - 3 * 3600000).toISOString() })) }) }, { eq: { id } });
+    await RU.tick(db, Date.now() + 60000);
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([STOCK.has(ab[0].chemin), STOCK.has(ab[1].chemin), b.rushes.depots.length, b.rushes.clips.length], [false, true, 0, 1], 'deux heures après, le fichier abandonné est effacé du stockage ; la vidéo ajoutée reste');
+    // une vidéo restée « déposée » (la tour coupée entre l'ajout et l'envoi à l'usine) repart toute seule
+    const avantU = GHX.filter((x) => /comptoir-rushes\.yml/.test(x.url)).length;
+    await db.update('hq_boutiques', { rushes: Object.assign({}, b.rushes, { clips: b.rushes.clips.map((x) => Object.assign({}, x, { etat: 'depose' })) }) }, { eq: { id } });
+    r = await api('POST', { op: 'rushes_avancer', id });
+    egal([r.d.avance, r.d.boutique.rushes.clips[0].etat, GHX.filter((x) => /comptoir-rushes\.yml/.test(x.url)).length - avantU], [true, 'usine', 1], 'une vidéo restée déposée repart à l\'usine au passage suivant');
+    r = await api('POST', { op: 'rushes_supprimer', id, clip: ab[1].id });
+    egal([r.d.boutique.rushes.clips.length, Array.from(STOCK.keys()).filter((k) => /\/rushes\//.test(k)).length], [0, 0], 'et tout se supprime encore proprement');
+    // les usines : d'où elles téléchargent, comment elles découpent
+    const UR = require('../usine/rushes'), UP = require('../usine/pub');
+    vrai(UR.adresseAutorisee('https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/sign/comptoir/b/12/rushes/a1b2c3d4-origine.mov?token=x') && !UR.adresseAutorisee('https://abcdefghijklmnopqrst.supabase.co/storage/v1/object/sign/comptoir/b/12/img.jpg?token=x') && !UR.adresseAutorisee('https://evil.test/storage/v1/object/sign/comptoir/b/12/rushes/x.mp4') && !UR.adresseAutorisee('http://abcdefghijklmnopqrst.supabase.co/storage/v1/object/sign/comptoir/b/12/rushes/x.mp4'),
+      'l\'usine de dérushage ne télécharge que les vidéos déposées, dans le stockage de la tour');
+    egal([/illisible/.test(UR.raison(new Error('ffprobe : [mov,mp4 @ 0x55] moov atom not found'))), /mise au propre/.test(UR.raison(new Error('ffmpeg : Conversion failed!'))), /relance/.test(UR.raison(new Error('téléchargement : HTTP 400'))), UR.raison(new Error('vidéo trop courte (moins d\'une seconde)'))],
+      [true, true, true, 'vidéo trop courte (moins d\'une seconde)'], 'l\'usine rend une raison que le vendeur comprend, jamais la sortie brute d\'un outil');
+    const dec = (d, pts) => UR.decouper(d, pts).map((x) => Math.round(x.t0 * 10) / 10 + '-' + Math.round(x.t1 * 10) / 10).join(' ');
+    egal([dec(21.4, [3, 5.4, 9.4]), dec(8, [0.3, 4, 7.7]), dec(4, []), dec(12, [])], ['0-3 3-5.4 5.4-9.4 9.4-13.4 13.4-17.4 17.4-21.4', '0-4 4-8', '0-4', '0-4 4-8 8-12'],
+      'le découpage : les coupes franches, les scènes de moins de 0,7 s rejoignent leur voisine, une longue prise devient des fenêtres de 5 s au plus');
+    const fe = (plan, duree, vu2, d) => { const x = UP.fenetre(plan, duree, vu2, d); return [Math.round(x.depart * 100) / 100, x.dispo == null ? null : Math.round(x.dispo * 100) / 100]; };
+    egal([fe({}, 4, 0, 1.5), fe({}, 4, 3.2, 1.5), fe({ debut: 3, fin: 5.4 }, 21.4, 0, 1.5), fe({ debut: 3, fin: 5.4 }, 21.4, 1.5, 1.5), fe({ debut: 3, fin: 5.4 }, 21.4, 0, 3)], [[0, null], [0.7, null], [3, 2.4], [3.6, 1.8], [3, 2.4]],
+      'le montage : un plan 3D se lit en entier et repart ailleurs à chaque fois ; une scène filmée ne sort jamais de sa fenêtre (trop courte, elle sera ralentie)');
   }
 
   /* 8 bis. l'audience, sans cookie : la boutique compte ses vues, ses paniers et ses paiements commencés */

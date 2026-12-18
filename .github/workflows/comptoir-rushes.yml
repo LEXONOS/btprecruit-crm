@@ -1,0 +1,62 @@
+# Le dérushage des vraies vidéos du produit (Kenza) : quand Louis dépose ses vidéos dans le Comptoir
+# (lib/comptoir/equipe/rushes.js), la tour lance cette tâche. L'usine (usine/rushes.js) vient chercher la liste, met
+# chaque vidéo au propre (1080p, couleurs standard même filmée en HDR, sans son), repère ses scènes, sort une vignette
+# par scène et une planche numérotée, puis envoie le tout dans le stockage de la tour et rend compte, vidéo par vidéo.
+# Une à deux minutes par vidéo. Comme les autres usines : le seul secret (HQ_USINE_SECRET) est posé par la tour et
+# masqué par GitHub ; l'adresse de la tour (HQ_TOUR) est une variable du dépôt, jamais une entrée. ffmpeg lit des
+# fichiers venus de l'extérieur : il tourne sans les variables de l'usine (usine/rushes.js, « outil »).
+name: Dérushage des vidéos du Comptoir
+run-name: "Vidéos de la boutique ${{ inputs.boutique }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      boutique:
+        description: "Numéro de la boutique"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptoir-rushes-${{ inputs.boutique }}
+  cancel-in-progress: true
+
+jobs:
+  derusher:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      BOUTIQUE: ${{ inputs.boutique }}
+    steps:
+      - name: Vérifier la demande
+        run: |
+          [[ "$BOUTIQUE" =~ ^[0-9]{1,12}$ ]] || { echo "numéro de boutique invalide"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            usine
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # un miroir d'Ubuntu qui répond mal laisse parfois la liste des paquets incomplète : trois essais
+      - name: Outils (ffmpeg)
+        run: |
+          for essai in 1 2 3; do
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq --no-install-recommends ffmpeg > /dev/null && break
+            [[ "$essai" == 3 ]] && { echo "paquets introuvables après 3 essais"; exit 1; }
+            echo "liste des paquets incomplète, nouvel essai dans 20 s"; sleep 20
+          done
+          ffmpeg -hide_banner -filters | grep -E " (zscale|tonemap|blurdetect) " || echo "filtres manquants : le HDR sera converti sans mise en tons"
+
+      - name: Dérusher
+        working-directory: usine
+        env:
+          HQ_TOUR: ${{ vars.HQ_TOUR }}
+          HQ_USINE_SECRET: ${{ secrets.HQ_USINE_SECRET }}
+        run: node rushes.js --boutique "$BOUTIQUE"
