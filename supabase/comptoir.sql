@@ -292,3 +292,7 @@ create table if not exists public.hq_comptoir_factures (
 create index if not exists hq_comptoir_factures_commande on public.hq_comptoir_factures (commande_id);
 create index if not exists hq_comptoir_factures_compte on public.hq_comptoir_factures (createur_id, type, annee, rang desc);
 alter table public.hq_comptoir_factures enable row level security;
+
+-- La confirmation de commande ne se perd pas (18 décembre 2026) : l'état de l'email de confirmation de chaque commande
+-- ({ le } quand il est parti ; { essais, erreur, dernier_le } tant qu'il échoue). Le passage régulier le reprend.
+alter table public.hq_commandes add column if not exists confirmation jsonb;

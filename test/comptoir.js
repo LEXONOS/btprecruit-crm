@@ -2934,6 +2934,100 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([!!pz, pz && pz.points.length, pz && /Lumo/.test(JSON.stringify(pz))], [true, 11, false], 'un autre compte lit sa propre liste, sans rien de celle de Louis');
   }
 
+  /* 6 quaterdecies. La confirmation de commande ne se perd pas : si l'email ne part pas, le passage régulier le reprend */
+  {
+    const CMDx = require('../lib/comptoir/commandes');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const idB = (await db.one('hq_boutiques', { eq: { slug: 'lumo' } })).id;
+    const normal = { envoyer: async (raw, o) => { MAILS.push({ raw: raw.toString('utf8'), o }); }, relever: releveSimulee };
+    const panne = { envoyer: async () => { throw new Error('421 4.7.0 Service not available, try again later'); }, relever: releveSimulee };
+    await api('POST', { op: 'ventes', id: idB, ouvrir: true });
+    // (les commandes des chapitres précédents sont tenues pour confirmées : ce chapitre ne regarde que les siennes)
+    for (const x of await db.select('hq_commandes', {})) if (!(x.confirmation || {}).le) await db.update('hq_commandes', { confirmation: { le: new Date().toISOString(), essais: 1 } }, { eq: { id: x.id } });
+    const acheter = async (qui) => {
+      const rc = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }] }, '95.7.7.' + (1 + Math.floor(Math.random() * 200)));
+      egal(rc.code, 200, 'un achat pour l\'essai des confirmations (' + qui.nom + ')');
+      const sid = Array.from(ST.sessions.keys()).pop();
+      payer(sid, qui); ST.sessions.get(sid).livemode = true;
+      await client({ op: 'confirmer', boutique: 'lumo', session: sid }, '95.7.8.' + (1 + Math.floor(Math.random() * 200)));
+      return db.one('hq_commandes', { eq: { session: sid } });
+    };
+    const relire = (x) => db.one('hq_commandes', { eq: { id: x.id } });
+    const recus = (email, n) => MAILS.slice(n).filter((m) => m.o.to === email && /confirmée$/.test(m.o.subject));
+    // vieillir une commande : payée il y a « paye » minutes, dernier échec il y a « echec » minutes
+    const vieillir = async (x, paye, echec) => { const c = await relire(x); await db.update('hq_commandes', { journal: c.journal.map((e) => (/^Payée/.test(e.quoi) ? Object.assign({}, e, { le: new Date(Date.now() - paye * 60000).toISOString() }) : e)), confirmation: c.confirmation ? Object.assign({}, c.confirmation, echec != null ? { dernier_le: new Date(Date.now() - echec * 60000).toISOString() } : {}) : c.confirmation }, { eq: { id: x.id } }); };
+    // 1. la boîte refuse au moment du paiement : la commande est bien là, l'échec est noté sur elle
+    M.forcer(panne);
+    let n0 = MAILS.length;
+    let k1 = await acheter({ email: 'paul@exemple.fr', nom: 'Paul Blanc' });
+    egal([k1.statut, (k1.confirmation || {}).essais, /421 4\.7\.0/.test((k1.confirmation || {}).erreur || ''), !!(k1.confirmation || {}).le, k1.journal.some((j) => j.quoi === 'Email de confirmation : échec (essai 1)'), (await db.select('hq_comptoir_factures', { eq: { commande_id: k1.id } })).length, MAILS.length - n0],
+      ['payee', 1, true, false, true, 1, 0], 'la boîte refuse l\'email au moment du paiement : la commande et sa facture existent quand même, et l\'échec est noté sur la commande');
+    // 2. le passage régulier la reprend, pas tout de suite : trois minutes après le paiement, cinq après l'échec
+    M.forcer(normal);
+    let rr = await CMDx.relancerConfirmations(db, Date.now() + 200000);
+    egal([rr.parties, recus('paul@exemple.fr', n0).length], [0, 0], 'pas dans les trois minutes qui suivent le paiement (la page merci est peut-être en train de l\'envoyer)');
+    await vieillir(k1, 10, 2);
+    rr = await CMDx.relancerConfirmations(db, Date.now() + 200000);
+    egal([rr.parties, recus('paul@exemple.fr', n0).length], [0, 0], 'ni moins de cinq minutes après un premier échec');
+    await vieillir(k1, 10, 6);
+    rr = await CMDx.relancerConfirmations(db, Date.now() + 200000);
+    k1 = await relire(k1);
+    const m1 = recus('paul@exemple.fr', n0);
+    egal([rr.parties, m1.length, m1[0] && m1[0].o.subject, m1[0] && /Votre contrat, à garder/.test(m1[0].o.text), m1[0] && new RegExp('Votre facture FW\\d{4}-\\d{4} se télécharge').test(m1[0].o.text), !!k1.confirmation.le, k1.confirmation.essais, k1.journal[0].quoi],
+      [1, 1, 'Commande ' + k1.numero + ' confirmée', true, true, true, 2, 'Email de confirmation envoyé'], 'six minutes après l\'échec, le passage régulier envoie la confirmation : la même, avec le contrat et la facture');
+    rr = await CMDx.relancerConfirmations(db, Date.now() + 200000);
+    egal([rr.parties, recus('paul@exemple.fr', n0).length], [0, 1], 'une fois partie, elle ne repart pas');
+    // 3. la panne dure : des essais de plus en plus espacés (5, 10, 20, 40, 60 minutes), six au plus
+    M.forcer(panne);
+    n0 = MAILS.length;
+    let k2 = await acheter({ email: 'rita@exemple.fr', nom: 'Rita Morel' });
+    const attentes = [];
+    for (let essai = 1; essai < 6; essai++) {
+      const att = Math.min(60, 5 * Math.pow(2, essai - 1));
+      await vieillir(k2, 600, att - 1);
+      const tot = await CMDx.relancerConfirmations(db, Date.now() + 200000);
+      await vieillir(k2, 600, att + 1);
+      const tard = await CMDx.relancerConfirmations(db, Date.now() + 200000);
+      attentes.push([att, tot.echecs, tard.echecs, (await relire(k2)).confirmation.essais]);
+    }
+    egal(attentes, [[5, 0, 1, 2], [10, 0, 1, 3], [20, 0, 1, 4], [40, 0, 1, 5], [60, 0, 1, 6]], 'la boîte reste en panne : un nouvel essai après 5, 10, 20, 40 puis 60 minutes, jamais avant');
+    await vieillir(k2, 600, 600);
+    rr = await CMDx.relancerConfirmations(db, Date.now() + 200000);
+    k2 = await relire(k2);
+    egal([rr.echecs, rr.parties, k2.confirmation.essais, recus('rita@exemple.fr', n0).length], [0, 0, 6, 0], 'après six essais, le Comptoir s\'arrête');
+    // la liste « À faire » le dit, et dit quoi faire
+    M.forcer(normal);
+    r = await api('GET', { op: 'pilotage' });
+    let alC = r.d.alertes.find((a) => a.cle === 'confirmations');
+    egal([alC && alC.niveau, alC && alC.titre, alC && alC.detail.indexOf(k2.numero) >= 0, alC && /l'email ne part pas \(421 4\.7\.0/.test(alC.detail), alC && /Les six essais sont faits : écris à ce client toi-même/.test(alC.detail)], ['urgent', '1 client n\'a pas reçu sa confirmation de commande', true, true, true], 'la liste « À faire » nomme la commande, l\'erreur, et dit d\'écrire au client quand les six essais sont faits');
+    // 4. deux envois au même instant (la page merci et le passage régulier) : un seul email
+    await db.update('hq_commandes', { confirmation: null, journal: k2.journal.filter((j) => !/^Email de confirmation/.test(j.quoi)) }, { eq: { id: k2.id } });
+    n0 = MAILS.length;
+    const bq = await db.one('hq_boutiques', { eq: { id: idB } });
+    const deux = await Promise.all([CMDx.confirmerParEmail(db, bq, k2), CMDx.confirmerParEmail(db, bq, k2)]);
+    egal([deux.slice().sort(), recus('rita@exemple.fr', n0).length, (await CMDx.confirmerParEmail(db, bq, k2))], [['en cours', 'partie'], 1, 'déjà partie'], 'deux envois au même instant : un seul email part ; un troisième, plus tard, ne renvoie rien');
+    egal((await api('GET', { op: 'pilotage' })).d.alertes.some((a) => a.cle === 'confirmations'), false, 'la confirmation partie, l\'alerte disparaît');
+    // 5. une commande remboursée ou annulée entre-temps ne reçoit pas de confirmation après coup
+    M.forcer(panne);
+    let k3 = await acheter({ email: 'theo@exemple.fr', nom: 'Théo Garnier' });
+    M.forcer(normal);
+    await db.update('hq_commandes', { statut: 'remboursee' }, { eq: { id: k3.id } });
+    await vieillir(k3, 60, 60);
+    n0 = MAILS.length;
+    rr = await CMDx.relancerConfirmations(db, Date.now() + 200000);
+    egal([rr.parties, recus('theo@exemple.fr', n0).length], [0, 0], 'une commande remboursée entre-temps ne reçoit pas de confirmation après coup');
+    // 6. le passage régulier de la chaîne le fait, et le compte parmi ses services
+    await db.update('hq_commandes', { statut: 'payee' }, { eq: { id: k3.id } });
+    const tc = await CH.tick(db, { secondes: 60 });
+    k3 = await relire(k3);
+    egal([tc.confirmations && tc.confirmations.parties, recus('theo@exemple.fr', n0).length, !!k3.confirmation.le, (await require('../lib/comptoir/battement').etat(db)).services.some((s) => s.id === 'confirmations' && s.ok)], [1, 1, true, true], 'le passage de la chaîne reprend les confirmations en attente, et ce service est noté dans le battement');
+    // sans boîte mail, rien n'est tenté (et rien n'est compté comme un échec)
+    const br = M.branchee; M.branchee = () => false;
+    egal(await CMDx.relancerConfirmations(db, Date.now() + 200000), { parties: 0, echecs: 0 }, 'sans boîte mail, rien n\'est tenté');
+    M.branchee = br;
+    for (const x of [k1, k2, k3]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: x.id } });
+  }
+
   // les essais en rafale
   let dernier;
   for (let i = 0; i < 13; i++) dernier = await client({ op: 'suivi', boutique: 'lumo', email: 'x' + i + '@exemple.fr', numero: 'LUM-1001' }, '66.6.6.6');
