@@ -7,6 +7,36 @@ Une entreprise entièrement faite d'agents IA, organisée comme une vraie socié
 
 Derrière une porte : le mot de passe de Louis.
 
+## Depuis le 18 décembre 2026 (soir) : la Bourse a un cerveau branché
+
+- **La bibliothèque** (`lib/bourse/savoir.js`) : 55 principes résumés avec nos mots (lire une courbe, élan, retour à la
+  moyenne, carnet d'ordres, dérivés, actualités, risque, coûts, discipline, ne pas se mentir, ce que disent les études),
+  chacun avec sa règle, ses sources et qui l'applique. 33 sont appliqués en code par les bureaux, Garance et Zélie ; le
+  stratège IA les reçoit tous à chaque appel (mis en cache : relire la bibliothèque coûte presque rien).
+- **La veille** (`lib/bourse/veille.js`, table `hq_bourse_veille`) : les titres de CoinDesk, The Block, Blockworks,
+  Cointelegraph et Decrypt (rattachés aux paires, lus pour leur ton, « grave » pour un piratage, un procès, un retrait de
+  la cote), les annonces de Binance, les dérivés de Binance Futures (financement, positions ouvertes sur 24 h,
+  long/short, acheteurs pressés), l'indice de peur et d'avidité, les chiffres américains à fort impact. Chaque source à
+  son rythme, gratuite et sans clé ; une source en panne n'arrête pas les autres.
+- **Le stratège IA** (`lib/bourse/stratege.js`) : Céleste, Achille et Noor prennent la voix de Claude Haiku 5.5 (ou
+  Sonnet 5.5). Un point chaque heure (humeur, ce qu'il faut surveiller, positions à sortir) et un verdict sur chaque
+  achat proposé (refuser, demi-taille, ou une fois et demie en Audacieux). Jamais appelé à chaque passage. Coût compté
+  au centime, budget mensuel en euros (3 € par défaut) ; la garde de la tour (1 $ par jour, 25 $ par mois) tient aussi.
+- **L'ombre** : une copie de la salle, toujours en simulation, mêmes prix et mêmes règles, sans l'IA. L'écart entre
+  les deux capitaux, net de la facture, dit si l'IA rapporte ; la page en tire le capital à partir duquel elle se paie.
+- **Le rythme** : le cron tourne chaque minute ; chaque salle passe toutes les 5 minutes, chaque minute, ou toutes les
+  20 secondes (rafale : +20 s et +40 s dans la même fonction).
+- **Le sprint** (`lib/bourse/sprint.js`) : les poussées de 5 minutes (sortie du plus haut de 2 h, volume ×3, 55 %
+  d'acheteurs pressés), stop à 1,5 ATR (0,8 à 3 %), 2 heures au plus, refusées si l'aller-retour dépasse 35 % du
+  risque. Mesuré sur 9 jours de vraies bougies (BTC, ETH, SOL, XRP, 9 au 18 déc. 2026) : sans ce filtre, 19 sprints,
+  26 % gagnants, −7,6 % ; avec lui, aucun (il attend un marché assez agité). Banc du sprint sur 30 jours dans la page.
+- **Le profil Audacieux** : 6 % risqués par position (tout le capital sur une idée tant qu'il est petit), seuil plus
+  bas, tous les régimes, sprint branché, TRUMP et WIF ajoutées, disjoncteurs à −30 % (pause) et −60 % (arrêt).
+- **Mesure maison** (18 déc. 2026, bougies d'1 s et d'1 min de Binance) : sur 20 secondes, le Bitcoin bouge de
+  0,024 % (médiane), et seules 1,9 % des fenêtres dépassent l'aller-retour de 0,20 % ; sur une heure, 72 %.
+- Tests : `node test/bourse.js` (132 vérifications : veille simulée, Claude simulé, budget, panne, ombre, sprint,
+  rafale). Migration : la fin de `supabase/bourse.sql` (table `hq_bourse_veille`, colonne `ombre` de la courbe).
+
 ## Depuis le 18 décembre 2026 : la Bourse (/bourse), la salle des marchés
 
 Une machine de trading au comptant sur Binance, en euros, qui réinvestit tout ce qu'elle gagne : on met 10 €, chaque position est une part du capital du moment, ce qui est gagné grossit la position suivante, ce qui est perdu la réduit. Même compte et même session que le studio (cookie `__Host-studio`, ouverte au compte `louis` ou à un compte où `reglages.bourse` vaut `true`). Dans la ville, elle a son île à droite du socle, reliée par une passerelle : une tour blanche, ses treize agents à leurs pupitres, et sur le toit une couronne de cours qui tourne avec les vrais chiffres de la salle (la balise du mât est verte quand la salle gagne, rouge quand elle perd).
