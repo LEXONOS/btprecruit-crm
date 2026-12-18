@@ -203,3 +203,7 @@ alter table public.hq_commandes add column if not exists appro jsonb;
 
 -- Le pilotage (18 décembre 2026) : la publicité dépensée par boutique et par jour, saisie par Louis. Une colonne en plus.
 alter table public.hq_boutiques add column if not exists pilotage jsonb;
+
+-- Le client prévenu d'un retard (18 décembre 2026) : la date de l'email qui lui dit que sa commande a dépassé la date
+-- promise. Un seul email par commande. Une colonne en plus.
+alter table public.hq_commandes add column if not exists retard_prevenu_le timestamptz;

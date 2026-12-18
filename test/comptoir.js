@@ -296,8 +296,12 @@ CJ.forcer(async (url, o) => {
   if (p === '/authentication/getAccessToken') { const b = JSON.parse(o.body); return /^CJ0+@api@/.test(b.apiKey) ? ok({ accessToken: 'jeton-cj-test', accessTokenExpiryDate: '2027-01-01' }) : repJson(200, { code: 1600001, result: false, message: 'Invalid API key', data: null }); }
   if (o.headers['CJ-Access-Token'] !== 'jeton-cj-test') return repJson(200, { code: 1600001, result: false, message: 'Invalid token', data: null });
   if (p === '/product/listV2') return ok({ content: [{ productList: [{ id: 'P1001', nameEn: 'Clip Book Light Rechargeable', sku: 'CJLA1', bigImage: 'https://cf.cjdropshipping.com/p1.jpg', sellPrice: '4.00', nowPrice: '4.00', listedNum: 2310, totalVerifiedInventory: 900 }] }] });
-  if (p === '/product/query') return ok({ productNameEn: 'Clip Book Light Rechargeable', productWeight: 120, variants: [{ vid: 'V1001', variantNameEn: 'Black', variantSellPrice: CJX.prixNoir || 4.0, variantWeight: 120, inventories: [{ countryCode: 'CN', totalInventory: 500 }, { countryCode: 'DE', totalInventory: 80 }] }]
-    .concat(CJX.deux ? [{ vid: 'V1002', variantNameEn: 'Cream White', variantSellPrice: 4.5, variantWeight: 120, inventories: [{ countryCode: 'CN', totalInventory: 300 }] }] : []) });
+  if (p === '/product/query') {
+    if (CJX.disparue) return repJson(200, { code: 1600300, result: false, message: 'Product not found', data: null });
+    const inv = (vid, base) => (CJX.sansStock ? undefined : (CJX.stock || {})[vid] != null ? base.map((x, k) => Object.assign({}, x, { totalInventory: k === 0 ? CJX.stock[vid] : 0 })) : base);
+    return ok({ productNameEn: 'Clip Book Light Rechargeable', productWeight: 120, variants: [{ vid: 'V1001', variantNameEn: 'Black', variantSellPrice: CJX.prixNoir || 4.0, variantWeight: 120, inventories: inv('V1001', [{ countryCode: 'CN', totalInventory: 500 }, { countryCode: 'DE', totalInventory: 80 }]) }]
+      .concat(CJX.deux ? [{ vid: 'V1002', variantNameEn: 'Cream White', variantSellPrice: 4.5, variantWeight: 120, inventories: inv('V1002', [{ countryCode: 'CN', totalInventory: 300 }]) }] : []) });
+  }
   const refus = (code, message) => repJson(200, { code, result: false, success: false, message, data: null });
   const corps = o.body ? JSON.parse(o.body) : {};
   const trouver = (id) => Array.from(CJX.commandes.values()).find((x) => x.orderNumber === id || x.orderId === id || x.code === id);
@@ -1475,6 +1479,51 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
     egal([(await api('POST', { op: 'appro_payer', commande: c10.id, montant_usd: 12.2 })).code, (await api('POST', { op: 'appro_commander', commande: c10.id })).code, (await api('POST', { op: 'appro_lier', id, pid: 'P1001' })).code], [404, 404, 404], 'un autre compte ne commande, ne paie ni ne relie rien ici');
     COOKIE = cookieL;
+    // la veille du fournisseur : une fois par jour, le prix et le stock de chaque variante reliée
+    {
+      const cV = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+      const bV = () => db.one('hq_boutiques', { eq: { id } });
+      const vieillirVeille = async () => { const x = await bV(); await db.update('hq_boutiques', { appro: Object.assign({}, x.appro, { veille: Object.assign({}, x.appro.veille, { le: new Date(Date.now() - 25 * 3600000).toISOString() }) }) }, { eq: { id } }); };
+      const commanderCouleur = (couleur) => client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: couleur } }] });
+      let v = await AP.veiller(db, cV, await bV());
+      egal([v.faits, AP.ruptures(v.b), v.b.appro.veille.stocks], [[], [], { V1001: 580, V1002: 300 }], 'tout est en stock, les prix n\'ont pas bougé : rien à signaler');
+      // une couleur tombe en rupture : alerte, et elle ne peut plus être payée sur la boutique
+      CJX.stock = { V1002: 0 };
+      await vieillirVeille();
+      const avantV = MAILS.length;
+      t = await AP.tick(db, Date.now() + 240000);
+      const mV = MAILS.slice(avantV).find((m) => /rupture chez le fournisseur \(Lumo\)/.test(m.o.subject));
+      egal([t.veilles, AP.ruptures(await bV()), !!mV, mV && /Couleur : Crème \(Cream White chez CJ\) : en rupture chez CJ/.test(mV.o.text)], [1, ['Couleur=Crème'], true, true], 'une couleur en rupture chez CJ : Louis est prévenu, avec le nom de la couleur dans sa boutique');
+      r = await commanderCouleur('Crème');
+      const rN = await commanderCouleur('Noir');
+      egal([r.code, /Couleur : Crème : en rupture pour le moment/.test(r.d.erreur), rN.code], [409, true, 200], 'à la caisse : la couleur en rupture ne se paie pas, l\'autre se vend toujours');
+      egal([(await AP.tick(db, Date.now() + 240000)).veilles || 0, (await vueB()).appro.ruptures, (await vueB()).appro.veille.faits[0].quoi], [0, ['Couleur=Crème'], 'rupture'], 'une veille par jour ; l\'onglet Fournisseur montre la rupture');
+      const alR = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'rupture:' + id);
+      egal([alR && alR.niveau, alR && /une variante en rupture chez le fournisseur/.test(alR.titre), alR && /Couleur : Crème/.test(alR.detail), alR && alR.lien], ['urgent', true, true, '#/b/' + id], 'la rupture est dans la liste « À faire » du pilotage');
+      // Louis préfère vendre quand même : le blocage se retire
+      await api('POST', { op: 'appro_regler', id, reglage: { bloquer_ruptures: false } });
+      egal([(await commanderCouleur('Crème')).code, (await vueB()).appro.ruptures], [200, []], 'blocage retiré par Louis : la couleur se vend de nouveau');
+      await api('POST', { op: 'appro_regler', id, reglage: { bloquer_ruptures: true } });
+      // le stock revient, le prix monte de 15 %
+      CJX.stock = null; CJX.prixNoir = 4.6;
+      v = await AP.veiller(db, cV, await bV());
+      const tx = AP.texteVeille(v.b, v.faits);
+      egal([v.faits.map((f) => f.quoi).sort(), AP.ruptures(v.b), v.b.appro.variantes.find((x) => x.vid === 'V1001').prix_usd, /Couleur : Noir \(Black chez CJ\) : le prix monte de 4,00 \$ à 4,60 \$ \(\+15 %\)/.test(tx.texte), /de nouveau en stock/.test(tx.texte), /le prix du fournisseur a monté/.test(tx.sujet)],
+        [['hausse', 'retour'], [], 4.6, true, true, true], 'le stock revient (la couleur se revend), le prix monte de 15 % : dit avec les chiffres');
+      egal((await AP.veiller(db, cV, await bV())).faits, [], 'la hausse n\'est signalée qu\'une fois');
+      const alP = (await api('GET', { op: 'pilotage' })).d.alertes;
+      egal([alP.some((a) => a.cle === 'rupture:' + id), (alP.find((a) => a.cle === 'prix:' + id) || {}).detail], [false, 'Black : 4,00 $ puis 4,60 $'], 'le stock revenu sort de la liste, la hausse de prix y entre');
+      // un stock que CJ ne donne pas n'est jamais pris pour une rupture ; une fiche retirée du catalogue est signalée une fois
+      CJX.sansStock = true;
+      v = await AP.veiller(db, cV, await bV());
+      egal([v.faits, AP.ruptures(v.b), v.b.appro.veille.stocks.V1001], [[], [], null], 'stock inconnu : pas de fausse rupture');
+      CJX.sansStock = false; CJX.disparue = true;
+      v = await AP.veiller(db, cV, await bV());
+      const v2 = await AP.veiller(db, cV, v.b);
+      egal([v.faits.map((f) => f.quoi), v2.faits, /ne répond plus/.test(AP.texteVeille(v.b, v.faits).texte)], [['disparue'], [], true], 'la fiche retirée du catalogue : signalée une fois');
+      CJX.disparue = false; CJX.prixNoir = 0;
+      await AP.veiller(db, cV, await bV());
+    }
     // on range : les commandes de ce chapitre sont fermées (les chapitres suivants regardent LUM-1001)
     for (const x of await db.select('hq_commandes', { eq: { boutique_id: id } })) if (x.numero !== 'LUM-1001' && ['payee', 'preparation', 'expediee'].indexOf(x.statut) >= 0 && x.id >= c2.id) await db.update('hq_commandes', { statut: 'livree' }, { eq: { id: x.id } });
     CJX.deux = false;
@@ -1543,15 +1592,73 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     r = await api('POST', { op: 'pilotage_point', actif: false });
     await db.remove('hq_config', { eq: { key: 'comptoir:point:' + cL.id } });
     egal([r.d.point_matin, (await PI.tick(db, Date.now() + 60000, { heure: 8 })).points, (await api('GET', { op: 'pilotage' })).d.point_matin], [false, 0, false], 'réglage éteint : plus de point');
+    // le client en retard : Louis lit l'email exact avant de cliquer, un seul email part par commande, et le réglage
+    // le fait seul en journée
+    {
+      const CMDR = require('../lib/comptoir/commandes');
+      const x2c = await db.one('hq_commandes', { eq: { id: x2.id } });
+      const acR = parCle.retard.action;
+      egal([acR.op, acR.commandes, acR.texte], ['retard_prevenir', [x2.id], 'Prévenir ce client'], 'le retard propose de prévenir le client, d\'un clic');
+      const avantR = MAILS.length;
+      r = await api('POST', { op: 'retard_prevenir', commandes: [x2.id], apercu: true });
+      egal([r.code, r.d.apercu.a, r.d.apercu.sujet, r.d.apercu.deja, /devait arriver au plus tard le (lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche) \d+ \S+, et elle n'est pas encore livrée\. Nous en sommes désolés\./.test(r.d.apercu.texte), /répondez à cet email : vous pouvez demander l'annulation de votre commande et son remboursement/.test(r.d.apercu.texte), /Où en est votre commande : https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/suivi\/\n/.test(r.d.apercu.texte), /\n\nLumo$/.test(r.d.apercu.texte), /[—–]/.test(r.d.apercu.texte), MAILS.length - avantR],
+        [200, x2c.client.email, 'Votre commande ' + x2.numero + ' a pris du retard', false, true, true, true, true, false, 0], 'l\'aperçu : la date promise, les excuses, où suivre, le droit d\'annuler et d\'être remboursé ; rien n\'est parti');
+      egal([(await api('POST', { op: 'retard_prevenir', commandes: [x1.id], apercu: true })).code, (await api('POST', { op: 'retard_prevenir', commandes: [] })).code, (await api('POST', { op: 'retard_prevenir', commandes: ['x'] })).code], [409, 400, 400], 'une commande dans les temps n\'a pas d\'aperçu ; sans commande, refusé');
+      r = await api('POST', { op: 'retard_prevenir', commandes: [x2.id, x1.id] });
+      const mR = MAILS[MAILS.length - 1];
+      egal([r.code, r.d.prevenus, MAILS.length - avantR, mR.o.to, mR.o.subject, mR.o.transactionnel, /^From: "?Lumo"? <boutiques@novalem\.test>/m.test(mR.raw), new RegExp('^Message-ID: <cpt\\.' + id + '\\.c' + x2.id + '\\.[a-f0-9]{12}@', 'mi').test(mR.raw), /^Reply-To:/mi.test(mR.raw), /List-Unsubscribe/i.test(mR.raw)],
+        [200, 1, 1, x2c.client.email, 'Votre commande ' + x2.numero + ' a pris du retard', true, true, true, false, false], 'le clic : un email au client en retard, au nom de la boutique, dont la réponse revient à Alma ; la commande dans les temps ne reçoit rien');
+      let apR = await db.one('hq_commandes', { eq: { id: x2.id } });
+      vrai(!!apR.retard_prevenu_le && /^Client prévenu du retard/.test(apR.journal[0].quoi) && CMDR.retardPrevenu(apR), 'la commande garde la date de l\'email, et son journal le dit');
+      r = await api('POST', { op: 'retard_prevenir', commandes: [x2.id] });
+      egal([r.d.prevenus, MAILS.length - avantR, (await api('POST', { op: 'retard_prevenir', commandes: [x2.id], apercu: true })).d.apercu.deja], [0, 1, true], 'un second clic n\'envoie rien');
+      const alR = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'retard');
+      egal([alR.action, /clients prévenus$/.test(alR.detail)], [null, true], 'la liste « À faire » dit que le client est prévenu, et ne propose plus de le prévenir');
+      const lc = (await api('GET', { op: 'commandes' })).d.commandes, v2 = lc.find((x) => x.id === x2.id), v1 = lc.find((x) => x.id === x1.id);
+      egal([v2.promis.retard, v2.retard_prevenu, v1.promis.retard, v1.retard_prevenu, lc.find((x) => x.statut === 'livree').promis, Date.parse(v1.promis.le) > Date.now()], [true, true, false, false, null, true], 'chaque commande en route porte sa date promise ; en retard et prévenue pour l\'une, dans les temps pour l\'autre');
+      // deux clics au même instant : un seul email
+      const oublier = () => db.update('hq_commandes', { retard_prevenu_le: null, journal: x2c.journal || [] }, { eq: { id: x2.id } });
+      await oublier();
+      const [ra, rb] = await Promise.all([api('POST', { op: 'retard_prevenir', commandes: [x2.id] }), api('POST', { op: 'retard_prevenir', commandes: [x2.id] })]);
+      egal([ra.d.prevenus + rb.d.prevenus, MAILS.length - avantR], [1, 2], 'deux clics au même instant : un seul email');
+      // l'envoi échoue : la marque est retirée, Louis peut recommencer
+      await oublier();
+      M.forcer({ envoyer: async () => { throw new Error('SMTP en panne'); }, relever: releveSimulee });
+      r = await api('POST', { op: 'retard_prevenir', commandes: [x2.id] });
+      apR = await db.one('hq_commandes', { eq: { id: x2.id } });
+      egal([r.code, /SMTP en panne/.test(r.d.erreur), !!apR.retard_prevenu_le, CMDR.retardPrevenu(apR), MAILS.length - avantR], [409, true, false, false, 2], 'l\'envoi échoue : c\'est dit, et la commande n\'est pas marquée comme prévenue');
+      M.forcer({ envoyer: async (raw, o) => { MAILS.push({ raw: raw.toString('utf8'), o }); }, relever: releveSimulee });
+      // le réglage : seul, mais seulement en journée, et une seule fois
+      r = await api('POST', { op: 'retard_auto', actif: true });
+      egal([r.code, r.d.retard_auto, (await api('GET', { op: 'pilotage' })).d.retard_auto], [200, true, true], 'le réglage « prévenir seul les clients en retard » s\'allume');
+      const avantAuto = MAILS.length;
+      egal([(await PI.tick(db, Date.now() + 60000, { heure: 22 })).retards || 0, MAILS.length - avantAuto], [0, 0], 'à 22 h : aucun email ne part');
+      const tA = await PI.tick(db, Date.now() + 60000, { heure: 10 });
+      egal([tA.retards, MAILS.length - avantAuto, MAILS[MAILS.length - 1].o.to, MAILS[MAILS.length - 1].o.subject], [1, 1, x2c.client.email, 'Votre commande ' + x2.numero + ' a pris du retard'], 'à 10 h : le client en retard est prévenu sans clic');
+      egal([(await PI.tick(db, Date.now() + 60000, { heure: 10 })).retards || 0, MAILS.length - avantAuto], [0, 1], 'le passage suivant ne regarde pas de nouveau (un regard toutes les 30 minutes)');
+      await db.remove('hq_config', { eq: { key: 'comptoir:retards:' + cL.id } });
+      egal([(await PI.tick(db, Date.now() + 60000, { heure: 11 })).retards || 0, MAILS.length - avantAuto], [0, 1], 'et une demi-heure plus tard : déjà prévenu, rien ne repart');
+      // une commande d'essai en retard, ou une commande livrée : jamais prévenues
+      await oublier();
+      await db.update('hq_commandes', { test: true }, { eq: { id: x2.id } });
+      await db.remove('hq_config', { eq: { key: 'comptoir:retards:' + cL.id } });
+      egal([(await PI.tick(db, Date.now() + 60000, { heure: 10 })).retards || 0, (await api('POST', { op: 'retard_prevenir', commandes: [x2.id] })).d.prevenus, MAILS.length - avantAuto], [0, 0, 1], 'une commande d\'essai n\'est jamais prévenue');
+      await db.update('hq_commandes', { test: false }, { eq: { id: x2.id } });
+      r = await api('POST', { op: 'retard_auto', actif: false });
+      await db.remove('hq_config', { eq: { key: 'comptoir:retards:' + cL.id } });
+      egal([r.d.retard_auto, (await PI.tick(db, Date.now() + 60000, { heure: 10 })).retards || 0, MAILS.length - avantAuto], [false, 0, 1], 'réglage éteint : Louis prévient lui-même');
+    }
     // un autre compte ne voit que ses chiffres
     const cookieP = COOKIE;
     await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
     r = await api('GET', { op: 'pilotage', jours: 30 });
     egal([r.code, r.d.bilan.total.commandes, r.d.alertes.length, (await api('POST', { op: 'pilotage_pub', id, jour: auj, montant: 3 })).code], [200, 0, 0, 404], 'un autre compte : son bilan est vide, il ne note rien sur cette boutique');
+    const avantZoe = MAILS.length;
+    egal([(await api('POST', { op: 'retard_prevenir', commandes: [x2.id] })).d.prevenus, (await api('POST', { op: 'retard_prevenir', commandes: [x2.id], apercu: true })).code, MAILS.length - avantZoe], [0, 409, 0], 'ni ne prévient, ni ne lit l\'email d\'un client qui n\'est pas le sien');
     COOKIE = cookieP;
     // on range
     await db.update('hq_commandes', { statut: 'livree', created_at: x1.created_at, appro: x1.appro }, { eq: { id: x1.id } });
-    await db.update('hq_commandes', { statut: 'livree', created_at: x2.created_at }, { eq: { id: x2.id } });
+    await db.update('hq_commandes', { statut: 'livree', created_at: x2.created_at, retard_prevenu_le: null, journal: x2.journal || [] }, { eq: { id: x2.id } });
     for (const f of (await api('GET', { op: 'messages' })).d.fils) if (f.statut !== 'clos') await api('POST', { op: 'message', message: f.id, statut: 'clos' });
   }
 

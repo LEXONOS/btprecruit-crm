@@ -253,8 +253,9 @@ async function lecture(req, res, db, q) {
     const filtre = { createur_id: c.id };
     if (okId(q.id)) filtre.boutique_id = Number(q.id);
     const liste = await db.select('hq_commandes', { eq: filtre, order: ['created_at.desc'], limit: 300 });
-    const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug,appro,produit' });
+    const bs = await db.select('hq_boutiques', { eq: { createur_id: c.id }, select: 'id,nom,slug,appro,produit,offre,reglages' });
     const noms = Object.fromEntries(bs.map((x) => [x.id, x.nom]));
+    const parBoutique = new Map(bs.map((x) => [x.id, x]));
     // ce que la page doit savoir du fournisseur de chaque boutique (relié à CJ et prêt, ou à commander à la main)
     const fournisseurs = Object.fromEntries(bs.map((x) => { const f = (x.produit || {}).fournisseur; return [x.id, { lie: !!AP.reglageDe(x).pid, pret: AP.pretPour(x), auto: AP.reglageDe(x).auto, manuel: f ? { nom: f.nom || null, url: f.url || null } : null }]; }));
     // les rétractations : celles à traiter d'abord, puis les 60 dernières traitées
@@ -263,7 +264,7 @@ async function lecture(req, res, db, q) {
     const rets = ouvertes.concat(faites).map((x) => vueRetractationPro(x, noms));
     const parCommande = new Map(rets.filter((x) => x.commande_id).map((x) => [x.commande_id, x]));
     return json(res, 200, {
-      commandes: liste.map((x) => Object.assign({}, x, { appro: AP.publique(x), boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
+      commandes: liste.map((x) => Object.assign({}, x, { appro: AP.publique(x), boutique: noms[x.boutique_id] || '', promis: PI.promesse(x, parBoutique.get(x.boutique_id)), retard_prevenu: CMD.retardPrevenu(x), retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
       retractations: rets, fournisseurs, cj: CJ.branche(c)
     });
   }
@@ -273,7 +274,7 @@ async function lecture(req, res, db, q) {
     const fuseau = C.reglagesDe(c).fuseau;
     const bilan = await PI.bilan(db, c, { jours: Number(q.jours) || 30, vendeur, fuseau });
     const alertes = await PI.alertes(db, c, { vendeur, fuseau, bilan });
-    return json(res, 200, { bilan, alertes, aujourdhui: PI.jourDe(Date.now(), fuseau), point_matin: (c.reglages || {}).comptoir_point_matin !== false, boite: MAIL.branchee() });
+    return json(res, 200, { bilan, alertes, aujourdhui: PI.jourDe(Date.now(), fuseau), point_matin: (c.reglages || {}).comptoir_point_matin !== false, retard_auto: (c.reglages || {}).comptoir_retard_auto === true, boite: MAIL.branchee() });
   }
   // Les messages des clients, rangés en fils (un client, une boutique, une conversation) : ceux qui attendent d'abord
   if (q.op === 'messages') {
@@ -580,6 +581,21 @@ async function action(req, res, db, e) {
     } catch (x) {
       return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: x && (x.boite || x.cle) ? x.message : court(x.message, 300), boite: !!(x && x.boite) });
     }
+  }
+  // Prévenir par email les clients dont la commande a dépassé la date promise : sur le clic de Louis, pour les
+  // commandes qu'il a sous les yeux ; ou le réglage qui le fait seul chaque jour
+  if (op === 'retard_prevenir') {
+    const ids = (Array.isArray(e.commandes) ? e.commandes : []).filter(okId).map(Number).slice(0, 60);
+    if (!ids.length) return json(res, 400, { erreur: 'Aucune commande choisie.' });
+    // l'aperçu : le texte exact qui partirait pour la première, sans rien envoyer
+    if (e.apercu === true) { const a = await PI.apercuRetard(db, c, ids[0]); return a ? json(res, 200, { apercu: a }) : json(res, 409, { erreur: 'Cette commande n\'est pas en retard sur la date promise.' }); }
+    try { return json(res, 200, { ok: true, prevenus: await PI.prevenirRetards(db, c, ids) }); }
+    catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+  }
+  if (op === 'retard_auto') {
+    const actif = e.actif === true;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_retard_auto: actif }), journal: C.ligneJournal(c, actif ? 'Retards : les clients sont prévenus seuls' : 'Retards : Louis prévient lui-même'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, retard_auto: actif });
   }
   if (op === 'pilotage_point') {
     const actif = e.actif !== false;

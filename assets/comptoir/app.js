@@ -48,11 +48,11 @@
     setTimeout(() => { t.classList.add('part'); setTimeout(() => t.remove(), 300); }, type === 'ko' ? 7000 : 4000);
   }
   // une petite fenêtre de confirmation (pas de boîte du navigateur)
-  function confirmer(titre, texte, bouton, danger) {
+  function confirmer(titre, texte, bouton, danger, extrait) {
     return new Promise((ok) => {
       const m = document.createElement('div');
       m.className = 'modale';
-      m.innerHTML = '<div class="modale-carte" role="dialog" aria-modal="true"><h3>' + esc(titre) + '</h3><p>' + esc(texte) + '</p><div class="modale-actions"><button class="btn" data-r="non">Annuler</button><button class="btn ' + (danger ? 'rouge' : 'noir') + '" data-r="oui">' + esc(bouton) + '</button></div></div>';
+      m.innerHTML = '<div class="modale-carte' + (extrait ? ' large' : '') + '" role="dialog" aria-modal="true"><h3>' + esc(titre) + '</h3><p>' + esc(texte) + '</p>' + (extrait ? '<pre class="modale-extrait" tabindex="0">' + esc(extrait) + '</pre>' : '') + '<div class="modale-actions"><button class="btn" data-r="non">Annuler</button><button class="btn ' + (danger ? 'rouge' : 'noir') + '" data-r="oui">' + esc(bouton) + '</button></div></div>';
       document.body.appendChild(m);
       const fin = (v) => { m.remove(); document.removeEventListener('keydown', clavier); ok(v); };
       const clavier = (e) => { if (e.key === 'Escape') fin(false); };
@@ -707,7 +707,7 @@
   function tableCommandes(liste, dansBoutique) {
     if (!liste.length) return '<div class="vide"><p>Pas encore de commande.' + (dansBoutique ? ' Elles arrivent ici dès que les ventes sont ouvertes.' : '') + '</p></div>';
     return '<div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th>' + (dansBoutique ? '' : '<th>Boutique</th>') + '<th>Client</th><th class="droite">Montant</th><th>Statut</th></tr></thead><tbody>' +
-      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + pillAppro(c) + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
+      liste.map((c) => '<tr data-commande="' + c.id + '" tabindex="0"><td class="mono">' + esc(c.numero) + (c.test ? ' <span class="pill contour">test</span>' : '') + '</td><td>' + esc(quand(c.created_at)) + '</td>' + (dansBoutique ? '' : '<td>' + esc(c.boutique) + '</td>') + '<td>' + esc((c.client || {}).nom || '') + '<br><span class="doux petit">' + esc(((c.client || {}).adresse || {}).ville || '') + '</span></td><td class="droite mono">' + eur(c.montant) + '</td><td><span class="pill ' + (STATUT_CMD_CLASSE[c.statut] || '') + '">' + esc(S.d.statuts_commande[c.statut] || c.statut) + '</span>' + pillAppro(c) + (c.promis && c.promis.retard ? ' <span class="pill rouge">En retard</span>' : '') + (c.retractation ? ' <span class="pill ' + (c.retractation.statut === 'recue' ? 'rouge' : 'gris') + '">Rétractation</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>';
   }
   async function chargerCommandes() {
     try {
@@ -727,7 +727,9 @@
     S.tiroirCmd = id;
     t.hidden = false;
     t.innerHTML = '<div class="tiroir-tete"><div><p class="surtitre">' + esc(c.boutique) + '</p><h2 class="mono">' + esc(c.numero) + '</h2></div><button class="btn fantome icone" data-action="fermer-tiroir" aria-label="Fermer">×</button></div>' +
-      '<div class="tiroir-corps">' + (ret ? '<ul class="retractations">' + carteRetractation(ret, true) + '</ul>' : '') + '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payée le</span><span>' + esc(quand(c.created_at)) + (c.test ? ' (test)' : '') + '</span></div><div class="fiche-ligne"><span class="doux">Montant</span><strong class="mono">' + eur(c.montant) + '</strong></div><div class="fiche-ligne"><span class="doux">dont livraison</span><span class="mono">' + eur(c.livraison) + '</span></div></div>' +
+      '<div class="tiroir-corps">' + (ret ? '<ul class="retractations">' + carteRetractation(ret, true) + '</ul>' : '') + '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payée le</span><span>' + esc(quand(c.created_at)) + (c.test ? ' (test)' : '') + '</span></div><div class="fiche-ligne"><span class="doux">Montant</span><strong class="mono">' + eur(c.montant) + '</strong></div><div class="fiche-ligne"><span class="doux">dont livraison</span><span class="mono">' + eur(c.livraison) + '</span></div>' +
+      (c.promis ? '<div class="fiche-ligne"><span class="doux">Promise au plus tard le</span><span>' + esc(new Date(c.promis.le).toLocaleDateString('fr-FR', { weekday: 'short', day: 'numeric', month: 'long', timeZone: 'Europe/Paris' })) + (c.promis.retard ? ' <span class="pill rouge">En retard</span>' : '') + '</span></div>' : '') + '</div>' +
+      (c.promis && c.promis.retard ? '<div class="retard-bloc">' + (c.retard_prevenu ? '<p class="petit doux">Le client a été prévenu du retard' + (c.retard_prevenu_le ? ' le ' + esc(quand(c.retard_prevenu_le)) : '') + '. S\'il te fixe un nouveau délai pour être livré et que le colis n\'arrive pas, il peut annuler la vente : le remboursement est alors dû sous 14 jours.</p>' : '<p class="petit">La date promise est dépassée. Préviens le client avant qu\'il n\'écrive.</p><button type="button" class="btn petit noir" data-action="retard-prevenir" data-id="' + c.id + '">Prévenir le client</button>') + '</div>' : '') +
       '<h3 class="titre-bloc">Articles</h3><ul class="articles">' + (c.lignes || []).map((l) => '<li><span>' + esc(l.produit) + (l.detail ? '<br><span class="doux petit">' + esc(l.detail) + '</span>' : '') + '</span><span class="mono">× ' + l.quantite + '</span><span class="mono">' + eur(l.total) + '</span></li>').join('') + '</ul>' +
       '<h3 class="titre-bloc">Livrer à</h3><p class="adresse">' + esc((c.client || {}).nom || '') + '<br>' + esc(a.ligne1 || '') + (a.ligne2 ? '<br>' + esc(a.ligne2) : '') + '<br>' + esc((a.cp || '') + ' ' + (a.ville || '')) + '<br>' + esc(a.pays || '') + '</p><p class="petit"><a href="mailto:' + esc((c.client || {}).email || '') + '">' + esc((c.client || {}).email || '') + '</a>' + ((c.client || {}).telephone ? ' · ' + esc(c.client.telephone) : '') + '</p>' +
       blocAppro(c) +
@@ -737,6 +739,20 @@
       '<label class="case"><input type="checkbox" name="prevenir" checked> Prévenir le client par email quand je passe en « Expédiée »</label>' +
       '<button class="btn noir grand" type="submit">Enregistrer</button></form>' +
       ((c.journal || []).length ? '<h3 class="titre-bloc">Journal</h3><ul class="journal">' + c.journal.slice(0, 12).map((j) => '<li><span class="doux petit">' + esc(quand(j.le)) + '</span> ' + esc(j.quoi) + '</li>').join('') + '</ul>' : '') + '</div>';
+  }
+  // Prévenir un ou plusieurs clients que leur commande a dépassé la date promise : Louis lit l'email exact, puis confirme
+  async function prevenirRetardUi(ids, bouton, apres) {
+    const n = ids.length, libelle = bouton.textContent;
+    bouton.disabled = true;
+    try {
+      const ap = (await agir('retard_prevenir', { commandes: ids, apercu: true })).apercu;
+      const oui = await confirmer(n > 1 ? 'Prévenir ' + n + ' clients du retard ?' : 'Prévenir ce client du retard ?', (n > 1 ? 'Un email part à chacun' : 'Un email lui part') + ', au nom de la boutique : la date promise, où en est le colis, et la possibilité de te demander l\'annulation et le remboursement. Un seul email par commande.' + (n > 1 ? ' Voici celui de la première :' : ''), n > 1 ? 'Envoyer les ' + n + ' emails' : 'Envoyer l\'email', false, 'À : ' + (ap.a || '') + '\nObjet : ' + ap.sujet + '\n\n' + ap.texte);
+      if (!oui) { bouton.disabled = false; return; }
+      bouton.textContent = 'Envoi…';
+      const r = await agir('retard_prevenir', { commandes: ids });
+      toast(r.prevenus ? (r.prevenus > 1 ? r.prevenus + ' clients prévenus' : 'Client prévenu') : 'Aucun email à envoyer : déjà prévenu', 'ok');
+      await apres();
+    } catch (x) { toast(x.message, 'ko'); bouton.disabled = false; bouton.textContent = libelle; }
   }
   async function enregistrerCommande(f) {
     const id = Number(f.dataset.id);
@@ -848,10 +864,16 @@
     h += '<div class="rx-bloc"><h3 class="titre-bloc">La fiche chez CJ ' + (a.pret ? '<span class="pill vert">Prête</span>' : '<span class="pill jaune">À confirmer</span>') + '</h3><div class="ap-fiche"><span><strong>' + esc(a.nom || 'Fiche ' + a.pid) + '</strong><br><span class="doux petit">' + (a.url ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a>' : esc(a.pid)) + '</span></span><button type="button" class="btn petit" data-action="ap-delier">Délier</button></div>';
     if (a.trop) h += '<p class="petit rouge-texte">Trop de variantes pour une correspondance automatique : ce produit se commande à la main.</p>';
     else {
-      h += '<form data-form="ap-correspondance" data-sans-sale><table class="table ap-table"><thead><tr><th>Dans ta boutique</th><th>Chez le fournisseur</th></tr></thead><tbody>' + a.combinaisons.map((x) => '<tr><td>' + esc(x.texte) + '</td><td><select name="v" data-cle="' + esc(x.cle) + '"><option value="">À choisir</option>' + a.variantes.map((v) => '<option value="' + esc(v.vid) + '"' + (a.correspondance[x.cle] === v.vid ? ' selected' : '') + '>' + esc(v.nom) + (v.prix_usd ? ' · ' + usd2(v.prix_usd) : '') + '</option>').join('') + '</select></td></tr>').join('') + '</tbody></table>' +
+      h += '<form data-form="ap-correspondance" data-sans-sale><table class="table ap-table"><thead><tr><th>Dans ta boutique</th><th>Chez le fournisseur</th></tr></thead><tbody>' + a.combinaisons.map((x) => { const vid = a.correspondance[x.cle], st = a.veille && vid ? a.veille.stocks[vid] : undefined, vide = a.veille && vid && a.veille.ruptures.indexOf(vid) >= 0; return '<tr><td>' + esc(x.texte) + '</td><td><select name="v" data-cle="' + esc(x.cle) + '"><option value="">À choisir</option>' + a.variantes.map((v) => '<option value="' + esc(v.vid) + '"' + (vid === v.vid ? ' selected' : '') + '>' + esc(v.nom) + (v.prix_usd ? ' · ' + usd2(v.prix_usd) : '') + '</option>').join('') + '</select>' + (!vid ? '' : vide ? '<span class="ap-stock"><span class="pill rouge">Rupture chez CJ</span></span>' : st != null ? '<span class="ap-stock doux petit"><span class="mono">' + milliers(st) + '</span> en stock chez CJ</span>' : a.veille ? '<span class="ap-stock doux petit">stock non communiqué par CJ</span>' : '') + '</td></tr>'; }).join('') + '</tbody></table>' +
         '<p class="petit doux">' + (a.confirme ? 'Correspondance confirmée. Si tu la changes, elle se confirme de nouveau.' : 'Vérifie chaque ligne : c\'est ce que le client recevra. Rien ne se commande tant que tu n\'as pas confirmé.') + '</p><div class="video-actions"><button class="btn ' + (a.confirme ? '' : 'noir') + '" type="submit">' + (a.confirme ? 'Enregistrer' : 'Confirmer la correspondance') + '</button></div></form>';
     }
-    h += '</div><div class="rx-bloc"><h3 class="titre-bloc">L\'expédition</h3><div class="grille-2"><label class="champ"><span>Départ</span><select data-ap-reglage="depuis">' + a.entrepots.map((p) => '<option value="' + esc(p) + '"' + (a.depuis === p ? ' selected' : '') + '>' + esc(paysFr(p)) + '</option>').join('') + '</select></label>' +
+    const VEILLE_QUOI = { hausse: 'prix en hausse', baisse: 'prix en baisse', rupture: 'en rupture', retiree: 'retirée de la fiche', retour: 'de nouveau en stock', disparue: 'la fiche ne répond plus' };
+    h += '</div><div class="rx-bloc"><h3 class="titre-bloc">La veille du fournisseur</h3>' + (a.veille && a.veille.disparue ? '<p class="petit rouge-texte">La fiche CJ ne répond plus : elle a peut-être été retirée du catalogue. Relie le produit à une autre fiche.</p>' : '') +
+      (a.ruptures.length ? '<p class="petit rouge-texte">En rupture chez CJ : ' + esc(a.combinaisons.filter((x) => a.ruptures.indexOf(x.cle) >= 0).map((x) => x.texte).join(', ')) + '. Cette variante ne peut pas être payée sur la boutique tant que le stock n\'est pas revenu.</p>' : '') +
+      '<p class="petit doux">Une fois par jour, Sami relit le prix et le stock de chaque variante chez CJ, et te prévient par email si un prix bouge de plus de 5 % ou si une variante tombe en rupture.' + (a.veille ? ' Dernière veille : ' + esc(quand(a.veille.le)) + '.' : ' Première veille dans la journée.') + '</p>' +
+      (a.veille && a.veille.faits.length ? '<ul class="ap-faits">' + a.veille.faits.map((f) => '<li><span class="doux petit">' + esc(quand(f.le)) + '</span> ' + esc((f.nom ? f.nom + ' : ' : '') + (VEILLE_QUOI[f.quoi] || f.quoi) + (f.avant ? ' (' + usd2(f.avant) + ' puis ' + usd2(f.apres) + ')' : '')) + '</li>').join('') + '</ul>' : '') +
+      '<label class="case"><input type="checkbox" data-ap-ruptures' + (a.bloquer_ruptures ? ' checked' : '') + '> Ne pas laisser payer une variante en rupture chez le fournisseur</label>' +
+      '</div><div class="rx-bloc"><h3 class="titre-bloc">L\'expédition</h3><div class="grille-2"><label class="champ"><span>Départ</span><select data-ap-reglage="depuis">' + a.entrepots.map((p) => '<option value="' + esc(p) + '"' + (a.depuis === p ? ' selected' : '') + '>' + esc(paysFr(p)) + '</option>').join('') + '</select></label>' +
       '<label class="champ"><span>TVA d\'import <span class="doux">colis venant de hors d\'Europe</span></span><select data-ap-reglage="ioss"><option value="cj"' + (a.ioss === 'cj' ? ' selected' : '') + '>Payée par le guichet de CJ (rien à régler pour le client)</option><option value="mien"' + (a.ioss === 'mien' ? ' selected' : '') + '>Mon propre numéro IOSS</option><option value="aucun"' + (a.ioss === 'aucun' ? ' selected' : '') + '>Aucune (le client la paie à la livraison)</option></select></label></div>' +
       (a.ioss === 'mien' ? '<form data-form="ap-ioss" class="ap-recherche" data-sans-sale><label class="champ"><span>Mon numéro IOSS</span><input name="numero" value="' + esc(a.ioss_numero || '') + '" maxlength="12" placeholder="IM2500000000"></label><button class="btn" type="submit">Enregistrer</button></form>' : '') +
       '<p class="petit doux">Le transport pris est le moins cher que CJ propose' + (a.logistique ? ' ; tu as épinglé <strong>' + esc(a.logistique) + '</strong> <button type="button" class="lien" data-action="ap-desepingler">revenir au moins cher</button>' : '') + '. La TVA d\'import : à valider avec ton comptable.</p></div>';
@@ -892,9 +914,9 @@
     if (!z || !d) return;
     const bl = d.bilan, t = bl.total;
     const periodes = '<div class="pi-periodes" role="group" aria-label="Période">' + [7, 30, 90].map((n) => '<button type="button" class="pi-periode" data-action="pi-jours" data-jours="' + n + '" aria-pressed="' + (bl.jours === n) + '">' + n + ' jours</button>').join('') + '</div>';
-    let h = '<div class="pi-barre">' + periodes + '<label class="interrupteur pi-point"><input type="checkbox" data-pi-point' + (d.point_matin ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Le point du matin par email</span></label></div>';
+    let h = '<div class="pi-barre">' + periodes + '<label class="interrupteur pi-point"><input type="checkbox" data-pi-point' + (d.point_matin ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Le point du matin par email</span></label><label class="interrupteur pi-point"><input type="checkbox" data-pi-retard' + (d.retard_auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Prévenir seul les clients en retard</span></label></div>';
     // ce qui demande Louis
-    h += '<section class="carte-blanche pi-bloc"><h2>À faire</h2>' + (d.alertes.length ? '<ul class="pi-alertes">' + d.alertes.map((a) => '<li><span class="pill ' + PI_NIVEAU[a.niveau][0] + '">' + PI_NIVEAU[a.niveau][1] + '</span><span><strong>' + esc(a.titre) + '</strong>' + (a.detail ? '<br><span class="doux petit">' + esc(a.detail) + '</span>' : '') + '</span><a class="btn petit" href="' + esc(a.lien) + '">Ouvrir</a></li>').join('') + '</ul>' : '<p class="doux">Rien ne t\'attend : les commandes sont passées, les clients ont leur réponse.</p>') + '</section>';
+    h += '<section class="carte-blanche pi-bloc"><h2>À faire</h2>' + (d.alertes.length ? '<ul class="pi-alertes">' + d.alertes.map((a) => '<li><span class="pill ' + PI_NIVEAU[a.niveau][0] + '">' + PI_NIVEAU[a.niveau][1] + '</span><span><strong>' + esc(a.titre) + '</strong>' + (a.detail ? '<br><span class="doux petit">' + esc(a.detail) + '</span>' : '') + '</span><span class="pi-gestes">' + (a.action ? '<button type="button" class="btn petit noir" data-action="pi-action" data-cle="' + esc(a.cle) + '">' + esc(a.action.texte) + '</button>' : '') + '<a class="btn petit" href="' + esc(a.lien) + '">Ouvrir</a></span></li>').join('') + '</ul>' : '<p class="doux">Rien ne t\'attend : les commandes sont passées, les clients ont leur réponse.</p>') + '</section>';
     // les chiffres de la période
     const reels = t.commandes ? (t.couts_reels === t.commandes ? 'coût fournisseur réel' : t.couts_reels ? 'coût réel sur ' + t.couts_reels + ' sur ' + t.commandes + ', prévu sinon' : 'coût fournisseur prévu') : '';
     h += '<section class="pi-tuiles">' + tuile('Ventes', eur(t.ca), t.commandes + ' commande' + (t.commandes > 1 ? 's' : '') + (t.panier_moyen ? ' · panier moyen ' + eur(t.panier_moyen) : '')) +
@@ -1239,6 +1261,13 @@
       catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
       return;
     }
+    if (e.target.matches('[data-pi-retard]')) {
+      const t0 = e.target;
+      if (t0.checked && !(await confirmer('Prévenir seul les clients en retard ?', 'Dès qu\'une commande dépasse d\'un jour la date promise par la boutique, son client reçoit un email, entre 9 h et 19 h : la date promise, où en est le colis, et la possibilité de te demander l\'annulation et le remboursement. Un seul email par commande. Tu gardes la main sur la suite : c\'est toi qui réponds et qui rembourses.', 'Allumer'))) { t0.checked = false; return; }
+      try { const r = await agir('retard_auto', { actif: t0.checked }); if (S.pi) S.pi.retard_auto = r.retard_auto; toast(r.retard_auto ? 'Les clients en retard seront prévenus sans attendre ton clic' : 'Tu préviens toi-même les clients en retard', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
+      return;
+    }
     if (e.target.matches('[data-pi-point]')) {
       const t0 = e.target;
       try { const r = await agir('pilotage_point', { actif: t0.checked }); if (S.pi) S.pi.point_matin = r.point_matin; toast(r.point_matin ? 'Tu recevras le point du matin (les jours où il y a quelque chose à dire)' : 'Plus de point du matin', 'ok'); }
@@ -1249,6 +1278,12 @@
       const t0 = e.target;
       try { await apRegler({ [t0.dataset.apReglage]: t0.value }, t0.dataset.apReglage === 'depuis' ? 'Départ : ' + paysFr(t0.value) : 'TVA d\'import réglée'); }
       catch (x) { toast(x.message, 'ko'); majPanneau(); }
+      return;
+    }
+    if (e.target.matches('[data-ap-ruptures]')) {
+      const t0 = e.target;
+      try { await apRegler({ bloquer_ruptures: t0.checked }, t0.checked ? 'Une variante en rupture ne se paie plus' : 'Les variantes en rupture se vendent quand même'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
       return;
     }
     if (e.target.matches('[data-ap-auto]')) {
@@ -1335,6 +1370,12 @@
     }
     if (act === 'fermer-tiroir') { const t = $('#tiroir'); if (t) t.hidden = true; return; }
     if (act === 'pi-tout') { S.piTout = true; return rendrePilotage(); }
+    if (act === 'pi-action') {
+      const al = ((S.pi || {}).alertes || []).find((x) => x.cle === a.dataset.cle), ac = al && al.action;
+      if (ac && ac.op === 'retard_prevenir') return prevenirRetardUi(ac.commandes, a, chargerPilotage);
+      return;
+    }
+    if (act === 'retard-prevenir') return prevenirRetardUi([Number(a.dataset.id)], a, chargerCommandes);
     if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
     if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
     if (act === 'appro-payer') {
