@@ -725,3 +725,22 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
 @media (max-width: 560px) { .av-chiffres { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .av-details summary { cursor: pointer; font-size: 13px; font-weight: 560; color: var(--encre-2); width: fit-content; }
 .av-details[open] summary { margin-bottom: 8px; }
+
+/* Le client mystère : ce que Rose a vu sur la boutique en ligne (onglet Vente) */
+.sante { margin-bottom: 18px; }
+.sante-tete { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.sante-points { list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-top: 1px solid var(--ligne); }
+.sante-points li { display: grid; grid-template-columns: 84px 1fr; gap: 10px; align-items: start; padding: 9px 0; border-bottom: 1px solid var(--ligne); }
+.sante-etat { justify-self: start; display: inline-flex; align-items: center; height: 21px; padding: 0 8px; border-radius: 999px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: var(--vert-pale); color: var(--vert); }
+.sante-points li.attention .sante-etat { background: var(--jaune-pale); color: var(--jaune); }
+.sante-points li.panne .sante-etat { background: var(--rouge-pale); color: var(--rouge); }
+.sante-points li.info .sante-etat { background: var(--gris-pale); color: var(--doux); }
+.sante-texte { display: grid; gap: 2px; min-width: 0; }
+.sante-texte strong { font-weight: 600; font-size: 13.5px; }
+.sante-jours { display: grid; gap: 6px; }
+/* un jour = une barre : basse quand tout va bien, plus haute pour un point à regarder, pleine pour une panne
+   (la hauteur dit l'état autant que la couleur) */
+.sante-bande { display: flex; gap: 2px; align-items: flex-end; height: 20px; }
+.sante-bande i { flex: 1 1 0; max-width: 14px; height: 7px; border-radius: 2px; background: var(--vert); }
+.sante-bande i.attention { height: 13px; background: #D9A400; }
+.sante-bande i.panne { height: 20px; background: var(--rouge); }

@@ -260,3 +260,7 @@ create table if not exists public.hq_comptoir_retour_stock (
 );
 create index if not exists hq_comptoir_retour_stock_boutique on public.hq_comptoir_retour_stock (boutique_id, statut, created_at);
 alter table public.hq_comptoir_retour_stock enable row level security;
+
+-- Le client mystère (18 décembre 2026) : ce que Rose a vu à sa dernière visite de la boutique en ligne (les points
+-- contrôlés, l'état, la réparation demandée, un état par jour sur 30 jours). Une colonne en plus.
+alter table public.hq_boutiques add column if not exists visite jsonb;

@@ -39,6 +39,7 @@ const PI = require('../lib/comptoir/pilotage');
 const RB = require('../lib/comptoir/remboursement');
 const AV = require('../lib/comptoir/avis');
 const RS = require('../lib/comptoir/retour-stock');
+const VS = require('../lib/comptoir/visite');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -129,7 +130,7 @@ async function vue(db, c, b) {
   const out = K.publique(b, {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
-    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
+    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
   // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
   const alma = out.chaine.find((x) => x.id === 'sav');
@@ -708,6 +709,16 @@ async function action(req, res, db, e) {
   if (op === 'pilotage_pub') {
     try { const apres = await PI.noterPub(db, b, String(e.jour || ''), e.montant); return json(res, 200, { ok: true, pub: PI.pubDe(apres) }); }
     catch (x) { return json(res, 400, { erreur: court(x.message, 200) }); }
+  }
+  // Rose : visiter la boutique tout de suite (le contrôle du client mystère, sans attendre le passage du jour)
+  if (op === 'visite_lancer') {
+    if (b.statut !== 'en_ligne' || !b.publie_le) return json(res, 409, { erreur: 'La visite se fait sur une boutique en ligne.' });
+    const k = 'comptoir:visite:' + c.id, lim = await A.reserver(db, k, { max: 12, blocage: 600, croissant: false });
+    if (lim.bloque) return json(res, 429, { erreur: 'Beaucoup de visites d\'affilée : réessaie dans quelques minutes.' });
+    try {
+      const r = await VS.visiter(db, c, b, { par: 'louis' });
+      return json(res, 200, { ok: true, repare: r.repare, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
+    } catch (x) { return json(res, 502, { erreur: 'La visite n\'a pas pu se faire : ' + court(x && x.message, 200) }); }
   }
   // Sami : relier le produit à sa fiche chez le fournisseur, régler la correspondance et le mode automatique
   if (/^appro_(chercher|lier|regler|delier)$/.test(op)) {

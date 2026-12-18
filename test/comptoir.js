@@ -401,7 +401,8 @@ function deform(corps) {
 P.forcer(async (url, o) => {
   const u = new URL(url), p = u.pathname, m = o.method;
   if (!/^Bearer sk_(test|live)_/.test(o.headers.Authorization)) return repJson(401, { error: { message: 'Invalid API Key provided', type: 'invalid_request_error' } });
-  if (/sk_test_refusee/.test(o.headers.Authorization)) return repJson(401, { error: { message: 'Invalid API Key provided', type: 'invalid_request_error' } });
+  if (/sk_test_refusee/.test(o.headers.Authorization) || ST.cleRefusee) return repJson(401, { error: { message: 'Invalid API Key provided', type: 'invalid_request_error' } });
+  if (m === 'GET' && p === '/v1/account') return ST.compteInterdit ? repJson(403, { error: { message: 'The provided key does not have the required permissions for this endpoint.', type: 'invalid_request_error' } }) : repJson(200, ST.compte || { id: 'acct_test', object: 'account', charges_enabled: true, payouts_enabled: true, requirements: { currently_due: [], disabled_reason: null } });
   if (m === 'GET' && p === '/v1/checkout/sessions' && u.searchParams.get('status') === 'complete') return repJson(200, { data: Array.from(ST.sessions.values()).filter((s) => s.payment_status === 'paid'), has_more: false });
   if (m === 'GET' && p === '/v1/checkout/sessions') return repJson(200, { data: [], has_more: false });
   if (m === 'POST' && p === '/v1/checkout/sessions') {
@@ -488,6 +489,34 @@ async function api(methode, corps, opts) {
 }
 // la boutique en ligne parle à la tour : sans cookie, en texte brut, depuis son domaine
 const client = (corps, ip) => api('POST', corps, { origine: 'https://comptoir-boutiques.vercel.app', type: 'text/plain;charset=UTF-8', brut: true, cookie: null, ip: ip || '90.1.1.1' });
+// Le client mystère lit la boutique « en ligne » : les fichiers du dernier déploiement (Vercel simulé), et la tour.
+// codes : une adresse qui répond autrement ; corps : une page servie différente de celle déployée
+const VS = require('../lib/comptoir/visite');
+const VSX = { codes: {}, corps: {}, lent: 0, sansCors: false, appels: [], n: 0 };
+VS.forcer(async (url, o) => {
+  const u = new URL(url);
+  VSX.appels.push((o.method || 'GET') + ' ' + u.host + u.pathname);
+  const rep = (code, type, corps, extra) => {
+    const buf = Buffer.isBuffer(corps) ? corps : Buffer.from(String(corps == null ? '' : corps));
+    const entetes = Object.assign({ 'content-type': type }, extra || {});
+    return { status: code, headers: { get: (n) => entetes[String(n).toLowerCase()] || null }, text: async () => buf.toString('utf8'), arrayBuffer: async () => buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) };
+  };
+  if (VSX.lent) await new Promise((r) => setTimeout(r, VSX.lent));
+  if (u.host === 'tour.test') {
+    if (VSX.codes.tour) return rep(VSX.codes.tour, 'text/html', 'Bad Gateway');
+    const r = await api('POST', JSON.parse(o.body), { origine: o.headers.Origin, type: 'text/plain;charset=UTF-8', brut: true, cookie: null, garder: false, ip: '10.9.' + Math.floor(++VSX.n / 200) + '.' + (VSX.n % 200) });
+    return rep(r.code, r.entetes['content-type'] || '', r.txt, VSX.sansCors ? {} : { 'access-control-allow-origin': r.entetes['access-control-allow-origin'] });
+  }
+  if (VSX.codes[u.pathname]) return rep(VSX.codes[u.pathname], 'text/html', 'NOT_FOUND');
+  let fichier = u.pathname === '/_vercel/image' ? String(u.searchParams.get('url') || '').replace(/^\//, '') : u.pathname.replace(/^\//, '');
+  if (fichier === '' || /\/$/.test(fichier)) fichier += 'index.html';
+  const d = VC.deploiements[VC.deploiements.length - 1], f = d && d.files.find((x) => x.file === fichier);
+  if (!f) return rep(404, 'text/html', 'NOT_FOUND');
+  const type = { html: 'text/html; charset=utf-8', js: 'application/javascript; charset=utf-8', xml: 'application/xml', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', webp: 'image/webp', txt: 'text/plain' }[fichier.split('.').pop()] || 'application/octet-stream';
+  let corps = VC.fichiers.get(f.sha);
+  if (VSX.corps[u.pathname] != null) corps = Buffer.from(typeof VSX.corps[u.pathname] === 'function' ? VSX.corps[u.pathname](corps.toString('utf8')) : VSX.corps[u.pathname]);
+  return rep(200, type, corps);
+});
 
 async function compte(identifiant, prenom, mdp, avecCle) {
   const c = (await db.insert('hq_createurs', { identifiant, prenom, statut: 'active', mdp: await A.hacher(mdp), gen: 0, reglages: { budget_jour: 5, qualite: 'standard', comptoir_point_matin: false }, secrets: {}, couts: {}, journal: [] }))[0];
@@ -639,7 +668,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('POST', { op: 'creer', lien: 'https://fr.aliexpress.com/item/1005001.html', notes: 'Vise les lecteurs du soir, prix autour de 30 €.' });
   egal(r.code, 200, 'boutique créée');
   const id = r.d.boutique.id;
-  egal([r.d.boutique.statut, r.d.boutique.etape, r.d.boutique.chaine.length], ['fabrication', 'produit', 25], 'la chaîne commence par Nils (25 missions affichées, dont les bientôt)');
+  egal([r.d.boutique.statut, r.d.boutique.etape, r.d.boutique.chaine.length], ['fabrication', 'produit', 26], 'la chaîne commence par Nils (26 missions affichées, dont les bientôt)');
   const debutAppels = CLAUDE.appels.length;
   // Nils : la page, les photos, la fiche
   r = await api('POST', { op: 'avancer', id });
@@ -2123,6 +2152,186 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await PUB.ecrireEtat(db, { a_publier: false });
   }
 
+  /* 6 octies. Rose, le client mystère : la boutique en ligne visitée de l'extérieur, ce qui se répare seul, ce qui est
+     dit à Louis (une panne tout de suite, un point à regarder une seule fois, le retour à la normale) */
+  {
+    const bL = () => db.one('hq_boutiques', { eq: { id } });
+    const enRoute = async () => { const e = await PUB.lireEtat(db); return !!(e.en_cours || e.a_publier); };
+    const publierPourDeBon = async () => {
+      VC.etat = 'READY';
+      for (let k = 0; k < 4 && (await PUB.lireEtat(db)).en_cours; k++) await PUB.suivre(db);
+      await PUB.publier(db, { raison: 'essai' });
+      for (let k = 0; k < 4 && (await enRoute()); k++) await PUB.suivre(db);
+    };
+    const etats = (v) => Object.fromEntries(v.points.map((p) => [p.id, p.etat]));
+    const pt = (v, pid) => v.points.find((p) => p.id === pid) || {};
+    const visiter = async (opts) => (await VS.visiter(db, await db.one('hq_createurs', { eq: { identifiant: 'louis' } }), await bL(), opts));
+    const mailsRose = (n) => MAILS.slice(n).filter((m) => /^Rose : /.test(m.o.subject)).map((m) => m.o.subject);
+    const vueL = async () => (await api('GET', { op: 'boutique', id })).d.boutique;
+    await publierPourDeBon();
+    egal([!!(await PUB.lireEtat(db)).en_cours, !!(await PUB.lireEtat(db)).a_publier, (await bL()).statut, K.reglagesDe(await bL()).ventes], [false, false, 'en_ligne', true], 'la boutique est en ligne, ses ventes ouvertes, rien en attente de publication');
+
+    // 1. la première visite : douze points lus de l'extérieur ; la clé Stripe d'essai est le seul point à regarder
+    let nM = MAILS.length, n0 = VSX.appels.length;
+    let r = await visiter(), v = r.visite;
+    egal(etats(v), { page: 'ok', contenu: 'ok', ajour: 'ok', programme: 'ok', photo: 'ok', pages: 'ok', google: 'ok', caisse: 'ok', paiement: 'attention', emails: 'ok', vendeur: 'ok', fournisseur: 'ok' }, 'la visite lit douze points : tout va bien, sauf la clé Stripe d\'essai sur une boutique en vente');
+    const lus = VSX.appels.slice(n0);
+    egal([lus.filter((x) => /^GET comptoir-boutiques\.vercel\.app\/b\/lumo\//.test(x)).length, lus.some((x) => /\/_c\/vitrine\.[0-9a-f]+\.js$/.test(x)), lus.some((x) => /\/_vercel\/image$/.test(x)), lus.filter((x) => x === 'POST tour.test/api/comptoir').length, lus.every((x) => /^(GET comptoir-boutiques\.vercel\.app|POST tour\.test)\//.test(x))],
+      [9, true, true, 1, true], 'elle lit la page, ses sept pages obligatoires, le plan du site, le programme, la photo, et pose une question à la caisse : rien d\'autre, nulle part ailleurs');
+    egal([v.etat, /clé d'essai/.test(pt(v, 'paiement').detail), /^En \d+ ms \(\d+ Ko\)\.$/.test(pt(v, 'page').detail), !!v.depuis, v.jours.length, r.repare, mailsRose(nM)], ['attention', true, true, true, 1, false, ['Rose : Lumo : un point à regarder']], 'l\'état est « à regarder », Louis reçoit un email qui le dit');
+    egal([/clé d'essai/.test(MAILS[MAILS.length - 1].o.text), /11 autres points vont bien/.test(MAILS[MAILS.length - 1].o.text), /\/comptoir#\/b\/\d+$/.test(MAILS[MAILS.length - 1].o.text.trim())], [true, true, true], 'l\'email dit le point, combien vont bien, et donne le lien de la boutique');
+    let vu = await vueL();
+    const ligneRose = vu.chaine.find((x) => x.id === 'visite');
+    const alV = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'visite:' + id);
+    egal([vu.visite.etat, vu.visite.points.length, ligneRose.agent, ligneRose.etat, ligneRose.note, alV && alV.niveau, alV && /un point à regarder/.test(alV.titre)], ['attention', 12, 'rose', 'en_cours', '1 point à regarder', 'attention', true], 'Louis le voit dans la boutique, dans la ligne de Rose et dans la liste « À faire »');
+    nM = MAILS.length;
+    await visiter();
+    egal(mailsRose(nM), [], 'le même point à la visite suivante : pas de second email');
+
+    // 2. une vraie clé Stripe : tout va bien
+    await api('POST', { op: 'cle_stripe', cle: 'sk_live_bonne0123456789abcd' });
+    await publierPourDeBon();
+    nM = MAILS.length;
+    v = (await visiter()).visite;
+    egal([v.etat, pt(v, 'paiement').etat, /le compte peut encaisser/.test(pt(v, 'paiement').detail), v.depuis, v.alerte, mailsRose(nM), (await vueL()).chaine.find((x) => x.id === 'visite').etat, (await api('GET', { op: 'pilotage' })).d.alertes.some((a) => a.cle === 'visite:' + id)],
+      ['ok', 'ok', true, null, null, [], 'fait', false], 'avec une vraie clé, la visite ne trouve rien à redire (et n\'écrit à personne)');
+
+    // 3. la page en ligne affiche un ancien prix : la visite le voit, la boutique se republie toute seule, sans email
+    const prix0 = K.lots((await bL()).offre)[0].total, vieux = Math.round((prix0 - 5) * 100) / 100;
+    const ancienPrix = (h) => h.split('"total":' + JSON.stringify(prix0)).join('"total":' + JSON.stringify(vieux)).split('"price":"' + prix0.toFixed(2) + '"').join('"price":"' + vieux.toFixed(2) + '"');
+    VSX.corps['/b/lumo/'] = ancienPrix;
+    nM = MAILS.length;
+    r = await visiter(); v = r.visite;
+    egal([v.etat, etats(v).ajour, /en retard sur le Comptoir : le prix \(/.test(pt(v, 'ajour').detail), pt(v, 'ajour').detail.indexOf(vieux.toFixed(2).replace('.', ',') + ' € en ligne, ' + prix0.toFixed(2).replace('.', ',') + ' € dans le Comptoir') > 0, /se republie toute seule/.test(pt(v, 'ajour').detail), r.repare, (await PUB.lireEtat(db)).a_publier, mailsRose(nM)],
+      ['attention', 'attention', true, true, true, true, true, []], 'un ancien prix en ligne : la visite donne les deux prix, la boutique se republie toute seule, Louis n\'est pas dérangé pour ça');
+    egal((await VS.tick(db, Date.now() + 240000)).visites, 0, 'tant que la mise en ligne est en route, Rose attend');
+    // la republication passe ; Rose repasse juste après et tout est rentré dans l'ordre
+    VSX.corps = {};
+    await new Promise((x) => setTimeout(x, 5));
+    await PUB.suivre(db); await PUB.suivre(db);
+    egal([!!(await PUB.lireEtat(db)).a_publier, !!(await PUB.lireEtat(db)).en_cours, VS.due(await bL())], [false, false, true], 'la boutique est republiée : une visite est due tout de suite (elle avait demandé une réparation)');
+    const t1 = await VS.tick(db, Date.now() + 240000);
+    egal([t1.visites, t1.reparations, (await bL()).visite.etat, VS.due(await bL())], [1, 0, 'ok', false], 'Rose repasse : la boutique affiche le bon prix, plus rien n\'est dû');
+    // le même retard qui ne se répare pas : pas de republication en boucle, et cette fois Louis est prévenu (une fois)
+    VSX.corps['/b/lumo/'] = ancienPrix;
+    nM = MAILS.length;
+    r = await visiter();
+    egal([r.repare, etats(r.visite).ajour, (await PUB.lireEtat(db)).a_publier, mailsRose(nM)], [false, 'attention', false, ['Rose : Lumo : un point à regarder']], 'le retard revient dans les 6 heures : pas de republication en boucle, Louis est prévenu');
+    await visiter();
+    egal(mailsRose(nM).length, 1, 'et il ne l\'est qu\'une fois');
+    // six heures plus tard, le retard est toujours là : une deuxième republication est tentée, pas une troisième
+    const vieillirReparation = async () => { const bx = await bL(); await db.update('hq_boutiques', { visite: Object.assign({}, bx.visite, { reparation: Object.assign({}, bx.visite.reparation, { le: new Date(Date.now() - 7 * 3600000).toISOString() }) }) }, { eq: { id } }); };
+    const essaisVus = [];
+    for (let k = 0; k < 3; k++) {
+      await PUB.ecrireEtat(db, { a_publier: false });
+      await vieillirReparation();
+      r = await visiter();
+      essaisVus.push([r.repare, r.visite.reparation.essais, (await PUB.lireEtat(db)).a_publier]);
+    }
+    egal(essaisVus, [[true, 1, true], [true, 2, true], [false, 2, false]], 'le retard dure : une republication toutes les six heures, deux d\'affilée au plus, pas de troisième');
+    VSX.corps = {};
+    r = await visiter();
+    egal([etats(r.visite).ajour, r.visite.reparation.essais], ['ok', 0], 'la page est de nouveau à jour : le compte des réparations repart de zéro');
+
+    // 4. une panne : une page obligatoire absente. Louis est prévenu tout de suite, une seule fois par jour, puis quand c'est réparé
+    VSX.codes['/b/lumo/cgv/'] = 404;
+    nM = MAILS.length;
+    v = (await visiter()).visite;
+    egal([v.etat, etats(v).pages, /Page absente ou vide : Conditions générales de vente\. La loi les demande pour vendre\./.test(pt(v, 'pages').detail), mailsRose(nM), /PANNE · Les pages obligatoires sont là/.test(MAILS[MAILS.length - 1].o.text)], ['panne', 'panne', true, ['Rose : Lumo a une panne'], true], 'les CGV ne répondent plus : c\'est une panne, dite tout de suite');
+    await visiter();
+    vu = await vueL();
+    const alP2 = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'visite:' + id);
+    egal([mailsRose(nM).length, vu.chaine.find((x) => x.id === 'visite').etat, alP2.niveau, /une panne vue par le client mystère/.test(alP2.titre)], [1, 'erreur', 'urgent', true], 'la panne dure : un seul email dans la journée, la ligne de Rose est en erreur, la liste « À faire » la met en urgent');
+    VSX.codes = {};
+    nM = MAILS.length;
+    v = (await visiter()).visite;
+    egal([v.etat, mailsRose(nM), v.jours.map((x) => x.etat)], ['ok', ['Rose : Lumo est rentrée dans l\'ordre'], ['panne']], 'la page revient : Louis le sait, et la journée garde la trace de la panne');
+
+    // une panne réparée alors qu'un autre point reste à regarder : la fin de la panne est dite quand même
+    VSX.codes['/b/lumo/cgv/'] = 404;
+    await db.remove('hq_config', { eq: { key: 'comptoir:visite:alerte:' + id + ':panne' } });
+    await visiter();
+    VSX.codes = {}; VSX.corps['/b/lumo/'] = (h) => h.replace('</h1>', ' undefined</h1>');
+    nM = MAILS.length;
+    await visiter();
+    egal([mailsRose(nM), /^La panne signalée plus tôt est réparée\. Il reste ceci\./.test(MAILS[MAILS.length - 1].o.text)], [['Rose : Lumo : un point à regarder'], true], 'la panne est réparée mais un point reste : l\'email le dit dans cet ordre');
+    VSX.corps = {};
+    nM = MAILS.length;
+    await visiter();
+    egal(mailsRose(nM), [], 'puis tout va bien : rien de plus à dire (la fin de la panne a déjà été dite)');
+
+    // 5. les autres pannes, une à une
+    VSX.codes['/b/lumo/'] = 500;
+    await PUB.ecrireEtat(db, { a_publier: false });
+    await db.update('hq_boutiques', { visite: Object.assign({}, (await bL()).visite, { reparation: null }) }, { eq: { id } });
+    r = await visiter(); v = r.visite;
+    egal([v.etat, etats(v).page, etats(v).programme, r.repare, (await PUB.lireEtat(db)).a_publier, /personne ne peut voir la boutique/.test(pt(v, 'page').detail)], ['panne', 'panne', undefined, true, true, true], 'la page d\'accueil ne répond plus : panne, le reste de la page n\'est pas lu, et une republication est tentée');
+    VSX.codes = {}; await PUB.ecrireEtat(db, { a_publier: false });
+    const jsDe = Object.keys(Object.fromEntries(VC.deploiements[VC.deploiements.length - 1].files.map((f) => [f.file, 1]))).find((f) => /^_c\/vitrine\./.test(f));
+    VSX.codes['/' + jsDe] = 404;
+    v = (await visiter()).visite;
+    egal([etats(v).programme, /les boutons d'achat ne répondent pas/.test(pt(v, 'programme').detail)], ['panne', true], 'le programme de la page ne se charge plus : panne (les boutons d\'achat sont morts)');
+    VSX.codes = { '/_vercel/image': 404 };
+    v = (await visiter()).visite;
+    egal([etats(v).photo, etats(v).programme], ['panne', 'ok'], 'la première photo ne se charge plus : panne');
+    VSX.codes = { tour: 502 };
+    v = (await visiter()).visite;
+    egal([etats(v).caisse, /aucun client ne peut payer/.test(pt(v, 'caisse').detail)], ['panne', true], 'la tour ne répond plus à la boutique : panne');
+    VSX.codes = {}; VSX.sansCors = true;
+    v = (await visiter()).visite;
+    egal([etats(v).caisse, /réponse refusée par le navigateur/.test(pt(v, 'caisse').detail)], ['panne', true], 'la tour répond sans autoriser la boutique : le navigateur du client refuserait, c\'est une panne');
+    VSX.sansCors = false;
+    ST.cleRefusee = true;
+    v = (await visiter()).visite;
+    egal([etats(v).paiement, /Stripe refuse la clé/.test(pt(v, 'paiement').detail)], ['panne', true], 'Stripe refuse la clé : aucun paiement ne peut s\'ouvrir, c\'est une panne');
+    ST.cleRefusee = false;
+    ST.compte = { id: 'acct_test', charges_enabled: false, payouts_enabled: false, requirements: { currently_due: ['individual.verification.document'], disabled_reason: 'requirements.past_due' } };
+    v = (await visiter()).visite;
+    egal([etats(v).paiement, /Stripe n'accepte pas les paiements sur ce compte \(requirements\.past_due\)/.test(pt(v, 'paiement').detail)], ['panne', true], 'Stripe a suspendu les paiements du compte : panne, avec la raison de Stripe');
+    ST.compte = { id: 'acct_test', charges_enabled: true, payouts_enabled: true, requirements: { currently_due: ['company.tax_id', 'external_account'], disabled_reason: null } };
+    v = (await visiter()).visite;
+    egal([etats(v).paiement, /attend 2 informations de ta part/.test(pt(v, 'paiement').detail)], ['attention', true], 'Stripe attend des informations : à regarder avant que les paiements ne soient suspendus');
+    ST.compte = null; ST.compteInterdit = true;
+    v = (await visiter()).visite;
+    egal([etats(v).paiement, pt(v, 'paiement').detail], ['ok', 'Stripe accepte la clé.'], 'une clé limitée qui ne lit pas le compte : on n\'en déduit rien');
+    ST.compteInterdit = false;
+
+    // 6. les points à regarder : un texte cassé, une fiche Google qui ne dit pas le même prix, une page lente
+    VSX.corps['/b/lumo/'] = (h) => h.replace('</h1>', ' undefined</h1>');
+    v = (await visiter()).visite;
+    egal([etats(v).contenu, /Un texte cassé est visible sur la page : « .*undefined.* »/.test(pt(v, 'contenu').detail), etats(v).ajour], ['attention', true, 'ok'], 'un « undefined » visible sur la page : à regarder');
+    VSX.corps['/b/lumo/'] = (h) => h.split('"price":"' + prix0.toFixed(2) + '"').join('"price":"1.00"');
+    v = (await visiter()).visite;
+    egal([etats(v).google, /Google lit 1,00 € alors que la page affiche/.test(pt(v, 'google').detail)], ['attention', true], 'la fiche lue par Google ne dit pas le prix de la page : à regarder');
+    VSX.corps['/b/lumo/'] = (h) => h.replace(/<link rel="canonical" href="[^"]+">/, '<meta name="robots" content="noindex">');
+    v = (await visiter()).visite;
+    egal([etats(v).google, /La boutique vend, mais sa page demande à Google de ne pas la montrer/.test(pt(v, 'google').detail), /canonique\) manque/.test(pt(v, 'google').detail)], ['attention', true, true], 'la boutique vend mais se cache de Google : à regarder');
+    // ventes fermées : la boutique se cache elle-même de Google en attendant, et le dit sans s'alarmer
+    await api('POST', { op: 'ventes', id, ouvrir: false });
+    await publierPourDeBon();
+    VSX.corps = {};
+    v = (await visiter()).visite;
+    egal([etats(v).google, /attend l'ouverture des ventes/.test(pt(v, 'google').detail), etats(v).paiement, /Les ventes sont fermées/.test(pt(v, 'paiement').detail), v.etat], ['ok', true, 'info', true, 'ok'], 'ventes fermées : la page attend pour se montrer à Google et Stripe n\'est pas sollicité pour vendre, rien d\'alarmant');
+    await api('POST', { op: 'ventes', id, ouvrir: true });
+    await publierPourDeBon();
+    v = (await visiter({ lent_ms: -1 })).visite;
+    egal([etats(v).page, /c'est lent/.test(pt(v, 'page').detail)], ['attention', true], 'une page lente : à regarder');
+
+    // 7. quand passer : jamais vue, vue il y a plus de 20 heures, republiée depuis (une fois par heure au plus)
+    const T0 = Date.parse('2026-12-18T10:00:00Z'), il = (min) => new Date(T0 - min * 60000).toISOString();
+    egal([VS.due({ visite: null }, T0), VS.due({ visite: { le: il(60) } }, T0), VS.due({ visite: { le: il(21 * 60) } }, T0), VS.due({ visite: { le: il(90) }, publie_le: il(30) }, T0), VS.due({ visite: { le: il(20) }, publie_le: il(10) }, T0), VS.due({ visite: { le: il(20), reparation: { le: il(20) } }, publie_le: il(10) }, T0), VS.due({ visite: { le: il(20), reparation: { le: il(300) } }, publie_le: il(10) }, T0)],
+      [true, false, true, true, false, true, false], 'une visite par jour, une après chaque mise en ligne (une par heure au plus), et tout de suite après une réparation');
+    // le passage régulier : la boutique vue il y a 21 heures est revisitée ; Louis peut aussi demander une visite
+    await db.update('hq_boutiques', { visite: Object.assign({}, (await bL()).visite, { le: new Date(Date.now() - 21 * 3600000).toISOString(), reparation: null }) }, { eq: { id } });
+    const t2 = await VS.tick(db, Date.now() + 240000);
+    egal([t2.visites, (await bL()).visite.etat, (await bL()).visite.par], [1, 'ok', 'rose'], 'le passage du jour : la boutique est revisitée');
+    r = await api('POST', { op: 'visite_lancer', id });
+    egal([r.code, r.d.boutique.visite.par, r.d.boutique.visite.etat, (await api('POST', { op: 'visite_lancer', id: 999999 })).code], [200, 'louis', 'ok', 404], 'Louis demande une visite : elle se fait tout de suite');
+    // on range : la clé d'essai revient, la boutique est republiée
+    await api('POST', { op: 'cle_stripe', cle: 'sk_test_bonne0123456789abcd' });
+    await publierPourDeBon();
+  }
+
   // les essais en rafale
   let dernier;
   for (let i = 0; i < 13; i++) dernier = await client({ op: 'suivi', boutique: 'lumo', email: 'x' + i + '@exemple.fr', numero: 'LUM-1001' }, '66.6.6.6');
@@ -2575,7 +2784,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await RX.tick(db, Date.now() + 120000, urlDe); await RX.tick(db, Date.now() + 120000, urlDe);
     UPX.refus = null;
     pp = (await etatR()).posts.find((x) => x.id === p2.id);
-    egal([pp.etat, /compte TikTok est privé/.test(pp.erreur), UPX.envois.length, r.d.boutique.chaine.length], ['erreur', true, 2, 25], 'un refus net d\'upload-post : la publication s\'arrête, la raison est dite en clair, rien ne repart tout seul');
+    egal([pp.etat, /compte TikTok est privé/.test(pp.erreur), UPX.envois.length, r.d.boutique.chaine.length], ['erreur', true, 2, 26], 'un refus net d\'upload-post : la publication s\'arrête, la raison est dite en clair, rien ne repart tout seul');
     egal([(await require('../lib/comptoir/ville').etat(db)).agents.find((a) => a.name === 'Yann').status, (await api('GET', { op: 'boutique', id })).d.boutique.chaine.find((x) => x.id === 'reseaux').etat], ['error', 'erreur'], 'la ville et la chaîne montrent la publication ratée');
     // une panne de réseau pendant l'envoi : on ne sait pas si upload-post l'a reçu. La tour vérifie, puis renvoie avec la même pub.
     r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['youtube'] }] });

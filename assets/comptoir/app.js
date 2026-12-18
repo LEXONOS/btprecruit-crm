@@ -311,7 +311,7 @@
         '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ((ETAT_SERVICE[e.id] || ETAT_SERVICE.reseaux)[e.etat] || e.etat) : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
         (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot || e.service ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
         (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') +
-        (e.service ? (e.id === 'sav' ? '<a class="mini" href="#/messages" title="Ouvrir les messages des clients">Ouvrir</a>' : '<button class="mini" data-onglet="' + esc(e.id === 'approvisionnement' ? 'fournisseur' : e.id) + '" title="Ouvrir son onglet">Ouvrir</button>') : '') + '</li>';
+        (e.service ? (e.id === 'sav' ? '<a class="mini" href="#/messages" title="Ouvrir les messages des clients">Ouvrir</a>' : '<button class="mini" data-onglet="' + esc(e.id === 'approvisionnement' ? 'fournisseur' : e.id === 'visite' ? 'reglages' : e.id) + '" title="Ouvrir son onglet">Ouvrir</button>') : '') + '</li>';
     };
     const av = b.avancement || {}, ancien = $('.chaine', z), garde = ancien ? ancien.scrollLeft : 0;
     z.innerHTML = '<div class="chaine-tete"><span class="doux petit">' + (av.missions || 0) + ' missions faites sur ' + (av.total_missions || b.chaine.length) + ' · IA ' + usd(b.cout_usd || 0) + '</span><button type="button" class="btn petit" data-action="ouvrir-dossier">Le dossier de la marque</button></div>' +
@@ -689,9 +689,24 @@
   }
 
   // Vente : pays, retours, préparation, contact, médiateur
+  // Rose, le client mystère : ce qu'elle a vu à sa dernière visite de la boutique en ligne
+  const VISITE_ETAT = { ok: ['vert', 'Tout va bien'], attention: ['jaune', 'À regarder'], panne: ['rouge', 'Une panne'] };
+  const VISITE_POINT = { ok: 'Bon', attention: 'À regarder', panne: 'Panne', info: 'Pour info' };
+  function blocVisite(b) {
+    if (b.statut !== 'en_ligne') return '';
+    const v = b.visite || {}, pts = v.points || [], soucis = pts.filter((p) => p.etat === 'panne' || p.etat === 'attention');
+    const tete = !v.le ? '<span class="pill gris">Première visite à venir</span>' : '<span class="pill ' + (VISITE_ETAT[v.etat] || VISITE_ETAT.ok)[0] + '">' + esc(v.etat === 'attention' ? (soucis.length > 1 ? soucis.length + ' points à regarder' : 'Un point à regarder') : (VISITE_ETAT[v.etat] || VISITE_ETAT.ok)[1]) + '</span>';
+    const jours = v.jours || [], nPanne = jours.filter((x) => x.etat === 'panne').length, nAtt = jours.filter((x) => x.etat === 'attention').length, nOk = jours.length - nPanne - nAtt;
+    return '<div class="rx-bloc sante"><h3 class="titre-bloc">Le client mystère</h3>' +
+      '<p class="sante-tete">' + tete + (v.le ? ' <span class="doux petit">Dernière visite : ' + esc(quand(v.le)) + (v.par === 'louis' ? ' (à ta demande)' : '') + (v.depuis && v.etat !== 'ok' ? ' · depuis ' + esc(quand(v.depuis)) : '') + '</span>' : '') + '</p>' +
+      (pts.length ? '<ul class="sante-points">' + pts.map((p) => '<li class="' + esc(p.etat) + '"><span class="sante-etat">' + esc(VISITE_POINT[p.etat] || p.etat) + '</span><span class="sante-texte"><strong>' + esc(p.nom) + '</strong>' + (p.detail ? '<span class="doux petit">' + esc(p.detail) + '</span>' : '') + '</span></li>').join('') + '</ul>' : '') +
+      (jours.length > 1 ? '<div class="sante-jours"><span class="sante-bande" aria-hidden="true">' + jours.map((x) => '<i class="' + esc(x.etat) + '" title="' + esc(new Date(x.j + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' }) + ' : ' + (VISITE_POINT[x.etat] || 'Bon')) + '"></i>').join('') + '</span><span class="doux petit">Sur ' + jours.length + ' jours : ' + nOk + ' sans souci' + (nAtt ? ', ' + nAtt + ' avec un point à regarder' : '') + (nPanne ? ', ' + nPanne + ' avec une panne' : '') + '.</span></div>' : '') +
+      '<div class="video-actions"><button type="button" class="btn" data-action="visite-lancer">Visiter maintenant</button></div>' +
+      '<p class="petit doux">Chaque jour, et après chaque mise en ligne, Rose visite la boutique comme un client : la page, le prix, la photo, les pages obligatoires, la caisse, Stripe, la fiche Google. Elle n\'achète rien et n\'écrit rien. Une page en retard sur le Comptoir se republie toute seule ; une panne t\'arrive par email.</p></div>';
+  }
   function panneauVente(b) {
     const r = b.reglages;
-    return '<form data-form="vente" class="formulaire">' +
+    return blocVisite(b) + '<form data-form="vente" class="formulaire">' +
       '<h3 class="titre-bloc">Pays livrés</h3><div class="pays">' + Object.keys(S.d.pays).map((p) => '<label class="case"><input type="checkbox" name="pays" value="' + p + '"' + (r.pays.indexOf(p) >= 0 ? ' checked' : '') + '> ' + esc(S.d.pays[p]) + '</label>').join('') + '</div>' +
       '<p class="petit doux">Outre-mer : l\'octroi de mer et des délais plus longs s\'appliquent ; ne coche qu\'en connaissance de cause.</p>' +
       '<div class="grille-2"><label class="champ"><span>Retours acceptés pendant</span><div class="avec-unite"><input name="retours_jours" type="number" min="14" max="100" value="' + esc(r.retours_jours) + '"><span>jours</span></div><small>14 jours au minimum (droit de rétractation).</small></label>' +
@@ -732,6 +747,7 @@
     reseaux: { attente: 'Prêt', en_cours: 'Publie', fait: 'Actif', erreur: 'Une publication arrêtée' },
     sav: { attente: 'Prête', en_cours: 'Des clients attendent', fait: 'À jour', erreur: 'À voir' },
     approvisionnement: { attente: 'Prêt', en_cours: 'Des commandes attendent', fait: 'À jour', erreur: 'À voir' },
+    visite: { attente: 'Première visite à venir', en_cours: 'Des points à regarder', fait: 'Tout va bien', erreur: 'Une panne' },
   };
   const STATUT_CMD_CLASSE = { payee: 'bleu', preparation: 'jaune', expediee: 'vert', livree: 'vert-plein', remboursee: 'gris', annulee: 'gris' };
   function tableCommandes(liste, dansBoutique) {
@@ -1483,6 +1499,18 @@
         const r = await agir(act === 'ap-lier' ? 'appro_lier' : 'appro_delier', { id: S.b.id, pid: a.dataset.pid });
         S.apFiches = null; S.sale = false; appliquer(r.boutique); majOnglets(); toast(act === 'ap-lier' ? 'Fiche reliée : vérifie la correspondance des variantes' : 'Fiche déliée', 'ok');
       } catch (x) { toast(x.message, 'ko'); if (a.isConnected) a.disabled = false; }
+      return;
+    }
+    if (act === 'visite-lancer') {
+      const avant = a.textContent;
+      a.disabled = true; a.textContent = 'Rose visite la boutique…';
+      try {
+        const r = await agir('visite_lancer', { id: S.b.id });
+        const vs = (r.boutique || {}).visite || {};
+        if (!S.sale) { appliquer(r.boutique); majPanneau(); } else S.b.visite = vs;
+        toast(vs.etat === 'ok' ? 'Visite faite : tout va bien' : vs.etat === 'panne' ? 'Visite faite : une panne' : 'Visite faite : des points à regarder' + (r.repare ? ' (la boutique se republie)' : ''), vs.etat === 'panne' ? 'ko' : 'ok');
+      } catch (x) { toast(x.message, 'ko'); }
+      if (a.isConnected) { a.disabled = false; a.textContent = avant; }
       return;
     }
     if (act === 'fil-ouvrir') return ouvrirFil(Number(a.dataset.id));
