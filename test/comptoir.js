@@ -1543,12 +1543,21 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       r = await commanderCouleur('Crème');
       const rN = await commanderCouleur('Noir');
       egal([r.code, /Couleur : Crème : en rupture pour le moment/.test(r.d.erreur), rN.code], [409, true, 200], 'à la caisse : la couleur en rupture ne se paie pas, l\'autre se vend toujours');
+      // sur la boutique : la couleur en rupture reste visible mais ne se choisit plus par défaut, et Google le sait
+      const pageV = async () => { const bx = await bV(); const cx = PUB.contexteLive(bx, 'comptoir-boutiques.vercel.app', await PUB.vendeurDe(db, cV), { cle: 'sk_test_x', mode: 'test' }); const fs = VT.rendre(bx, cx); return { accueil: fs.find((f) => f.chemin === 'index.html').contenu, flux: fs.find((f) => f.chemin === 'flux/google.xml').contenu }; };
+      let pV = await pageV();
+      const donneesV = (h) => JSON.parse((h.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/) || [])[1] || '{}');
+      egal([(await PUB.lireEtat(db)).a_publier, donneesV(pV.accueil).rup, /<label class="pastille epuise"><input type="radio" name="v0" value="Crème">/.test(pV.accueil), /<s>Crème<\/s> <small>en rupture<\/small>/.test(pV.accueil), /name="v0" value="Noir" checked/.test(pV.accueil), /data-rupture role="status"/.test(pV.accueil), /schema\.org\/InStock/.test(pV.accueil)],
+        [true, ['Couleur=Crème'], true, true, true, true, true], 'la boutique se republie : la couleur en rupture est marquée, l\'autre est choisie, le produit reste « en stock » pour Google');
+      egal([(pV.flux.match(/<g:availability>in_stock/g) || []).length, (pV.flux.match(/<g:availability>out_of_stock/g) || []).length, /<g:color>Crème<\/g:color>/.test(pV.flux.split('out_of_stock')[1] || '')], [1, 1, true], 'le flux Google Shopping : la couleur en rupture n\'est plus « en stock », l\'autre si');
       egal([(await AP.tick(db, Date.now() + 240000)).veilles || 0, (await vueB()).appro.ruptures, (await vueB()).appro.veille.faits[0].quoi], [0, ['Couleur=Crème'], 'rupture'], 'une veille par jour ; l\'onglet Fournisseur montre la rupture');
       const alR = (await api('GET', { op: 'pilotage' })).d.alertes.find((a) => a.cle === 'rupture:' + id);
       egal([alR && alR.niveau, alR && /une variante en rupture chez le fournisseur/.test(alR.titre), alR && /Couleur : Crème/.test(alR.detail), alR && alR.lien], ['urgent', true, true, '#/b/' + id], 'la rupture est dans la liste « À faire » du pilotage');
       // Louis préfère vendre quand même : le blocage se retire
       await api('POST', { op: 'appro_regler', id, reglage: { bloquer_ruptures: false } });
       egal([(await commanderCouleur('Crème')).code, (await vueB()).appro.ruptures], [200, []], 'blocage retiré par Louis : la couleur se vend de nouveau');
+      pV = await pageV();
+      egal([donneesV(pV.accueil).rup, /pastille epuise/.test(pV.accueil), /data-rupture/.test(pV.accueil), (pV.flux.match(/<g:availability>in_stock/g) || []).length], [[], false, false, 2], 'et la boutique ne la marque plus en rupture');
       await api('POST', { op: 'appro_regler', id, reglage: { bloquer_ruptures: true } });
       // le stock revient, le prix monte de 15 %
       CJX.stock = null; CJX.prixNoir = 4.6;
@@ -1557,6 +1566,15 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       egal([v.faits.map((f) => f.quoi).sort(), AP.ruptures(v.b), v.b.appro.variantes.find((x) => x.vid === 'V1001').prix_usd, /Couleur : Noir \(Black chez CJ\) : le prix monte de 4,00 \$ à 4,60 \$ \(\+15 %\)/.test(tx.texte), /de nouveau en stock/.test(tx.texte), /le prix du fournisseur a monté/.test(tx.sujet)],
         [['hausse', 'retour'], [], 4.6, true, true, true], 'le stock revient (la couleur se revend), le prix monte de 15 % : dit avec les chiffres');
       egal((await AP.veiller(db, cV, await bV())).faits, [], 'la hausse n\'est signalée qu\'une fois');
+      // tout est en rupture : la page et Google le disent ; puis tout revient
+      CJX.stock = { V1001: 0, V1002: 0 };
+      await PUB.ecrireEtat(db, { a_publier: false });
+      await AP.veiller(db, cV, await bV());
+      pV = await pageV();
+      egal([donneesV(pV.accueil).rup.length, /schema\.org\/OutOfStock/.test(pV.accueil), /schema\.org\/InStock/.test(pV.accueil), (pV.flux.match(/<g:availability>out_of_stock/g) || []).length, (await PUB.lireEtat(db)).a_publier, /Ce produit est en rupture pour le moment\. Revenez dans quelques jours\./.test(pV.accueil), /Choisissez-en une autre/.test(pV.accueil)], [2, true, false, 2, true, true, false], 'tout est en rupture : « OutOfStock » pour Google, le flux aussi, la page ne propose pas « une autre option », et la boutique se republie');
+      CJX.stock = null;
+      await AP.veiller(db, cV, await bV());
+      egal([donneesV((await pageV()).accueil).rup, AP.ruptures(await bV())], [[], []], 'le stock revient : plus rien n\'est marqué');
       const alP = (await api('GET', { op: 'pilotage' })).d.alertes;
       egal([alP.some((a) => a.cle === 'rupture:' + id), (alP.find((a) => a.cle === 'prix:' + id) || {}).detail], [false, 'Black : 4,00 $ puis 4,60 $'], 'le stock revenu sort de la liste, la hausse de prix y entre');
       // un stock que CJ ne donne pas n'est jamais pris pour une rupture ; une fiche retirée du catalogue est signalée une fois
