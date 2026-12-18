@@ -19,6 +19,7 @@ const V = require('../lib/bourse/veille');
 const ST = require('../lib/bourse/stratege');
 const SAV = require('../lib/bourse/savoir');
 const SP = require('../lib/bourse/sprint');
+const PI = require('../lib/bourse/pilote');
 const { open } = require('../lib/db');
 const { court } = require('../lib/util');
 
@@ -47,6 +48,9 @@ function veillePage(v) {
 async function vueDe(db, c, ligne) { const v = await V.contexte(db).catch(() => null); return K.vue(ligne, { cle: K.cleVue(c), veille: veillePage(v) }); }
 // Les réglages du rythme, du sprint et du stratège IA, partagés par l'ouverture et les réglages
 function reglerCerveau(etat, e, t) {
+  if (e.pilote != null) PI.basculer(etat, e.pilote === true || e.pilote === 'oui' || e.pilote === 'on', t);
+  // la pilote aux commandes : le rythme, le sprint et le stratège IA sont à elle (le profil reste à Louis)
+  if (etat.pilote && etat.pilote.actif) return null;
   const avant = { rythme: etat.rythme || 'heure', sprint: !!etat.sprint, ia: etat.ia ? { actif: etat.ia.actif, modele: etat.ia.modele, budget: etat.ia.budget_eur } : null };
   if (e.rythme && K.RYTHMES[e.rythme]) etat.rythme = e.rythme;
   if (e.sprint != null) etat.sprint = e.sprint === true || e.sprint === 'oui' || e.sprint === 'on';
@@ -76,10 +80,12 @@ function reglerCerveau(etat, e, t) {
   return null;
 }
 // Un nouvel état (remise à zéro, passage en réel ou en simulation) garde le cerveau : rythme, sprint, IA (sa facture
-// reste), et repart avec une ombre neuve au même capital
+// reste), et repart avec une ombre neuve au même capital. Apolline garde ce qu'elle a appris (ses mesures, ses leçons,
+// son témoin) ; la mise repart entière
 function garderCerveau(etat, avant, t) {
   etat.rythme = avant.rythme; etat.sprint = avant.sprint;
   if (avant.ia) { etat.ia = avant.ia; if (etat.ia.actif) { etat.ia.depuis = new Date(t).toISOString(); etat.ombre = P.nouvelleOmbre(etat, t); } }
+  if (avant.pilote) { etat.pilote = avant.pilote; etat.pilote.mise = { facteur: 1, depuis: new Date(t).toISOString(), raison: null, relance: null }; }
   return etat;
 }
 
@@ -203,10 +209,14 @@ async function action(req, res, db, e) {
     if (e.profil === 'audacieux') K.VOLATILES_AUDACE.forEach((p) => { if (paires.indexOf(p) < 0) paires.push(p); });
     const t0 = Date.now();
     const etat = MO.nouvelEtat({ capital, profil: e.profil, paires, meneur: K.MENEUR, mode: 'simulation', t: t0 });
-    etat.rythme = K.RYTHMES[e.rythme] ? e.rythme : (e.profil === 'audacieux' ? 'minute' : 'heure');
-    etat.sprint = e.sprint != null ? !!e.sprint : !!R.profilDe(etat.profil).sprint;
-    etat.ia = ST.nouvelle({ actif: e.ia !== false && e.ia !== 'non', modele: e.ia_modele, budget_eur: Number(String(e.ia_budget || '').replace(',', '.')) || 3, t: t0 });
+    // Apolline, la pilote automatique, par défaut : elle décide du rythme, du sprint et du stratège IA
+    const pilote = e.pilote !== false && e.pilote !== 'non';
+    etat.pilote = PI.nouveau(t0, { actif: pilote });
+    etat.rythme = !pilote && K.RYTHMES[e.rythme] ? e.rythme : (!pilote && e.profil === 'audacieux' ? 'minute' : 'heure');
+    etat.sprint = pilote ? false : e.sprint != null ? !!e.sprint : !!R.profilDe(etat.profil).sprint;
+    etat.ia = ST.nouvelle({ actif: !pilote && e.ia !== false && e.ia !== 'non', modele: e.ia_modele, budget_eur: Number(String(e.ia_budget || '').replace(',', '.')) || 3, t: t0 });
     if (etat.ia.actif) etat.ombre = P.nouvelleOmbre(etat, t0);
+    if (pilote) { PI.dire(etat, t0, 'Apolline prend les commandes : elle règle les paires, le rythme, les voies, le stratège IA et la taille des mises. Le profil ' + R.profilDe(etat.profil).nom.toLowerCase() + ' reste le plafond du risque.'); PI.regler(etat, t0, { paires: K.PAIRES, audace: K.VOLATILES_AUDACE }); }
     MO.noter(etat, Date.now(), 'info', 'La salle ouvre en simulation avec ' + MO.px(capital) + ' € fictifs, profil ' + R.profilDe(etat.profil).nom.toLowerCase() + '. Les vrais cours de Binance, les vrais frais (0,10 % par ordre) : seul l\'argent est fictif. Tout ce qui est gagné est réinvesti.');
     if (deja) await db.update('hq_bourse', { etat, mode: 'simulation', actif: true, updated_at: iso() }, { eq: { id: deja.id } });
     else await db.insert('hq_bourse', { createur_id: c.id, mode: 'simulation', actif: true, etat, banc: {}, battement: {} });
@@ -229,14 +239,16 @@ async function action(req, res, db, e) {
       const t = Date.now();
       const avant = etat.profil;
       if (e.profil && R.PROFILS[e.profil]) etat.profil = e.profil;
-      if (Array.isArray(e.paires)) {
+      if (Array.isArray(e.paires) && !(etat.pilote && etat.pilote.actif && e.pilote !== false)) {
         const p = e.paires.filter((x) => K.PAIRES_TOUTES.indexOf(x) >= 0);
         if (p.indexOf(K.MENEUR) < 0) p.unshift(K.MENEUR);
         if (p.length < 2) return { erreur: 'Garde au moins deux paires.' };
         etat.paires = p;
       }
-      // passer en Audacieux branche le sprint et ajoute les deux paires volatiles les plus échangées (sauf avis contraire)
-      if (avant !== 'audacieux' && etat.profil === 'audacieux') {
+      // passer en Audacieux branche le sprint et ajoute les deux paires volatiles les plus échangées (sauf avis contraire ;
+      // avec la pilote, c'est elle qui décide du sprint et ajoute les paires au passage suivant)
+      const piloteLa = !!(etat.pilote && etat.pilote.actif) && e.pilote !== false;
+      if (avant !== 'audacieux' && etat.profil === 'audacieux' && !piloteLa) {
         if (e.sprint == null) e.sprint = true;
         if (!Array.isArray(e.paires)) K.VOLATILES_AUDACE.forEach((p) => { if (etat.paires.indexOf(p) < 0) etat.paires.push(p); });
       }

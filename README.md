@@ -7,6 +7,47 @@ Une entreprise entièrement faite d'agents IA, organisée comme une vraie socié
 
 Derrière une porte : le mot de passe de Louis.
 
+## Depuis le 18 décembre 2026 (fin de nuit) : Apolline, la pilote automatique de la Bourse
+
+- **Ce qu'elle règle** (`lib/bourse/pilote.js`, au début et à la fin de chaque passage) : les paires (les huit plus
+  échangées en euros, plus les deux volatiles en Audacieux), le rythme (chaque minute quand le sprint joue, sinon toutes
+  les 5 minutes), les voies, le stratège IA et la mise. Le profil choisi par Louis reste le plafond ; elle ne passe jamais
+  en réel, ne touche pas aux apports et ne desserre aucun disjoncteur. Branchée d'office, y compris sur la salle existante
+  (la case « La pilote automatique » des réglages la coupe ; les réglages à la main reviennent alors).
+- **Le témoin** : une copie de la salle (1 000 € fictifs, toujours en simulation) qui joue toutes les voies sans filtre,
+  sans IA et sans disjoncteur. Ses trades fermés deviennent les mesures d'Apolline (420 par voie au plus), avec leurs
+  conditions : régime, séance, week-end, chiffre américain à moins d'une heure, pire mauvaise nouvelle des 6 heures
+  (rumeur, recoupée, officielle), paire. Avec la pilote, Héloïse apprend des trades de fond du témoin plutôt que de ceux de
+  la salle, qui en sont presque des doublons.
+- **Les voies** (fond et sprint) : en jeu (pleine mise), à demi-mise, ou en observation (seul le témoin la joue), jugées
+  chaque heure sur leurs 60 derniers trades (90 jours au plus) : observation à t ≤ −1 sur 15 trades, retour à demi-mise
+  quand les 15 derniers gagnent, pleine mise à t ≥ 1 sur 30. En réel, une voie dont les 12 derniers trades de la salle
+  perdent plus de 0,5 % en moyenne passe sur papier. Diane garde sa règle (50 chasses en gain).
+- **Les leçons** : une condition où une voie perd nettement (25 trades au moins, une perte nette, 0,1 point de moins
+  qu'ailleurs) devient une règle si une permutation (mille mélanges des rendements entre les trades, la pire de toutes les
+  conditions du hasard à chaque fois, méthode de Westfall et Young) ne fait aussi mal que moins de 2 fois sur 100. Le test
+  de Student, essayé d'abord, inventait une leçon dans une salle de pur hasard sur six (des trades qui perdent souvent un
+  peu et gagnent rarement beaucoup) ; la permutation reste sous 2 %. Une leçon tombe quand le témoin y retourne 15 fois
+  sans faire moins bien qu'ailleurs (ou quand la perte n'est plus nette) ; levée, elle ne renaît que sur des trades venus
+  après. Quatre au plus par voie, et jamais plus de 60 % des trades écartés.
+- **La mise** : divisée par deux au-delà de la moitié du seuil de pause de Garance, rendue sous le quart (R8). **Le
+  disjoncteur** : en simulation, la salle repart seule 24 heures après, à demi-mise ; en réel, seul Louis relance.
+- **Le stratège IA** : branché seulement si sa facture (Haiku à la demande, environ 0,98 € par mois) ne dépasse pas 2 % du
+  capital, soit 49 € au moins ; essai de 14 jours et 8 achats jugés contre l'ombre ; gardé (budget 3 €) s'il a rapporté
+  plus qu'il n'a coûté, sinon coupé et réessayé 30 jours plus tard ; rejugé chaque mois.
+- **L'histoire** : au premier passage du cron (et à chaque nouvelle version, `PI.VERSION`), elle rejoue 90 jours de
+  bougies d'une heure (le fond) et 60 jours de 5 minutes (le sprint) ; Héloïse part avec les avis jugés de ces 90 jours
+  quand elle n'en a presque pas.
+- **La mesure, sur un an de vraies bougies** (huit contrats Binance en dollars, déc. 2025 à déc. 2026, la pilote avançant
+  jour par jour sans voir l'avenir) : aucune voie ne gagnait après frais (fond −0,73 % par trade sur 62, sprint −0,25 %
+  sur 110). Pour 100 € engagés par trade, tout jouer perdait 72 € sur l'année ; avec Apolline, 34 € (le sprint en
+  observation presque toute l'année, le fond à demi-mise puis en observation dès mars). Aucune leçon : trop peu de trades
+  pour une preuve. Elle limite la casse, elle ne fabrique pas de gain.
+- **La page** : panneau « La pilote · Apolline » sous le cerveau (les voies, ce que la salle a appris, ce qu'elle a
+  changé, et les critères de la tour avant d'envisager le réel : 30 jours, 40 trades, un gain net) ; les réglages ne
+  montrent plus que le profil et la case de la pilote. Quatre principes ajoutés à la bibliothèque (P5, V6, V7, R8 :
+  59 en tout). Quinze agents : Apolline a son pupitre au dernier étage, à côté de Céleste et d'Héloïse.
+
 ## Depuis le 18 décembre 2026 (nuit) : la chasse de Diane, et les titres recoupés
 
 - **Diane, le bureau des emballements** (`lib/bourse/chasse.js`) : une cascade, c'est au moins 3 % de chute et 12 fois
