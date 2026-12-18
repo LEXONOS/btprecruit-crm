@@ -4471,6 +4471,11 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     vrai(/"option":"Prise","valeurs":\["EU"\]/.test(brief12) && !/"US"|"UK"/.test(brief12), 'le brief de Basile ne cite que la prise vendue');
     const bloque12 = AG12.verifier(Object.assign({}, b, { produit: Object.assign({}, b.produit, { variantes: [g('Prise', ['US', 'UK'])] }) }), await PUB.vendeurDe(db, c12)).filter((x) => x.niveau === 'bloquant').map((x) => x.texte);
     egal([bloque12.length, /n'existe qu'en prise US, UK/.test(bloque12[0] || ''), /prise européenne \(EU\)/.test(bloque12[0] || ''), AG12.verifier(b, await PUB.vendeurDe(db, c12)).some((x) => /prise/.test(x.texte))], [1, true, true, false], 'un produit sans prise européenne ne se met pas en vente en France, et la raison est dite');
+    // des textes écrits avant (« Quelle prise choisir pour la France ? ») : Rose le signale, avec le passage
+    const faq12 = Object.assign({}, b, { contenu: Object.assign({}, b.contenu, { faq: (b.contenu.faq || []).concat([{ q: 'Quelle prise choisir pour la France ?', r: 'Choisissez la prise EU, celle prévue pour la France.' }]) }) });
+    const conseils12 = AG12.verifier(faq12, await PUB.vendeurDe(db, c12)).filter((x) => /choix de prise/.test(x.texte));
+    egal([K.priseUnique(b), conseils12.length, (conseils12[0] || {}).niveau, /« Quelle prise choisir pour la France \? »/.test((conseils12[0] || {}).texte || ''), /que la prise EU/.test((conseils12[0] || {}).texte || ''), K.priseUnique(bx([g('Prise', ['EU'])])), K.priseUnique(bx([g('Prise', ['US', 'EU', 'UK'])], ['FR', 'IE']))],
+      ['EU', 1, 'conseil', true, true, null, null], 'les textes qui parlent d\'un choix de prise disparu sont signalés (un conseil, avec le passage) ; rien quand le choix existe');
     await db.update('hq_boutiques', { produit: produitAvant }, { eq: { id } });
   }
 
