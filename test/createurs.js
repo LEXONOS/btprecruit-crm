@@ -993,6 +993,20 @@ async function jusqua(id, statuts, n) {
   assert.strictEqual(CLAUDE.appels[n1 + 1].corps.tools.length, 2, 'les mêmes outils que la demande qui a fait les recherches');
   assert.strictEqual(CLAUDE.appels[n1 + 1].max_tokens, CL.JETONS_MAX);
   assert.ok(Math.abs(sortieT.cout - ((40000 * 2 + 13500 * 10) / 1e6 + 2 * 0.01 + NORMALE)) < 1e-9, 'les recherches sont payées une seule fois : ' + sortieT.cout);
+  // Claude refuse la suite qu'on lui renvoie (un bloc qu'il n'accepte pas) : la demande d'origine repart seule, avec la
+  // place agrandie ; ce refus ne coûte rien, et la mission n'échoue pas pour autant
+  const coupeeApresRecherche = (body, outil) => ({ content: [{ type: 'server_tool_use', id: 'srv_9', name: 'web_search', input: { query: 'flamants' } }, Object.assign({}, RESULTAT, { tool_use_id: 'srv_9' }), { type: 'tool_use', id: 'tu_c9', name: outil, json: '{"idees":[' }], stop_reason: 'max_tokens', usage: { input_tokens: 40000, output_tokens: body.max_tokens, server_tool_use: { web_search_requests: 1 } } });
+  CLAUDE.suite = [coupeeApresRecherche, { refus: 400, message: 'messages.1.content.0: unexpected block in assistant turn' }];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande({ recherches: 2 }));
+  assert.deepStrictEqual(CLAUDE.appels.slice(n1).map((x) => [x.corps.messages.length, x.max_tokens]), [[1, 13500], [3, CL.JETONS_MAX], [1, CL.JETONS_MAX]], 'la suite refusée : la demande d\'origine repart seule, au plafond agrandi');
+  assert.strictEqual(sortieT.sortie.idees.length, 5);
+  assert.ok(Math.abs(sortieT.cout - ((40000 * 2 + 13500 * 10) / 1e6 + 0.01 + NORMALE)) < 1e-9, 'le refus ne coûte rien : ' + sortieT.cout);
+  // la même chose après un outil rendu vide dont la suite est refusée
+  CLAUDE.suite = [vide, { refus: 400, message: 'messages.2.content.0.tool_result: unexpected' }];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.deepStrictEqual(CLAUDE.appels.slice(n1).map((x) => x.corps.messages.length), [1, 3, 1]); assert.strictEqual(sortieT.sortie.idees.length, 5);
   // un plafond de sortie que le modèle refuse (un modèle plus petit) : repris à sa mesure, le refus ne coûte rien ; et
   // coupé à ce plafond-là, il n'y a pas plus de place à donner : une erreur
   CLAUDE.suite = [{ refus: 400, message: 'max_tokens: 13500 > 8192, which is the maximum allowed number of output tokens for ce-modele' }];
