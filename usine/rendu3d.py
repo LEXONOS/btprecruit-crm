@@ -35,6 +35,7 @@ def args():
     p.add_argument('--echantillons', type=int, default=0)   # pour les plans : forcer le nombre d'échantillons
     p.add_argument('--fps', type=int, default=24)
     p.add_argument('--largeur', type=int, default=720)
+    p.add_argument('--budget', type=int, default=840)       # secondes par plan animé : au-delà, on allège (0 : sans limite)
     return p.parse_args(sys.argv[sys.argv.index('--') + 1:] if '--' in sys.argv else sys.argv[1:])
 
 
@@ -258,6 +259,49 @@ def rendre(sc, chemin):
     bpy.ops.render.render(write_still=True)
 
 
+# Un plan animé, image par image, dans un temps donné. Les machines de l'usine ne vont pas toutes à la même vitesse
+# (du simple au triple, mesuré sur GitHub) : après chaque image on projette la fin, et si le plan ne tient pas dans
+# son budget, le nombre d'échantillons baisse juste ce qu'il faut (le débruiteur rattrape, et le grain reste fixe
+# d'une image à l'autre). Jamais sous ECH_MIN : en dessous, l'image se dégrade ; le plan finit alors en retard
+# plutôt que laid. Le nombre d'échantillons ne remonte jamais en cours de plan (pas de saut de qualité visible).
+ECH_MIN = 3
+
+
+def rendre_plan(sc, dossier, n, budget):
+    debut = time.time()
+    depart = ech = sc.cycles.samples
+    t_ref, i_ref = None, 0
+    allure = []                                   # [échantillons, images, secondes] par palier : ce que la machine a vraiment fait
+    for i in range(n):
+        t_image = time.time()
+        sc.frame_set(i + 1)
+        sc.render.filepath = os.path.join(dossier, '%04d' % (i + 1))
+        bpy.ops.render.render(write_still=True)
+        maintenant = time.time()
+        if allure and allure[-1][0] == ech and i > 1:        # la première image, qui porte la mise en place, reste à part
+            allure[-1][1] += 1
+            allure[-1][2] += maintenant - t_image
+        else:
+            allure.append([ech, 1, maintenant - t_image])
+        if t_ref is None:
+            # la première image porte la mise en place de la scène : l'allure se mesure après elle
+            t_ref, i_ref = maintenant, i
+            continue
+        reste = n - i - 1
+        if not budget or not reste or ech <= ECH_MIN:
+            continue
+        par_image = (maintenant - t_ref) / (i - i_ref)
+        fait = maintenant - debut
+        if fait + reste * par_image > budget:
+            # le temps qui reste, partagé entre les images qui restent, rapporté au coût actuel d'une image
+            cible = ech * max(0.0, budget - fait) / (reste * par_image)
+            ech = max(ECH_MIN, min(ech - 1, int(cible)))
+            sc.cycles.samples = ech
+            t_ref, i_ref = maintenant, i
+    return {'images': n, 'echantillons': [depart, ech], 'duree': round(time.time() - debut, 1), 'budget': budget,
+            'allure': [[e, k, round(t / k, 1)] for e, k, t in allure]}
+
+
 def cle(obj, chemin, image, valeur=None):
     if valeur is not None:
         setattr(obj, chemin, valeur)
@@ -360,8 +404,8 @@ def main():
             dossier = os.path.join(o.sortie, 'plan-' + nom)
             os.makedirs(dossier, exist_ok=True)
             sc.frame_start, sc.frame_end = 1, n
-            sc.render.filepath = os.path.join(dossier, '')
-            bpy.ops.render.render(animation=True)
+            sc.cycles.samples = o.echantillons or (6 if r else 10)
+            journal.setdefault('plans', {})[nom] = rendre_plan(sc, dossier, n, o.budget)
             chrono('plan-' + nom, t0)
             journal.setdefault('images', {})[nom] = n
 
