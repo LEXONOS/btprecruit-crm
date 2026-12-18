@@ -108,6 +108,13 @@ Règle d'or : **aucune image du produit n'est inventée**. Ce que voit le client
 - **Ce que Stripe refuse est dit en clair** : un paiement contesté (litige), une clé limitée sans le droit de rembourser, un paiement réel avec une clé de test. Le motif envoyé à Stripe est toujours « demandé par le client », jamais « fraude » (ce motif inscrirait la carte et l'email du client sur les listes de blocage de Stripe).
 - Migration `supabase/comptoir.sql` (colonne `remboursement` sur `hq_commandes`) : déjà appliquée. Aucune IA. **Pas essayé en vrai** : aucun remboursement réel ni en mode test n'a été lancé chez Stripe depuis la tour ; les appels suivent la documentation Stripe « Refunds » relue le 18 décembre 2026 et sont joués contre un faux Stripe dans `test/comptoir.js`. Première chose à faire : rembourser une commande d'essai (clé Stripe de test).
 
+### Depuis le 18 décembre 2026 : les emails des boutiques, à leur marque
+
+- **Les emails en HTML** (`lib/comptoir/courriel.js`) : la confirmation de commande, l'expédition, le retard, le remboursement et l'accusé de rétractation partent en deux versions ensemble, texte et HTML. La version HTML est un **rendu du texte** (le texte reste la source : les deux ne peuvent pas dire deux choses différentes) : le nom de la boutique, un titre, les articles en lignes avec le montant à droite, « libellé : valeur » en deux colonnes, un bouton à la couleur de la boutique (« Suivre ma commande », « Suivre le colis », « Voir où en est ma commande »), le pied avec l'adresse de la boutique.
+- **Fait pour tous les logiciels de messagerie** : tableaux, styles en ligne, 600 px au plus, lisible à 390 px ; aucune image (la marque est écrite : un logo en image serait bloqué une fois sur deux), aucune police distante, aucun script, rien de chargé ailleurs. La carte reste blanche même pour une boutique sombre.
+- **Les couleurs sont vérifiées** : le bouton prend la couleur de la boutique si son texte s'y lit (4,5 au moins) et s'il se détache du blanc, sinon l'encre ; les liens sont assombris jusqu'à se lire sur blanc.
+- **Rien d'un client ou d'un fournisseur n'est interprété** : tout est échappé, et seule une adresse `https://` devient un lien (un lien de suivi douteux ne donne pas de bouton). Les réponses d'Alma restent en texte simple : une réponse de personne à personne.
+
 ## Depuis le 14 novembre 2026 : le studio des créatrices (/studio)
 
 Deux amies de Louis font des vidéos TikTok, YouTube Shorts et Instagram Reels, dans plusieurs langues, chacune sur ses sujets. Chacune a son compte sur la tour (`/studio`) et n'y voit que son studio : de l'idée à la vidéo publiée, avec sa propre équipe d'agents, payée par sa propre clé Claude (et sa clé fal pour les images IA).

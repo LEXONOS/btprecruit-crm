@@ -997,6 +997,26 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(MAILS[0].o.subject === 'Commande LUM-1001 confirmée' && /^From: "?Lumo"? <boutiques@novalem\.test>/m.test(MAILS[0].raw) && !/List-Unsubscribe/i.test(MAILS[0].raw), 'au nom de la boutique, sans lien de désinscription');
   vrai(/estim=C3=A9e entre le .* et le /s.test(MAILS[0].raw.replace(/=\r?\n/g, '')), 'une vraie fourchette de livraison');
   vrai(/Reply-To: bonjour@lumo\.test|Reply-To: <bonjour@lumo\.test>/i.test(MAILS[0].raw) === false, 'pas de réponse vers une adresse non réglée');
+  // la version HTML : un rendu du même texte, à la marque de la boutique, sans rien d'extérieur
+  {
+    const COURRIEL = require('../lib/comptoir/courriel');
+    const h = MAILS[0].o.html, liens = (h.match(/href="[^"]+"/g) || []).map((x) => x.slice(6, -1));
+    vrai(/multipart\/alternative/.test(MAILS[0].raw) && /Content-Type: text\/plain/.test(MAILS[0].raw) && /Content-Type: text\/html/.test(MAILS[0].raw), 'l\'email part en texte et en HTML, ensemble');
+    vrai(/^<!doctype html><html lang="fr">/.test(h) && />Lumo<\/td>/.test(h) && /<h1[^>]*>Merci pour votre commande<\/h1>/.test(h) && /LUM-1001/.test(h) && /73,70\s€/.test(h.replace(/&nbsp;/g, ' ')), 'en HTML : la marque, un titre, le numéro de commande, le montant');
+    egal([liens.indexOf('https://comptoir-boutiques.vercel.app/b/lumo/suivi/') >= 0, />Suivre ma commande<\/a>/.test(h), liens.every((u) => /^https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\//.test(u)), /<(img|script|link|iframe|form|object)\b/i.test(h), /url\(/i.test(h), /@import/i.test(h)],
+      [true, true, true, false, false, false], 'un bouton « Suivre ma commande », des liens vers la boutique seulement, aucune image, aucun script, rien de chargé ailleurs');
+    vrai(/Vous changez d&#39;avis \? Vous avez 30 jours après la réception pour vous rétracter, en ligne : <a href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/retractation\/"/.test(h), 'le droit de rétractation y est, avec son lien');
+    // les couleurs : le bouton de la boutique si son texte s'y lit, des liens lisibles sur blanc
+    const TH = require('../lib/sites/theme'), bq0 = await db.one('hq_boutiques', { eq: { id } }), col = COURRIEL.couleurs(bq0);
+    vrai(TH.contraste(col.surBtn, col.btn) >= 4.5 && TH.contraste(col.lien, '#ffffff') >= 4.5 && TH.contraste(col.encre, '#ffffff') >= 7 && TH.contraste(col.doux, '#ffffff') >= 4.5, 'bouton, liens, texte et texte doux : tous lisibles (contrastes vérifiés)');
+    const pale = COURRIEL.couleurs({ da: { palette: { btn: '#fff4c2', sur_btn: '#ffffff', accent_texte: '#ffe98a', fond: '#101010', sombre: true } } });
+    egal([pale.btn, pale.surBtn, pale.fond, TH.contraste(pale.lien, '#ffffff') >= 4.5], ['#1c1c1a', '#ffffff', '#f3f2ee', true], 'un bouton trop pâle ou illisible devient l\'encre ; une boutique sombre garde un email clair');
+    // tout ce qui vient d'un client ou d'un fournisseur est échappé ; seul https devient un lien
+    const hx = COURRIEL.html({ nom: 'Lumo', marque: { nom: 'Lumo & <Co>' }, da: {} }, { sujet: 'Essai <script>', texte: 'Bonjour <b>Léa</b>,\n\nVotre déclaration\n- Nom : Léa "Dubois"\n- Commande : LUM-1042\n\n- Lampe (Couleur : Noir) x 2 : 59,80 €\n- Livraison offerte\n\nSuivre le colis : https://exemple.fr/a?b=1&c=2\nVoir aussi http://pas-https.example/x et javascript:alert(1).\n\nLumo & <Co>\nhttps://exemple.fr/b/lumo/', bouton: { texte: 'Voir', url: 'javascript:alert(1)' }, adresse: 'javascript:alert(2)' });
+    egal([/<b>|<script>/.test(hx), (hx.match(/href="[^"]+"/g) || []), /Lumo &amp; &lt;Co&gt;/.test(hx), /Léa &quot;Dubois&quot;/.test(hx), /Votre déclaration<\/p>/.test(hx), />59,80 €<\/td>/.test(hx), /Lumo &amp; &lt;Co&gt;<br>/.test(hx)],
+      [false, ['href="https://exemple.fr/a?b=1&amp;c=2"'], true, true, true, true, false], 'balises et guillemets échappés, un lien http ou javascript ne devient jamais un lien, la signature va dans le pied');
+    egal([COURRIEL.html(bq0, { sujet: 'S', texte: 'A\n\nOù en est votre commande : https://x.example/suivi/\n\nB', bouton: { texte: 'Voir', url: 'https://x.example/suivi/' } }).split('https://x.example/suivi/').length - 1, /Où en est votre commande/.test(COURRIEL.html(bq0, { sujet: 'S', texte: 'A\n\nOù en est votre commande : https://x.example/suivi/\n\nB', bouton: { texte: 'Voir', url: 'https://x.example/suivi/' } }))], [1, false], 'la ligne du lien devient le bouton : l\'adresse n\'apparaît qu\'une fois');
+  }
   r = await client({ op: 'confirmer', boutique: 'lumo', session: 'cs_test_inventee0123456789' });
   egal(r.code, 404, 'une session inventée ne crée rien');
   // le passage régulier relève un paiement que la page merci n'a pas vu
@@ -1015,6 +1035,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('POST', { op: 'commande', commande: 1, statut: 'expediee', suivi: { numero: 'LP123FR', transporteur: 'La Poste', url: 'javascript:alert(1)' } });
   egal([r.code, r.d.email, r.d.commande.suivi.url], [200, 'envoyé', ''], 'expédiée : le client est prévenu, un lien douteux est retiré');
   vrai(/LP123FR/.test(MAILS[MAILS.length - 1].raw), 'l\'email d\'expédition porte le suivi');
+  vrai(/LP123FR/.test(MAILS[MAILS.length - 1].o.html) && /<h1[^>]*>Votre commande LUM-1001 est partie<\/h1>/.test(MAILS[MAILS.length - 1].o.html) && !/javascript:/.test(MAILS[MAILS.length - 1].o.html) && !/Suivre le colis/.test(MAILS[MAILS.length - 1].o.html), 'et sa version HTML a le numéro de suivi ; le lien douteux n\'y est pas, donc pas de bouton « Suivre le colis »');
   vrai(new RegExp('^Message-ID: <cpt\\.' + id + '\\.c1\\.[a-f0-9]{12}@', 'mi').test(MAILS[MAILS.length - 1].raw) && !/^Reply-To:/mi.test(MAILS[MAILS.length - 1].raw) && !/^Reply-To:/mi.test(MAILS[0].raw),
     'les emails de commande portent la commande dans leur identifiant et n\'envoient pas la réponse ailleurs : elle revient à Alma');
   r = await client({ op: 'suivi', boutique: 'lumo', email: 'camille@exemple.fr', numero: 'LUM-1001' });
@@ -1368,6 +1389,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([t.expediees, cm.statut, cm.appro.etat, cm.suivi, !!exp, exp && /LX123456789FR/.test(exp.o.text) && /laposte\.fr/.test(exp.o.text), /Email d'expédition : envoyé/.test(JSON.stringify(cm.journal))],
       [1, 'expediee', 'expediee', { numero: 'LX123456789FR', transporteur: 'Colissimo', url: 'https://www.laposte.fr/outils/suivre-vos-envois?code=LX123456789FR' }, true, true, true],
       'CJ donne le numéro de colis : la commande passe en expédiée, le client reçoit le suivi par email');
+    vrai(/<a href="https:\/\/www\.laposte\.fr\/outils\/suivre-vos-envois\?code=LX123456789FR"[^>]*>Suivre le colis<\/a>/.test(exp.o.html) && exp.o.html.split('suivre-vos-envois?code=LX123456789FR').length === 2, 'en HTML : le bouton « Suivre le colis » mène au transporteur, et l\'adresse n\'est pas répétée en clair');
     t = await AP.tick(db, Date.now() + 240000);
     egal([t.expediees, MAILS.filter((m) => m.o.to === 'bruno@exemple.fr' && /est partie/.test(m.o.subject)).length], [0, 1], 'vue il y a moins de 45 minutes : pas de second regard, pas de second email');
     cj2.statut = 'DELIVERED';
@@ -1632,6 +1654,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       const mR = MAILS[MAILS.length - 1];
       egal([r.code, r.d.prevenus, MAILS.length - avantR, mR.o.to, mR.o.subject, mR.o.transactionnel, /^From: "?Lumo"? <boutiques@novalem\.test>/m.test(mR.raw), new RegExp('^Message-ID: <cpt\\.' + id + '\\.c' + x2.id + '\\.[a-f0-9]{12}@', 'mi').test(mR.raw), /^Reply-To:/mi.test(mR.raw), /List-Unsubscribe/i.test(mR.raw)],
         [200, 1, 1, x2c.client.email, 'Votre commande ' + x2.numero + ' a pris du retard', true, true, true, false, false], 'le clic : un email au client en retard, au nom de la boutique, dont la réponse revient à Alma ; la commande dans les temps ne reçoit rien');
+      vrai(/<h1[^>]*>Votre commande .* a pris du retard<\/h1>/.test(mR.o.html) && />Voir où en est ma commande<\/a>/.test(mR.o.html) && /annulation de votre commande et son remboursement/.test(mR.o.html), 'sa version HTML dit la même chose, avec le bouton vers le suivi');
       let apR = await db.one('hq_commandes', { eq: { id: x2.id } });
       vrai(!!apR.retard_prevenu_le && /^Client prévenu du retard/.test(apR.journal[0].quoi) && CMDR.retardPrevenu(apR), 'la commande garde la date de l\'email, et son journal le dit');
       r = await api('POST', { op: 'retard_prevenir', commandes: [x2.id] });
@@ -1739,6 +1762,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([MAILS.length - nM, m1.o.to, m1.o.subject, m1.o.transactionnel, /Nous venons de vous rembourser 10,00 € pour votre commande .*, sur les .* € payés\./.test(m1.o.text), /sous 5 à 10 jours ouvrés, selon votre banque/.test(m1.o.text), /moyen de paiement utilisé à la commande/.test(m1.o.text), /\n\nLumo$/.test(m1.o.text), /[—–]/.test(m1.o.text), new RegExp('^Message-ID: <cpt\\.' + id + '\\.c' + a.id + '\\.', 'mi').test(m1.raw)],
       [1, 'olga@exemple.fr', 'Votre remboursement de 10,00 € (commande ' + a.numero + ')', true, true, true, true, true, false, true], 'le client est prévenu : le montant, sur combien, où revient l\'argent, sous quel délai ; sa réponse revient à Alma');
     vrai(/^Remboursement partiel : 10,00 € rendus par Stripe · Geste : colis abîmé$/.test((await cmdDe(a.id)).journal[0].quoi), 'le journal de la commande le note, avec le motif');
+    vrai(/<h1[^>]*>Votre remboursement est parti<\/h1>/.test(m1.o.html) && /10,00\s€/.test(m1.o.html.replace(/&nbsp;/g, ' ')) && /5 à 10 jours ouvrés/.test(m1.o.html) && !/<a /.test(m1.o.html), 'sa version HTML : le montant, le délai, aucun lien à cliquer');
     // la marge : un remboursement partiel sort du chiffre, les frais et le fournisseur restent
     let mg = PI.margeCommande(await cmdDe(a.id), bq, { tva: 'franchise' });
     egal([mg.ca, mg.rendu, mg.remboursee, mg.paiement], [Math.round((Number(a.montant) - 10) * 100) / 100, 10, false, Math.round((Number(a.montant) * 0.015 + 0.25) * 100) / 100], 'la marge compte ce qui a été rendu ; les frais de paiement restent ceux du paiement d\'origine');
@@ -1891,6 +1915,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const accuse = MAILS.slice(nMails).find((m) => m.o.subject === 'Accusé de réception de votre rétractation (commande LUM-1001)');
   vrai(accuse && accuse.o.to === 'camille@exemple.fr' && accuse.o.transactionnel && /Votre déclaration/.test(accuse.o.text) && /- Nom : Camille Martin/.test(accuse.o.text) && /- Commande : LUM-1001/.test(accuse.o.text) && /je renvoie la noire/.test(accuse.o.text) && /- Envoyée le .+ \(heure de Paris\)/.test(accuse.o.text), 'l\'accusé de réception : le contenu de la déclaration, sa date et son heure');
   vrai(!/[—–]/.test(accuse.o.text) && /adresse de retour/.test(accuse.o.text) && /https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/cgv\//.test(accuse.o.text), 'sans tiret long, avec la suite et les conditions');
+  vrai(/<h1[^>]*>Votre rétractation est bien reçue<\/h1>/.test(accuse.o.html) && /Votre déclaration<\/p>/.test(accuse.o.html) && />Camille Martin<\/td>/.test(accuse.o.html) && />LUM-1001<\/td>/.test(accuse.o.html) && /je renvoie la noire/.test(accuse.o.html) && /href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\/cgv\/"/.test(accuse.o.html), 'l\'accusé en HTML reprend la déclaration ligne par ligne, et le lien des conditions');
   const auVendeur = MAILS.slice(nMails).find((m) => /^Rétractation reçue : LUM-1001/.test(m.o.subject));
   vrai(auVendeur && auVendeur.o.to === 'contact@novalem.test' && /rembourser au plus tard le/i.test(auVendeur.o.text), 'le vendeur est prévenu, avec la date limite du remboursement');
   nMails = MAILS.length;
