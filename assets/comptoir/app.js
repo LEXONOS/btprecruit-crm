@@ -66,7 +66,35 @@
   async function demarrer() {
     try { S.etat = await lire('etat'); } catch (e) { S.etat = { connecte: false, erreur: e.message }; }
     if (S.etat.connecte && S.etat.ouvert) await charger();
+    const retour = S.etat.connecte && S.etat.ouvert ? retourLiaison() : null;
     rendre();
+    if (retour) finirLiaison(retour);
+  }
+  // Louis revient de la page où il a relié un compte chez WoopSocial : l'adresse porte ?status=…&platform=… (jamais
+  // de jeton). Ces paramètres ne servent qu'une fois : l'adresse est nettoyée, et on rouvre la boutique d'où il est
+  // parti (gardée dans cet onglet du navigateur), sur ses réseaux.
+  function retourLiaison() {
+    let q; try { q = new URLSearchParams(location.search); } catch (x) { return null; }
+    const st = q.get('status');
+    if ((st !== 'success' && st !== 'error') || !q.get('platform')) return null;
+    let garde = null;
+    try { garde = JSON.parse(sessionStorage.getItem('cpt_liaison') || 'null'); sessionStorage.removeItem('cpt_liaison'); } catch (x) { garde = null; }
+    const ok = !!garde && Number.isInteger(garde.id) && Date.now() - Number(garde.t) < 3600000 && S.d.boutiques.some((b) => b.id === garde.id);
+    history.replaceState(null, '', location.pathname + (ok ? '#/b/' + garde.id : location.hash));
+    if (ok) S.onglet = 'reseaux';
+    return { reussi: st === 'success', id: ok ? garde.id : null, reseau: ok ? String(garde.reseau || '') : null };
+  }
+  async function finirLiaison(x) {
+    if (!x.reussi) { toast('WoopSocial n\'a pas relié ce compte. Tu peux réessayer depuis l\'onglet Réseaux (son offre gratuite relie 2 comptes en tout).', 'ko'); return; }
+    if (!x.id) { toast('Compte relié chez WoopSocial. Ouvre l\'onglet Réseaux de ta boutique, puis « Actualiser ».', 'ok'); return; }
+    try {
+      const r = await agir('reseaux_retour', { id: x.id, reseau: x.reseau });
+      // La boutique s'ouvre en même temps (sa première lecture a pu partir avant que le compte soit relu) : on attend
+      // qu'elle soit affichée, puis on la relit, pour que l'écran montre bien le compte relié.
+      for (let k = 0; k < 60 && S.sel === x.id && !(S.b && S.b.id === x.id); k++) await new Promise((ok) => setTimeout(ok, 150));
+      if (S.sel === x.id) { const frais = await lire('boutique', { id: x.id }); if (S.sel === x.id) appliquer(frais.boutique, true); }
+      toast(r.relie ? (RX_COURT[x.reseau] || 'Le compte') + ' est relié, et coché pour cette boutique.' : 'Liaison faite chez WoopSocial. Si le compte n\'apparaît pas, clique « Actualiser ».', 'ok');
+    } catch (e) { toast(e.message, 'ko'); }
   }
   async function charger() { S.d = await lire('accueil'); }
   function route() {
@@ -1329,9 +1357,14 @@
       '<section class="carte-blanche" id="rg-pouls"><div class="section-tete"><h2>Le pouls des 30 derniers jours (ScrapeCreators)</h2><p class="doux">' + (m.pouls ? 'Branché, clé se terminant par ' + esc(m.pouls_fin || '') + ' : Inès part des vidéos TikTok du mois, et la tour mesure chaque produit (vidéos et vues TikTok, pubs Meta actives en France, ventes TikTok Shop). Demande, tendance et concurrence sont alors calculées, plus estimées.' : 'Branche ta clé : Inès part alors de ce qui circule vraiment depuis un mois, et la tour mesure chaque produit (vidéos et vues TikTok, pubs Meta actives en France et celles qui tiennent depuis plus d\'un mois, ventes TikTok Shop) au lieu de croire les articles.') + '</p></div>' +
       '<p class="petit doux">Sur scrapecreators.com : crée un compte (100 crédits offerts, sans carte), ouvre ton tableau de bord et copie ta clé API. Un radar complet consomme une quarantaine de crédits (10 $ les 5 000). La tour ne publie rien chez eux : elle lit des données publiques.</p>' +
       '<form data-form="pouls" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API ScrapeCreators</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API ScrapeCreators"></label><button class="btn noir" type="submit">Brancher</button>' + (m.pouls ? '<button class="btn fantome" type="button" data-action="pouls-retirer">Retirer</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche" id="rg-reseaux"><div class="section-tete"><h2>Les réseaux sociaux (upload-post)</h2><p class="doux">' + (m.uploadpost ? 'Branché, clé se terminant par ' + esc(m.uploadpost_fin || '') + ' : Yann peut publier les pubs sur tes comptes, boutique par boutique (onglet Réseaux de chaque boutique).' : 'Yann publie les pubs de tes boutiques sur TikTok, Instagram, YouTube et Facebook par upload-post : tu y relies tes comptes une fois, la tour ne voit jamais leurs mots de passe.') + '</p></div>' +
-      '<p class="petit doux">Sur upload-post.com : crée un compte, ouvre « API Keys », copie ta clé et colle-la ici (c\'est la même clé que celle du studio vidéo). Leur offre gratuite suffit pour commencer : le nombre d\'envois par mois y est limité, et un envoi du Comptoir = une pub sur tous tes réseaux à la fois.</p>' +
-      '<form data-form="uploadpost" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé upload-post</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API upload-post"></label><button class="btn noir" type="submit">Brancher</button>' + (m.uploadpost ? '<button class="btn fantome" type="button" data-action="uploadpost-retirer">Retirer</button>' : '') + '</form></section>' +
+      '<section class="carte-blanche" id="rg-reseaux"><div class="section-tete"><h2>Les réseaux sociaux</h2><p class="doux">Yann publie les pubs de tes boutiques sur TikTok, Instagram, YouTube et Facebook par un service qui relie tes comptes : la tour ne voit jamais leurs mots de passe. Un seul des deux services suffit ; chaque boutique publie par l\'un ou l\'autre (son onglet Réseaux).</p></div>' +
+      '<div class="rg-service"><h3 class="rg-nom">WoopSocial<span class="pill ' + (m.woopsocial ? 'vert' : 'contour') + '">' + (m.woopsocial ? 'Branché' : 'Pas branché') + '</span></h3>' +
+      '<p class="petit doux">' + (m.woopsocial ? 'Clé se terminant par ' + esc(m.woopsocial_fin || '') + '. Les comptes se relient dans l\'onglet Réseaux de chaque boutique, un clic par réseau.' : 'Son offre gratuite relie 2 comptes, sans plafond de publications par mois (leur page de prix, décembre 2026).') + '</p>' +
+      (m.woopsocial ? '' : PAS_WOOP) +
+      '<form data-form="woopsocial" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé API WoopSocial</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API WoopSocial"></label><button class="btn noir" type="submit">' + (m.woopsocial ? 'Remplacer' : 'Brancher') + '</button>' + (m.woopsocial ? '<button class="btn fantome" type="button" data-action="woopsocial-retirer">Retirer</button>' : '') + '</form></div>' +
+      '<div class="rg-service"><h3 class="rg-nom">upload-post<span class="pill ' + (m.uploadpost ? 'vert' : 'contour') + '">' + (m.uploadpost ? 'Branché' : 'Pas branché') + '</span></h3>' +
+      '<p class="petit doux">' + (m.uploadpost ? 'Clé se terminant par ' + esc(m.uploadpost_fin || '') + ' (la même que celle du studio vidéo). ' : 'Sur upload-post.com : crée un compte, ouvre « API Keys », copie ta clé et colle-la ici (c\'est la même clé que celle du studio vidéo). ') + 'Son offre gratuite : 10 envois par mois, sans TikTok (leur page de prix, décembre 2026) ; un envoi du Comptoir = une pub sur tous tes réseaux à la fois.</p>' +
+      '<form data-form="uploadpost" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé upload-post</span><input name="cle" type="password" autocomplete="off" placeholder="Clé API upload-post"></label><button class="btn noir" type="submit">' + (m.uploadpost ? 'Remplacer' : 'Brancher') + '</button>' + (m.uploadpost ? '<button class="btn fantome" type="button" data-action="uploadpost-retirer">Retirer</button>' : '') + '</form></div></section>' +
       '<section class="carte-blanche" id="rg-boutiques"><div class="section-tete"><h2>Les boutiques en ligne</h2><p class="doux">Elles vivent sur ' + esc(S.d.hote || 'un projet Vercel public à part (créé à la première mise en ligne)') + ', une adresse par boutique (/b/nom/). Un domaine à toi se branche dans Vercel sur ce projet.</p></div></section></div>';
   }
   async function enregistrerVendeur(f) {
@@ -1426,6 +1459,10 @@
     '<li>Dans ton compte, menu de gauche : « Apps », puis « Install App ». Dans la catégorie « Others », installe « API ».</li>' +
     '<li>Ouvre <a href="https://www.cjdropshipping.com/my.html#/authorize/API" target="_blank" rel="noopener">la page API de ton compte</a>, clique « Add API », donne un nom, choisis le type « API Key », puis « Confirm ».</li>' +
     '<li>Sur la ligne créée, clique l\'icône « Copy » de la colonne « API Key &amp; MCP Token », et colle la clé ici.</li></ol>';
+  const PAS_WOOP = '<ol class="pas"><li>Crée ton compte sur <a href="https://woopsocial.com/" target="_blank" rel="noopener">woopsocial.com</a> (l\'offre gratuite suffit).</li>' +
+    '<li>Ouvre <a href="https://app.woopsocial.com/api-access" target="_blank" rel="noopener">la page « API access » de ton compte</a>, crée une clé et copie-la.</li>' +
+    '<li>Colle-la ci-dessous, puis « Brancher ».</li>' +
+    '<li>Ouvre ensuite l\'onglet Réseaux de ta boutique : un bouton « Relier » par compte (TikTok, Instagram, YouTube, Facebook).</li></ol>';
   const PAS_CLAUDE = '<ol class="pas"><li>Ouvre <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener">la page des clés de la Console Claude</a> (« Settings », puis « API keys »).</li>' +
     '<li>Clique « Create key », donne-lui un nom, puis copie la clé tout de suite : elle ne s\'affiche qu\'une fois.</li><li>Colle-la ici.</li></ol>';
   function panneauDemarrage(e) {
@@ -1847,7 +1884,7 @@
     if (t === 'connexion') {
       const err = $('.erreur', f), b = $('button', f);
       err.hidden = true; b.disabled = true;
-      try { await agir('connexion', { identifiant: f.identifiant.value.trim(), mdp: f.mdp.value }); S.etat = await lire('etat'); if (S.etat.ouvert) await charger(); rendre(); }
+      try { await agir('connexion', { identifiant: f.identifiant.value.trim(), mdp: f.mdp.value }); S.etat = await lire('etat'); if (S.etat.ouvert) await charger(); const retour = S.etat.ouvert ? retourLiaison() : null; rendre(); if (retour) finirLiaison(retour); }
       catch (x) { err.textContent = x.message; err.hidden = false; b.disabled = false; }
       return;
     }
@@ -1924,6 +1961,24 @@
       if (!nom || !S.b) return;
       try { await agir('reseaux_creer_profil', { nom }); S.sale = false; await rxRegler({ profil: nom }, 'Profil créé : relie maintenant tes comptes'); }
       catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
+    if (t === 'woopsocial') {
+      const bt = $('button[type="submit"]', f); bt.disabled = true;
+      try {
+        const r = await agir('cle_woopsocial', { cle: f.cle.value });
+        S.d.moi.woopsocial = true; S.d.moi.woopsocial_fin = r.woopsocial_fin;
+        toast('WoopSocial branché : ' + r.comptes + ' compte' + (r.comptes > 1 ? 's' : '') + ' déjà relié' + (r.comptes > 1 ? 's' : '') + '. La suite se passe dans l\'onglet Réseaux de ta boutique.', 'ok'); rendreVue();
+      } catch (x) { toast(x.message, 'ko'); bt.disabled = false; }
+      return;
+    }
+    // un nouveau profil chez WoopSocial (un « projet » chez eux), choisi aussitôt pour cette boutique
+    if (t === 'rx-projet') {
+      const nom = f.nom.value.trim() || f.nom.placeholder;
+      if (!nom || !S.b) return;
+      const bt = $('button[type="submit"]', f); bt.disabled = true;
+      try { const r = await agir('reseaux_creer_profil', { service: 'woopsocial', nom }); S.sale = false; await rxRegler({ projet: r.cree }, 'Profil créé : relie maintenant tes comptes'); }
+      catch (x) { toast(x.message, 'ko'); bt.disabled = false; }
       return;
     }
     if (t === 'rx-texte') {
@@ -2037,6 +2092,8 @@
     }
     const t = e.target;
     if (t.matches('[data-rx-profil]')) return rxRegler({ profil: t.value || null }, t.value ? 'Profil choisi' : null);
+    if (t.matches('[data-rx-projet]')) return rxRegler({ projet: t.value || null }, t.value ? 'Profil choisi' : null);
+    if (t.matches('[data-rx-compte]')) return rxRegler({ comptes: { [t.dataset.rxCompte]: t.value || null } }, t.value ? 'Compte choisi' : null);
     if (t.matches('[data-rx-reseau]')) { const zone = t.closest('.rx-reseaux'); return rxRegler({ plateformes: $$('[data-rx-reseau]', zone).filter((x) => x.checked).map((x) => x.dataset.rxReseau) }); }
     if (t.matches('[data-rx-page]')) { const o = t.selectedOptions[0]; return rxRegler({ page_facebook: t.value ? { id: t.value, nom: o ? o.dataset.nom : '' } : null }, t.value ? 'Page choisie' : null); }
     if (t.matches('[data-rx-heure]')) return rxRegler({ heure: Number(t.value) }, 'Heure de publication : ' + t.value + ' h');
@@ -2117,6 +2174,18 @@
     }
     if (act === 'registres-annee') { a.disabled = true; return chargerRegistres(Number(a.dataset.annee)); }
     if (act === 'copier-fournisseur') { const z = $('[data-msg-fournisseur]'); try { await navigator.clipboard.writeText(z.textContent); toast('Message copié', 'ok'); } catch (x) { const sel = getSelection(), rg = document.createRange(); rg.selectNodeContents(z); sel.removeAllRanges(); sel.addRange(rg); toast('Sélectionné : copie-le avec Ctrl+C', 'ok'); } return; }
+    // depuis l'onglet Réseaux d'une boutique : aller brancher le service, dans les Réglages du Comptoir
+    if (act === 'rx-brancher') {
+      location.hash = '#/reglages';
+      let n = 0;
+      const attendre = setInterval(() => {
+        const z = document.getElementById('rg-reseaux');
+        if (!z && ++n < 40) return;
+        clearInterval(attendre);
+        if (z) { z.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); const champ = z.querySelector('input'); if (champ) champ.focus({ preventScroll: true }); }
+      }, 150);
+      return;
+    }
     // « Prêt à vendre ? » : aller au réglage (une section de la page, une boutique et son onglet, le Pilotage)
     if (act === 'pret-aller') {
       const d = a.dataset, viser = (id) => { const z = id && document.getElementById(id); if (z) { z.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); const champ = z.querySelector('input, select, button'); if (champ) champ.focus({ preventScroll: true }); } };
@@ -2179,6 +2248,11 @@
     if (act === 'stripe-retirer') { try { const r = await agir('cle_stripe_supprimer'); S.d.stripe = r.stripe; majCoquille(); rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
     if (act === 'cj-retirer') { try { await agir('cle_cj_supprimer'); S.d.moi.cj = false; rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
     if (act === 'pouls-retirer') { try { await agir('cle_pouls_supprimer'); S.d.moi.pouls = false; rendreVue(); } catch (x) { toast(x.message, 'ko'); } return; }
+    if (act === 'woopsocial-retirer') {
+      if (!(await confirmer('Débrancher WoopSocial ?', 'Yann ne pourra plus publier par WoopSocial, ni relever les chiffres des publications sorties par lui. Tes comptes restent reliés chez WoopSocial.', 'Débrancher', true))) return;
+      try { await agir('cle_woopsocial_supprimer'); S.d.moi.woopsocial = false; toast('WoopSocial débranché', 'ok'); rendreVue(); } catch (x) { toast(x.message, 'ko'); }
+      return;
+    }
     if (act === 'uploadpost-retirer') {
       if (!(await confirmer('Débrancher upload-post ?', 'Yann ne pourra plus publier sur tes réseaux, ni relever les chiffres des publications déjà sorties. Le studio vidéo utilise la même clé : il sera débranché aussi.', 'Débrancher', true))) return;
       try { await agir('cle_uploadpost_supprimer'); S.d.moi.uploadpost = false; toast('upload-post débranché', 'ok'); rendreVue(); } catch (x) { toast(x.message, 'ko'); }
@@ -2202,7 +2276,20 @@
       if (act === 'rx-editer') { S.rxEdition = a.dataset.cle; majPanneau(); const f = $('form[data-form="rx-texte"] textarea, form[data-form="rx-texte"] input'); if (f) f.focus(); return; }
       if (act === 'rx-fermer') { S.rxEdition = null; S.sale = false; majPanneau(); return; }
       if (act === 'rx-heure') return rxRegler({ heure: Number(a.dataset.heure) }, 'Heure de publication : ' + a.dataset.heure + ' h');
-      if (act === 'rx-profils') { a.disabled = true; await agir('reseaux_profils', { profil: b.reseaux.reglage.profil || '' }); const r = await lire('boutique', { id: b.id }); S.sale = false; S.b = r.boutique; majPanneau(); toast('Profils et comptes relus', 'ok'); return; }
+      if (act === 'rx-profils') { a.disabled = true; await agir('reseaux_profils', b.reseaux.service === 'woopsocial' ? { service: 'woopsocial' } : { profil: b.reseaux.reglage.profil || '' }); const r = await lire('boutique', { id: b.id }); S.sale = false; S.b = r.boutique; majPanneau(); toast('Profils et comptes relus', 'ok'); return; }
+      if (act === 'rx-service') { if (a.dataset.service === b.reseaux.service) return; return rxRegler({ service: a.dataset.service }, 'Cette boutique publie par ' + b.reseaux.noms_services[a.dataset.service]); }
+      if (act === 'rx-decocher') return rxRegler({ plateformes: b.reseaux.reglage.plateformes.filter((k) => k !== a.dataset.reseau) });
+      // relier un compte chez WoopSocial : la page du réseau s'ouvre ici, puis WoopSocial ramène au Comptoir
+      if (act === 'rx-relier') {
+        const k = a.dataset.reseau, nom = RX_COURT[k];
+        a.disabled = true;
+        const r = await agir('reseaux_connecter', { service: 'woopsocial', projet: b.reseaux.reglage.projet, reseau: k });
+        a.disabled = false;
+        if (!(await confirmer('Relier ton compte ' + nom, 'La page de connexion de ' + nom + ' s\'ouvre : tu t\'y connectes toi-même (la tour ne voit aucun mot de passe), puis tu reviens ici tout seul.' + (k === 'facebook' ? ' Facebook te fait choisir la Page à relier : il ne publie que sur une Page.' : k === 'instagram' ? ' Instagram demande un compte professionnel ou créateur.' : ''), 'Continuer'))) return;
+        try { sessionStorage.setItem('cpt_liaison', JSON.stringify({ id: b.id, reseau: k, t: Date.now() })); } catch (x) { /* sans mémoire d'onglet : le retour dira de cliquer « Actualiser » */ }
+        location.href = r.url;
+        return;
+      }
       if (act === 'rx-connecter') {
         a.disabled = true;
         const r = await agir('reseaux_connecter', { profil: b.reseaux.reglage.profil });
@@ -2455,14 +2542,12 @@
     catch (x) { return quand(d); }
   }
   const villeFuseau = (tz) => String(tz || '').split('/').pop().replace(/_/g, ' ');
-  function rxReglage(b) {
-    const rx = b.reseaux, r = rx.reglage, m = S.d.moi;
-    if (!rx.connecte) return '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3><p class="petit">Yann publie par <strong>upload-post</strong>, un service qui relie tes comptes TikTok, Instagram, YouTube et Facebook. Tu le branches une fois, dans les Réglages du Comptoir : la tour ne voit jamais les mots de passe de tes comptes.</p>' +
-      '<div class="video-actions"><a class="btn noir" href="#/reglages">Brancher upload-post</a></div><p class="petit doux">Sans lui, tout reste utilisable à la main : les textes de chaque réseau ci-dessous, et les MP4 de l\'onglet Vidéos.</p></div>';
+  // les comptes par upload-post : un profil, les comptes qu'il relie, la Page Facebook
+  function rxComptesUp(b) {
+    const rx = b.reseaux, r = rx.reglage;
     const profil = rx.profils.find((p) => p.username === r.profil) || null;
     const optionsProfil = '<option value="">Choisir…</option>' + rx.profils.map((p) => '<option value="' + esc(p.username) + '"' + (p.username === r.profil ? ' selected' : '') + '>' + esc(p.nom || p.username) + ' (' + Object.values(p.comptes).filter(Boolean).length + ' compte(s) relié(s))</option>').join('');
-    let h = '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3>' +
-      '<div class="rx-ligne"><label class="champ"><span>Profil upload-post de cette boutique</span><select data-rx-profil data-sans-sale>' + optionsProfil + '</select></label>' +
+    let h = '<div class="rx-ligne"><label class="champ"><span>Profil upload-post de cette boutique</span><select data-rx-profil data-sans-sale>' + optionsProfil + '</select></label>' +
       '<span class="video-actions"><button type="button" class="btn petit" data-action="rx-profils">Actualiser</button>' + (r.profil ? '<button type="button" class="btn petit" data-action="rx-connecter">Relier mes comptes</button>' : '') + '</span></div>' +
       '<form data-form="rx-profil" data-sans-sale class="rx-ligne petit"><label class="champ"><span>Ou un nouveau profil (un par boutique, c\'est plus propre)</span><input name="nom" placeholder="' + esc(b.slug || 'ma-boutique') + '" pattern="[A-Za-z0-9_.\\-]{3,40}" maxlength="40"></label><button type="submit" class="btn petit">Créer le profil</button></form>';
     if (profil) {
@@ -2472,12 +2557,45 @@
       }).join('') + '</div>';
       if (r.plateformes.indexOf('facebook') >= 0) h += '<label class="champ"><span>Page Facebook</span><select data-rx-page data-sans-sale><option value="">Choisir la Page…</option>' + rx.pages.map((p) => '<option value="' + esc(p.id) + '" data-nom="' + esc(p.nom) + '"' + (r.page_facebook && r.page_facebook.id === p.id ? ' selected' : '') + '>' + esc(p.nom) + (p.abonnes != null ? ' (' + milliers(p.abonnes) + ' abonnés)' : '') + '</option>').join('') + '</select><small>Meta ne publie que sur une Page, jamais sur un profil personnel.' + (rx.pages.length ? '' : ' Aucune Page trouvée : relie le compte Facebook qui gère la Page, puis « Actualiser ».') + '</small></label>';
     } else if (rx.profils.length === 0) h += '<p class="petit doux">Aucun profil pour l\'instant : crée-en un, puis « Relier mes comptes ».</p>';
-    h += '<div class="rx-ligne"><label class="champ"><span>Heure de publication</span><select data-rx-heure data-sans-sale>' + Array.from({ length: 18 }, (_, k) => k + 6).map((x) => '<option value="' + x + '"' + (x === r.heure ? ' selected' : '') + '>' + x + ' h</option>').join('') + '</select><small>Heure de ' + esc(villeFuseau(r.fuseau)) + ', le pays de tes clients. Une pub par jour.</small></label></div>' +
+    return h;
+  }
+  // les comptes par WoopSocial : un profil (un « projet » chez eux), puis chaque réseau se relie d'un clic
+  function rxComptesWoop(b) {
+    const rx = b.reseaux, r = rx.reglage, w = rx.woop || { projets: [], comptes: {} };
+    const projet = w.projets.find((p) => p.id === r.projet) || null;
+    const relies = (p, k) => (p.comptes[k] || []).filter((a) => a.relie);
+    const combien = (p) => { const n = Object.keys(rx.noms).reduce((t, k) => t + relies(p, k).length, 0); return n + (n > 1 ? ' comptes reliés' : ' compte relié'); };
+    let h = '<div class="rx-ligne"><label class="champ"><span>Profil WoopSocial de cette boutique</span><select data-rx-projet data-sans-sale><option value="">Choisir…</option>' + w.projets.map((p) => '<option value="' + esc(p.id) + '"' + (p.id === r.projet ? ' selected' : '') + '>' + esc(p.nom) + ' (' + combien(p) + ')</option>').join('') + '</select></label>' +
+      '<span class="video-actions"><button type="button" class="btn petit" data-action="rx-profils">Actualiser</button></span></div>';
+    // (créer un profil ne se propose que tant que la boutique n'a pas le sien : un profil par marque)
+    if (!projet) return h + '<form data-form="rx-projet" data-sans-sale class="rx-ligne petit"><label class="champ"><span>' + (w.projets.length ? 'Ou un nouveau profil, rien que pour cette marque' : 'Aucun profil chez WoopSocial pour l\'instant : crée celui de cette boutique') + '</span><input name="nom" placeholder="' + esc(b.nom || 'Ma boutique') + '" maxlength="60"></label><button type="submit" class="btn petit">Créer le profil</button></form>';
+    h += '<div class="rx-reseaux">' + Object.keys(rx.noms).map((k) => {
+      const tous = projet.comptes[k] || [], la = relies(projet, k), cpt = tous.find((a) => a.id === w.comptes[k]) || null, coche = r.plateformes.indexOf(k) >= 0;
+      if (!la.length) return '<div class="rx-reseau sans"><span><strong>' + esc(rx.noms[k]) + '</strong><br><span class="petit ' + (tous.length ? 'rouge-texte' : 'doux') + '">' + (tous.length ? 'à reconnecter' : 'pas relié') + '</span></span><span class="video-actions">' + (coche ? '<button type="button" class="mini" data-action="rx-decocher" data-reseau="' + k + '">Décocher</button>' : '') + '<button type="button" class="mini fort" data-action="rx-relier" data-reseau="' + k + '">Relier</button></span></div>';
+      return '<label class="rx-reseau"><input type="checkbox" data-sans-sale data-rx-reseau="' + k + '"' + (coche ? ' checked' : '') + '><span><strong>' + esc(rx.noms[k]) + '</strong><br><span class="doux petit">' + (cpt ? esc(cpt.pseudo || 'compte relié') : 'choisis le compte ci-dessous') + '</span></span></label>';
+    }).join('') + '</div>';
+    // plusieurs comptes d'un même réseau dans ce profil : lequel publie pour cette boutique
+    Object.keys(rx.noms).forEach((k) => {
+      const la = relies(projet, k);
+      if (la.length > 1) h += '<label class="champ"><span>Compte ' + esc(RX_COURT[k]) + ' de cette boutique</span><select data-rx-compte="' + k + '" data-sans-sale><option value="">Choisir…</option>' + la.map((a) => '<option value="' + esc(a.id) + '"' + (a.id === w.comptes[k] ? ' selected' : '') + '>' + esc(a.pseudo || a.id) + '</option>').join('') + '</select></label>';
+    });
+    return h + '<p class="petit doux">Chaque compte se relie sur la page du réseau lui-même : la tour ne voit aucun mot de passe. Instagram demande un compte professionnel ou créateur ; Facebook publie sur une Page. L\'offre gratuite de WoopSocial relie 2 comptes en tout.</p>';
+  }
+  function rxReglage(b) {
+    const rx = b.reseaux, r = rx.reglage, sv = rx.service, nomSv = rx.noms_services[sv];
+    // aucun service branché : l'invitation
+    if (!rx.services.woopsocial && !rx.services.uploadpost) return '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3><p class="petit">Yann publie par un service qui relie tes comptes TikTok, Instagram, YouTube et Facebook : <strong>WoopSocial</strong> (gratuit pour 2 comptes) ou upload-post. Tu le branches une fois, dans les Réglages du Comptoir : la tour ne voit jamais les mots de passe de tes comptes.</p>' +
+      '<div class="video-actions"><button type="button" class="btn noir" data-action="rx-brancher">Brancher WoopSocial</button></div><p class="petit doux">Sans lui, tout reste utilisable à la main : les textes de chaque réseau ci-dessous, et les MP4 de l\'onglet Vidéos.</p></div>';
+    // le choix du service, quand les deux sont branchés (ou quand celui de cette boutique ne l'est plus)
+    const choix = (rx.services.woopsocial && rx.services.uploadpost) || !rx.connecte
+      ? '<div class="rx-service"><span class="petit doux">Cette boutique publie par</span><span class="segments" role="group" aria-label="Service de publication">' + ['woopsocial', 'uploadpost'].filter((k) => rx.services[k] || k === sv).map((k) => '<button type="button" class="seg' + (k === sv ? ' actif' : '') + '" data-action="rx-service" data-service="' + k + '" aria-pressed="' + (k === sv) + '">' + esc(rx.noms_services[k]) + '</button>').join('') + '</span></div>' : '';
+    if (!rx.connecte) return '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3>' + choix + '<p class="petit rouge-texte">' + esc(nomSv) + ' n\'est plus branché : rebranche-le dans les <a href="#/reglages">Réglages</a>, ou fais publier cette boutique par l\'autre service.</p></div>';
+    return '<div class="rx-bloc"><h3 class="titre-bloc">Où publier</h3>' + choix + (sv === 'woopsocial' ? rxComptesWoop(b) : rxComptesUp(b)) +
+      '<div class="rx-ligne"><label class="champ"><span>Heure de publication</span><select data-rx-heure data-sans-sale>' + Array.from({ length: 18 }, (_, k) => k + 6).map((x) => '<option value="' + x + '"' + (x === r.heure ? ' selected' : '') + '>' + x + ' h</option>').join('') + '</select><small>Heure de ' + esc(villeFuseau(r.fuseau)) + ', le pays de tes clients. Une pub par jour.</small></label></div>' +
       (rx.meilleure_heure ? '<p class="petit">Chez toi, les publications de <strong>' + rx.meilleure_heure.heure + ' h</strong> font mieux (' + milliers(rx.meilleure_heure.vues) + ' vues en moyenne sur ' + rx.meilleure_heure.sorties + ' sorties). <button type="button" class="mini" data-action="rx-heure" data-heure="' + rx.meilleure_heure.heure + '">Passer à ' + rx.meilleure_heure.heure + ' h</button></p>' : '') +
-      '<label class="interrupteur"><input type="checkbox" data-sans-sale data-rx-ia' + (r.etiquette_ia ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Poser l\'étiquette « fait avec l\'IA » (la voix est une voix de synthèse : les réseaux le demandent)</span></label>' +
+      '<label class="interrupteur"><input type="checkbox" data-sans-sale data-rx-ia' + (r.etiquette_ia ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>' + (sv === 'woopsocial' ? 'Poser l\'étiquette « fait avec l\'IA » sur TikTok et Instagram (la voix est une voix de synthèse ; WoopSocial ne la transmet pas à YouTube ni à Facebook)' : 'Poser l\'étiquette « fait avec l\'IA » (la voix est une voix de synthèse : les réseaux le demandent)') + '</span></label>' +
       '<label class="interrupteur"><input type="checkbox" data-sans-sale data-rx-auto' + (r.auto ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Programmer chaque nouvelle série sans attendre mon clic</span></label>' +
-      (rx.forfait ? '<p class="petit doux">upload-post : forfait ' + esc(rx.forfait.plan || '?') + (rx.forfait.limite != null ? ', limite ' + esc(rx.forfait.limite) : '') + '. Un envoi par pub, tous réseaux ensemble.</p>' : '') + '</div>';
-    return h + (m.uploadpost ? '' : '');
+      (sv === 'uploadpost' && rx.forfait ? '<p class="petit doux">upload-post : forfait ' + esc(rx.forfait.plan || '?') + (rx.forfait.limite != null ? ', limite ' + esc(rx.forfait.limite) : '') + '. Un envoi par pub, tous réseaux ensemble.</p>' : '') + '</div>';
   }
   function rxTexte(b, p, k) {
     const rx = b.reseaux, t = p.textes[k], pret = p.pret[k], lim = rx.limites[k], cle = p.cle + ':' + k;
@@ -2508,7 +2626,7 @@
     const lignes = p.reseaux.map((k) => {
       const res = (p.resultats || {})[k], st = (p.stats || {})[k];
       const chiffres = st ? [st.vues != null ? milliers(st.vues) + ' vues' : null, st.likes != null ? milliers(st.likes) + ' j\'aime' : null, st.commentaires != null ? milliers(st.commentaires) + ' com.' : null, st.partages != null ? milliers(st.partages) + ' partages' : null, st.enregistrements ? milliers(st.enregistrements) + ' enreg.' : null].filter(Boolean).join(' · ') : '';
-      return '<li><span class="rx-nom">' + esc(RX_COURT[k]) + '</span>' + (res ? (res.ok ? (res.lien ? '<a href="' + esc(res.lien) + '" target="_blank" rel="noopener">Voir la publication</a>' : '<span class="doux">publiée</span>') + (chiffres ? '<span class="rx-chiffres">' + esc(chiffres) + '</span>' : (p.publie_le ? '<span class="doux petit">chiffres une heure après la sortie</span>' : '')) : '<span class="rouge-texte">' + esc(res.message || 'refusée') + '</span>') : '<span class="doux">' + (p.etat === 'envoi' ? 'en route…' : p.etat === 'programmee' ? 'en attente' : '') + '</span>') + '</li>';
+      return '<li><span class="rx-nom">' + esc(RX_COURT[k]) + '</span>' + (res ? (res.ok ? (res.lien ? '<a href="' + esc(res.lien) + '" target="_blank" rel="noopener">Voir la publication</a>' : '<span class="doux">publiée</span>') + (chiffres ? '<span class="rx-chiffres">' + esc(chiffres) + '</span>' : (p.publie_le ? '<span class="doux petit">' + (p.service === 'woopsocial' ? 'chiffres dans la journée (WoopSocial les relève une fois par jour)' : 'chiffres une heure après la sortie') + '</span>' : '')) : '<span class="rouge-texte">' + esc(res.message || 'refusée') + '</span>') : '<span class="doux">' + (p.etat === 'envoi' ? 'en route…' : p.etat === 'programmee' ? 'en attente' : '') + '</span>') + '</li>';
     }).join('');
     return '<article class="rx-post"><div class="rx-post-tete"><span class="pill ' + RX_COULEUR[p.etat] + '">' + esc(RX_ETAT[p.etat] || p.etat) + '</span><strong>' + esc(pub ? pub.nom : p.nom || 'Pub ' + p.pub) + '</strong><span class="doux petit">' + esc(quandFuseau(p.prevu_le, tz)) + ' (heure de ' + esc(villeFuseau(tz)) + ')' + (p.par === 'yann' ? ' · programmée par Yann' : '') + '</span>' +
       (p.etat === 'programmee' ? '<button type="button" class="mini" data-action="rx-annuler" data-post="' + esc(p.id) + '">Annuler</button>' : '') + '</div>' +
@@ -2520,7 +2638,7 @@
     const tz = rx.reglage.fuseau;
     let h = '<div class="reseaux"><p class="surtitre">Les réseaux</p><p class="petit doux">Yann écrit le texte de chaque réseau, publie les pubs de Kenza à la bonne heure et relève leurs chiffres. Rien ne part sans ton clic, sauf si tu allumes le mode automatique.</p>';
     if (!rx.pubs.length) return h + '<div class="vide"><p>Aucune pub montée pour l\'instant : prépare-les dans l\'onglet Vidéos, Yann prend le relais ensuite.</p></div>' + rxReglage(b) + '</div>';
-    if (rx.en_cours) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Yann</strong> publie : l\'envoi part chez upload-post, puis chaque réseau confirme (une à trois minutes).</p></div>';
+    if (rx.en_cours) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Yann</strong> publie : l\'envoi part chez ' + esc(rx.noms_services[rx.service]) + ', puis chaque réseau confirme (une à trois minutes).</p></div>';
     h += rxReglage(b);
     // le calendrier que Yann propose, et le clic de Louis
     const sansTextes = rx.pubs.some((p) => !p.textes);
