@@ -41,6 +41,7 @@ const AV = require('../lib/comptoir/avis');
 const RS = require('../lib/comptoir/retour-stock');
 const VS = require('../lib/comptoir/visite');
 const RL = require('../lib/comptoir/releve');
+const RG = require('../lib/comptoir/registres');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -302,6 +303,21 @@ async function lecture(req, res, db, q) {
     const bilan = await PI.bilan(db, c, { jours: Number(q.jours) || 30, vendeur, fuseau });
     const alertes = await PI.alertes(db, c, { vendeur, fuseau, bilan });
     return json(res, 200, { bilan, alertes, aujourdhui: PI.jourDe(Date.now(), fuseau), point_matin: (c.reglages || {}).comptoir_point_matin !== false, retard_auto: (c.reglages || {}).comptoir_retard_auto === true, boite: MAIL.branchee() });
+  }
+  // Les registres du micro-entrepreneur : le résumé de l'année mois par mois, et les deux fichiers (livre des
+  // recettes, registre des achats) pour une année ou un mois
+  if (q.op === 'registres' || q.op === 'registre') {
+    const fuseau = C.reglagesDe(c).fuseau, annee = q.annee || new Date().getFullYear();
+    try {
+      if (q.op === 'registres') return json(res, 200, { registres: await RG.resume(db, c, { annee, fuseau }), annees: Array.from({ length: 3 }, (x, k) => new Date().getFullYear() - k) });
+      const achats = q.quoi === 'achats', vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
+      const r = achats ? await RG.achats(db, c, { annee, mois: q.mois, fuseau }) : await RG.recettes(db, c, { annee, mois: q.mois, fuseau });
+      res.statusCode = 200;
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', 'attachment; filename="' + (achats ? 'registre-des-achats-' : 'livre-des-recettes-') + r.periode.prefixe + '.csv"');
+      res.setHeader('Cache-Control', 'no-store');
+      return res.end(achats ? RG.csvAchats(vendeur, r) : RG.csvRecettes(vendeur, r));
+    } catch (x) { return json(res, 400, { erreur: court(x && x.message, 200) }); }
   }
   // Les messages des clients, rangés en fils (un client, une boutique, une conversation) : ceux qui attendent d'abord
   if (q.op === 'messages') {

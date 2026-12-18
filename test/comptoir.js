@@ -2493,6 +2493,73 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     for (const x of [a1, a2, a3, a4]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 } }, { eq: { id: x.id } });
   }
 
+  /* 6 decies. Les registres du micro-entrepreneur : le livre des recettes (encaissements, remboursements, paiements
+     repris par une banque) et le registre des achats (commandes payées au fournisseur), en fichiers pour le tableur */
+  {
+    const RG = require('../lib/comptoir/registres');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const acheter = async (qui) => {
+      const avant = ST.sessions.size;
+      const rc = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Noir' } }] }, '95.8.8.8');
+      egal([rc.code, ST.sessions.size - avant], [200, 1], 'un achat de plus pour l\'essai des registres (' + qui.nom + ')');
+      const sid = Array.from(ST.sessions.keys()).pop();
+      payer(sid, qui);
+      await client({ op: 'confirmer', boutique: 'lumo', session: sid }, '95.8.8.8');
+      await db.update('hq_commandes', { test: false }, { eq: { session: sid } });
+      return db.one('hq_commandes', { eq: { session: sid } });
+    };
+    const auj = new Date(), an = Number(auj.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }).slice(0, 4)), mo = Number(auj.toLocaleDateString('sv-SE', { timeZone: 'Europe/Paris' }).slice(5, 7));
+    egal([RG.periode(2026, 12).prefixe, RG.periode(2026, 12).nom, RG.periode('2026').prefixe, RG.periode(2026).nom, (() => { try { RG.periode(1999); } catch (e) { return e.message; } })(), (() => { try { RG.periode(2026, 13); } catch (e) { return e.message; } })()],
+      ['2026-12', 'décembre 2026', '2026', 'année 2026', 'Année illisible.', 'Mois illisible.'], 'la période : une année, ou un mois de cette année');
+    // quatre commandes : une simple, une remboursée en partie chez Stripe, une marquée remboursée à la main, une reprise par la banque
+    const b1 = await acheter({ email: 'ana@exemple.fr', nom: '=HYPERLINK("http://x";"Ana")' });
+    const b2 = await acheter({ email: 'bob@exemple.fr', nom: 'Bob Morin' });
+    const b3 = await acheter({ email: 'cleo@exemple.fr', nom: 'Cléo Faure' });
+    const b4 = await acheter({ email: 'dan@exemple.fr', nom: 'Dan Roche' });
+    const b5 = await acheter({ email: 'eve@exemple.fr', nom: 'Eve Test' });
+    egal((await api('POST', { op: 'remboursement_faire', commande: b2.id, centimes: 500, reste_vu: Math.round(Number(b2.montant) * 100), prevenir: false })).code, 200, 'un remboursement partiel de 5 € chez Stripe');
+    await db.update('hq_commandes', { statut: 'remboursee' }, { eq: { id: b3.id } });
+    await db.update('hq_commandes', { statut: 'livree', paiement: { pi: 'pi_x', lu_le: new Date().toISOString(), essais: 12, litige: { id: 'du_r', statut: 'lost', motif: 'fraudulent', centimes: Math.round(Number(b4.montant) * 100), devise: 'eur', cree_le: new Date().toISOString(), net_centimes: -Math.round(Number(b4.montant) * 100) - 2000, dit: { ouvert: 'x', issue: 'x' } } } }, { eq: { id: b4.id } });
+    await db.update('hq_commandes', { test: true }, { eq: { id: b5.id } });
+    // les achats : b1 payée chez CJ, b2 commandée à la main avec son coût, b3 en bac à sable (rien de payé)
+    const il = new Date().toISOString();
+    await db.update('hq_commandes', { appro: { fournisseur: 'cj', etat: 'payee', cj: { orderId: 'CJ900', numero: 'CPT' + id + '-' + b1.numero }, cout: { usd: 7.3, eur: 6.72, taux: 0.92, le: il } } }, { eq: { id: b1.id } });
+    await db.update('hq_commandes', { appro: { fournisseur: 'manuel', etat: 'commandee', reference: null, cout: { eur: 8.5, le: il }, par: 'louis' } }, { eq: { id: b2.id } });
+    await db.update('hq_commandes', { appro: { fournisseur: 'cj', etat: 'payee', cj: { orderId: 'CJ901', numero: 'X', bac_a_sable: true }, cout: { usd: 7.3, eur: 6.72, taux: 0.92, le: il } } }, { eq: { id: b3.id } });
+    const rc = await RG.recettes(db, cL, { annee: an, mois: mo });
+    const de = (x) => rc.lignes.filter((l) => l.ref === x.numero).map((l) => [l.montant, l.mode, l.note ? 1 : 0, /^Vente de marchandises : /.test(l.nature) ? 'vente' : /^Remboursement/.test(l.nature) ? 'remboursement' : /^Paiement repris par la banque \(litige perdu\)/.test(l.nature) ? 'litige' : '?']);
+    egal([de(b1), de(b2), de(b3), de(b4), de(b5)],
+      [[[Number(b1.montant), 'Carte bancaire (Stripe)', 0, 'vente']], [[Number(b2.montant), 'Carte bancaire (Stripe)', 0, 'vente'], [-5, 'Carte bancaire (Stripe)', 0, 'remboursement']], [[Number(b3.montant), 'Carte bancaire (Stripe)', 0, 'vente'], [-Number(b3.montant), 'À préciser', 1, 'remboursement']], [[Number(b4.montant), 'Carte bancaire (Stripe)', 0, 'vente'], [-Number(b4.montant), 'Carte bancaire (Stripe)', 0, 'litige']], []],
+      'le livre des recettes : chaque encaissement ; le remboursement Stripe à son montant ; le remboursement noté à la main, signalé ; le paiement repris par la banque ; jamais une commande d\'essai');
+    const tri = rc.lignes.map((l) => l.le), somme = (f) => Math.round(rc.lignes.filter(f).reduce((t, l) => t + l.montant, 0) * 100) / 100;
+    egal([JSON.stringify(tri) === JSON.stringify(tri.slice().sort()), rc.encaisse, rc.rendu, rc.net, rc.a_verifier >= 1], [true, somme((l) => l.montant > 0), -somme((l) => l.montant < 0), Math.round((rc.encaisse - rc.rendu) * 100) / 100, true], 'dans l\'ordre des dates, avec l\'encaissé, le remboursé et le net de la période');
+    // une commande payée le 30 novembre à 23 h 30 en temps universel est du 1er décembre à Paris
+    egal([(await RG.recettes({ select: async () => [{ id: 1, numero: 'LUM-1', created_at: '2026-11-30T23:30:00Z', montant: 10, client: { nom: 'A' }, lignes: [] }] }, cL, { annee: 2026, mois: 12 })).lignes.length, (await RG.recettes({ select: async () => [{ id: 1, numero: 'LUM-1', created_at: '2026-11-30T23:30:00Z', montant: 10, client: { nom: 'A' }, lignes: [] }] }, cL, { annee: 2026, mois: 11 })).lignes.length], [1, 0], 'le mois se compte à l\'heure de Paris');
+    const ac = await RG.achats(db, cL, { annee: an, mois: mo });
+    const ach = (x) => ac.lignes.filter((l) => new RegExp('commande client ' + x.numero + '\\)$').test(l.nature)).map((l) => [l.ref, l.fournisseur, l.montant, l.devise, l.mode, l.note ? 1 : 0]);
+    egal([ach(b1), ach(b2), ach(b3)], [[['CPT' + id + '-' + b1.numero, 'CJ Dropshipping', 6.72, '7,30 USD au taux 0,92', 'Solde du compte CJ', 0]], [[b2.numero, 'Fournisseur (commande passée à la main)', 8.5, '', 'À préciser', 1]], []], 'le registre des achats : la commande payée chez CJ (en euros, avec son montant d\'origine), la commande passée à la main (à préciser), jamais un essai en bac à sable');
+    // les fichiers : lisibles par un tableur français, sans formule cachée
+    const vendeurR = await PUB.vendeurDe(db, cL);
+    const f1 = RG.csvRecettes(vendeurR, rc), l1 = f1.split('\r\n');
+    egal([f1.charCodeAt(0), l1[0].replace(/^\ufeff/, ''), /^Entreprise;.+;SIRET;\d{14}$/.test(l1[1]), /^Établi le;.+;Lignes;\d+;Empreinte des lignes \(SHA-256\);[0-9a-f]{64}$/.test(l1[2]), l1[4], l1.some((x) => x.indexOf(';' + b2.numero + ';Bob Morin;Remboursement de la commande ' + b2.numero + ';-5,00;Carte bancaire (Stripe);') > 0), l1.some((x) => /;"'=HYPERLINK\(""http:\/\/x"";""Ana""\)";/.test(x)), l1.some((x) => /^;;;Net de la période;-?\d+,\d{2}$/.test(x))],
+      [0xfeff, 'Livre des recettes;' + RG.MOIS[mo - 1] + ' ' + an, true, true, 'Date d\'encaissement;Référence;Client;Nature;Montant (EUR);Mode d\'encaissement;À vérifier', true, true, true], 'le fichier des recettes : l\'entreprise et son SIRET, la date, une empreinte, des colonnes en français, la virgule décimale, et un nom de client qui ressemble à une formule est neutralisé');
+    egal([RG.cellule('=1+1'), RG.cellule('-5,00'), RG.cellule('+33 6'), RG.cellule('@x'), RG.cellule('a;b'), RG.cellule('dit "oui"'), RG.cellule('ligne\nsuivante')], ['\'=1+1', '-5,00', '\'+33 6', '\'@x', '"a;b"', '"dit ""oui"""', 'ligne suivante'], 'une cellule : pas de formule, un montant négatif reste un nombre, les points-virgules et les guillemets sont protégés');
+    // la page Pilotage : le résumé de l'année, mois par mois, et les fichiers à télécharger
+    r = await api('GET', { op: 'registres', annee: an });
+    const moisR = r.d.registres.mois[mo - 1];
+    egal([r.code, r.d.registres.annee, r.d.registres.mois.length, moisR.encaisse, moisR.rendu, moisR.net, moisR.achats, r.d.annees[0]], [200, an, 12, rc.encaisse, rc.rendu, rc.net, ac.total, new Date().getFullYear()], 'le résumé de l\'année : douze mois, les mêmes chiffres que les fichiers');
+    r = await api('GET', { op: 'registre', quoi: 'recettes', annee: an, mois: mo });
+    const r2a = await api('GET', { op: 'registre', quoi: 'achats', annee: an });
+    egal([r.code, r.entetes['content-type'], r.entetes['content-disposition'], /^\ufeffLivre des recettes;/.test(r.txt), r2a.entetes['content-disposition'], /^\ufeffRegistre des achats;année /.test(r2a.txt), /;CJ Dropshipping;Achat de marchandises : .+;6,72;7,30 USD au taux 0,92;Solde du compte CJ;/.test(r2a.txt), (await api('GET', { op: 'registre', quoi: 'recettes', annee: 'abc' })).code],
+      [200, 'text/csv; charset=utf-8', 'attachment; filename="livre-des-recettes-' + an + '-' + String(mo).padStart(2, '0') + '.csv"', true, 'attachment; filename="registre-des-achats-' + an + '.csv"', true, true, 400], 'les deux fichiers se téléchargent (le mois ou l\'année) ; une année illisible est refusée');
+    const cookieR = COOKIE;
+    await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
+    r = await api('GET', { op: 'registres', annee: an });
+    egal([r.code, r.d.registres.encaisse, (await api('GET', { op: 'registre', quoi: 'recettes', annee: an })).txt.indexOf(b1.numero)], [200, 0, -1], 'un autre compte ne voit que ses propres registres');
+    COOKIE = cookieR;
+    for (const x of [b1, b2, b3, b4, b5]) await db.update('hq_commandes', { statut: 'livree', paiement: { lu_le: new Date().toISOString(), essais: 12 }, appro: null }, { eq: { id: x.id } });
+  }
+
   // les essais en rafale
   let dernier;
   for (let i = 0; i < 13; i++) dernier = await client({ op: 'suivi', boutique: 'lumo', email: 'x' + i + '@exemple.fr', numero: 'LUM-1001' }, '66.6.6.6');

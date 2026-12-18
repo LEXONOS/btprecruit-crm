@@ -744,3 +744,8 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
 .sante-bande i { flex: 1 1 0; max-width: 14px; height: 7px; border-radius: 2px; background: var(--vert); }
 .sante-bande i.attention { height: 13px; background: #D9A400; }
 .sante-bande i.panne { height: 20px; background: var(--rouge); }
+
+/* Les registres (pilotage) : la ligne de l'année, sous les mois */
+.table tfoot td { border-top: 2px solid var(--ligne-2); background: var(--surface-2); }
+#pi-registres .video-actions { margin: 14px 0 6px; }
+#pi-registres .table-defile { margin-top: 10px; }

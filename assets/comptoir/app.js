@@ -1025,8 +1025,30 @@
     // commande par commande
     if (bl.commandes.length) h += '<section class="carte-blanche pi-bloc"><h2>Commande par commande</h2><div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th><th>Boutique</th><th class="droite">Ventes</th><th class="droite">Fournisseur</th><th class="droite">Paiement</th><th class="droite">Marge</th></tr></thead><tbody>' +
       bl.commandes.slice(0, S.piTout ? 80 : 15).map((x) => '<tr><td class="mono"><button type="button" class="lien" data-action="voir-commande" data-id="' + x.id + '">' + esc(x.numero) + '</button></td><td>' + esc(quand(x.le)) + '</td><td>' + esc(x.boutique) + '</td><td class="droite mono">' + (x.statut === 'remboursee' ? '<span class="pill gris">remboursée</span>' : eur(x.ca)) + '</td><td class="droite"><span class="mono">' + eur(x.fournisseur) + '</span>' + (x.reel ? '' : ' <span class="pill contour" title="Pas encore payée au fournisseur : coût prévu par le comparatif">prévu</span>') + '</td><td class="droite mono">' + eur(x.paiement) + '</td><td class="droite"><span class="mono' + (x.marge < 0 ? ' rouge-texte' : '') + '">' + eur(x.marge) + '</span>' + (x.taux != null ? '<br><span class="doux petit">' + pct1(x.taux) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>' + (bl.commandes.length > 15 && !S.piTout ? '<button type="button" class="btn petit" data-action="pi-tout">Voir les ' + bl.commandes.length + ' dernières commandes</button>' : '') + '</section>';
+    h += '<section class="carte-blanche pi-bloc" id="pi-registres">' + blocRegistres() + '</section>';
     z.innerHTML = h;
     if (t.commandes) dessinerSerie($('#pi-graphe'), serie);
+    if (!S.registres) chargerRegistres();
+  }
+  // Les registres du micro-entrepreneur : le livre des recettes et le registre des achats, tirés des commandes
+  async function chargerRegistres(annee) {
+    try { const r = await lire('registres', annee ? { annee } : {}); S.registres = r.registres; S.registresAnnees = r.annees; }
+    catch (e) { S.registres = { erreur: e.message }; }
+    const z = $('#pi-registres'); if (z) z.innerHTML = blocRegistres();
+  }
+  function blocRegistres() {
+    const r = S.registres, titre = '<div class="pi-titre"><h2>Tes registres</h2>' + (r && !r.erreur && (S.registresAnnees || []).length ? '<div class="pi-periodes" role="group" aria-label="Année">' + S.registresAnnees.map((a) => '<button type="button" class="pi-periode" data-action="registres-annee" data-annee="' + a + '" aria-pressed="' + (a === r.annee) + '">' + a + '</button>').join('') + '</div>' : '') + '</div>';
+    if (!r) return titre + '<p class="doux petit">Lecture des commandes…</p>';
+    if (r.erreur) return titre + '<p class="doux petit">' + esc(r.erreur) + '</p>';
+    const lien = (quoi, mois, texte) => '<a class="' + (mois ? 'lien' : 'btn') + '" href="' + esc(API + '?op=registre&quoi=' + quoi + '&annee=' + r.annee + (mois ? '&mois=' + mois : '')) + '" download>' + texte + '</a>';
+    const utiles = r.mois.filter((m) => m.ventes || m.rendu || m.achats_n);
+    return titre + '<p class="petit doux">Le livre des recettes (chaque encaissement, chaque remboursement) et le registre des achats (chaque commande payée au fournisseur), tirés de tes commandes. Les montants sont ceux payés par tes clients, frais de Stripe non déduits.</p>' +
+      (utiles.length ? '<div class="table-defile"><table class="table"><thead><tr><th>' + r.annee + '</th><th class="droite">Ventes</th><th class="droite">Encaissé</th><th class="droite">Remboursé</th><th class="droite">Net</th><th class="droite">Achats fournisseur</th><th>Fichiers du mois</th></tr></thead><tbody>' +
+        utiles.map((m) => '<tr><td>' + esc(m.nom.charAt(0).toUpperCase() + m.nom.slice(1)) + '</td><td class="droite mono">' + m.ventes + '</td><td class="droite mono">' + eur(m.encaisse) + '</td><td class="droite mono">' + (m.rendu ? eur(m.rendu) : '') + '</td><td class="droite mono"><strong>' + eur(m.net) + '</strong></td><td class="droite mono">' + (m.achats_n ? eur(m.achats) : '') + '</td><td>' + lien('recettes', m.mois, 'Recettes') + (m.achats_n ? ' · ' + lien('achats', m.mois, 'Achats') : '') + '</td></tr>').join('') +
+        '</tbody><tfoot><tr><td><strong>Année</strong></td><td></td><td class="droite mono">' + eur(r.encaisse) + '</td><td class="droite mono">' + (r.rendu ? eur(r.rendu) : '') + '</td><td class="droite mono"><strong>' + eur(r.net) + '</strong></td><td class="droite mono">' + (r.achats ? eur(r.achats) : '') + '</td><td></td></tr></tfoot></table></div>' : '<p class="doux">Aucun encaissement en ' + r.annee + '.</p>') +
+      '<div class="video-actions">' + lien('recettes', null, 'Livre des recettes ' + r.annee) + lien('achats', null, 'Registre des achats ' + r.annee) + '</div>' +
+      (r.a_verifier ? '<p class="petit">' + r.a_verifier + ' ligne' + (r.a_verifier > 1 ? 's sont' : ' est') + ' à vérifier : la colonne « À vérifier » du fichier dit pourquoi.</p>' : '') +
+      '<p class="petit doux">Des fichiers à ouvrir dans un tableur, à garder 10 ans avec tes pièces. Ce que le Comptoir ne connaît pas (la pub, un abonnement, une vente ou un achat faits ailleurs) est à ajouter. Ce n\'est pas un conseil comptable : fais-les relire par ton comptable.</p>';
   }
   // Le graphique : une colonne par jour, les coûts en gris à la base, la marge en vert au sommet (leur somme, les ventes)
   function dessinerSerie(z, serie) {
@@ -1501,6 +1523,7 @@
       catch (x) { const sel = window.getSelection(), r = document.createRange(); r.selectNodeContents(pre); sel.removeAllRanges(); sel.addRange(r); toast('Sélectionnées : copie-les avec Ctrl + C', 'ok'); }
       return;
     }
+    if (act === 'registres-annee') { a.disabled = true; return chargerRegistres(Number(a.dataset.annee)); }
     if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
     if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
     if (act === 'appro-payer') {
