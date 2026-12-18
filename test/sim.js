@@ -732,7 +732,9 @@ const dus = function (ids) { db.tables.hq_agents.forEach(function (a) { if (ids.
     assert.ok(/déjà demandé/.test(await exE().resilier_abonnement({ reponse_id: ab.ib.id })), 'demande répétée : rien de plus');
     assert.ok(LV.momentArret({ engagement_jusqu_au: ilYa(3) }, null).fin_periode && LV.momentArret({ engagement_jusqu_au: dans(200) }, null) === null, 'après l\'engagement : fin du mois en cours ; début inconnu : on attend de le lire chez Stripe');
     // l'arrêt arrive : le site reste à lui, l'hébergement passe à 25 € par an
-    fakes.STRIPE.abonnements[sub].status = 'canceled'; fakes.STRIPE.abonnements[sub].ended_at = ca;
+    // (chez Stripe, un abonnement arrêté porte la date où il s'est arrêté, jamais une date à venir : avec la date prévue,
+    // un mois de 31 jours la mettait à plus de 30 jours, et le lien d'hébergement n'était pas encore créé)
+    fakes.STRIPE.abonnements[sub].status = 'canceled'; fakes.STRIPE.abonnements[sub].ended_at = Math.min(ca, Math.floor(Date.now() / 1000));
     leSite(ab.s.id).live_at = ilYa(400);
     sansThrottle(); await lucas();
     sa = leSite(ab.s.id);
