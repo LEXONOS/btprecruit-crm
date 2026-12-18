@@ -35,6 +35,7 @@ const RU = require('../lib/comptoir/equipe/rushes');
 const RX = require('../lib/comptoir/equipe/reseaux');
 const SAV = require('../lib/comptoir/equipe/sav');
 const AP = require('../lib/comptoir/equipe/appro');
+const PI = require('../lib/comptoir/pilotage');
 const MAIL = require('../lib/mail');
 const UPP = require('../lib/createurs/publication');
 const G = require('../lib/studio/github');
@@ -265,6 +266,14 @@ async function lecture(req, res, db, q) {
       commandes: liste.map((x) => Object.assign({}, x, { appro: AP.publique(x), boutique: noms[x.boutique_id] || '', retractation: parCommande.has(x.id) ? { id: parCommande.get(x.id).id, statut: parCommande.get(x.id).statut, recue_le: parCommande.get(x.id).recue_le } : null })),
       retractations: rets, fournisseurs, cj: CJ.branche(c)
     });
+  }
+  // Le pilotage : le bilan réel de la période (marge par commande, par boutique, par jour) et ce qui demande Louis
+  if (q.op === 'pilotage') {
+    const vendeur = await PUB.vendeurDe(db, c).catch(() => ({}));
+    const fuseau = C.reglagesDe(c).fuseau;
+    const bilan = await PI.bilan(db, c, { jours: Number(q.jours) || 30, vendeur, fuseau });
+    const alertes = await PI.alertes(db, c, { vendeur, fuseau, bilan });
+    return json(res, 200, { bilan, alertes, aujourdhui: PI.jourDe(Date.now(), fuseau), point_matin: (c.reglages || {}).comptoir_point_matin !== false, boite: MAIL.branchee() });
   }
   // Les messages des clients, rangés en fils (un client, une boutique, une conversation) : ceux qui attendent d'abord
   if (q.op === 'messages') {
@@ -572,6 +581,11 @@ async function action(req, res, db, e) {
       return json(res, x && x.code === 'budget' ? 402 : 409, { erreur: x && (x.boite || x.cle) ? x.message : court(x.message, 300), boite: !!(x && x.boite) });
     }
   }
+  if (op === 'pilotage_point') {
+    const actif = e.actif !== false;
+    await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_point_matin: actif }), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, point_matin: actif });
+  }
   if (op === 'sav_prevenir') {
     const actif = e.actif !== false;
     await db.update('hq_createurs', { reglages: Object.assign({}, c.reglages || {}, { comptoir_sav_prevenir: actif }), updated_at: iso() }, { eq: { id: c.id } });
@@ -622,6 +636,11 @@ async function action(req, res, db, e) {
       if (x && x.code && /^fal/.test(x.code)) return json(res, 409, { erreur: x.message });
       return json(res, 409, { erreur: court(x.message, 300) });
     }
+  }
+  // La publicité dépensée pour cette boutique, un jour donné (saisie par Louis) : elle entre dans le résultat
+  if (op === 'pilotage_pub') {
+    try { const apres = await PI.noterPub(db, b, String(e.jour || ''), e.montant); return json(res, 200, { ok: true, pub: PI.pubDe(apres) }); }
+    catch (x) { return json(res, 400, { erreur: court(x.message, 200) }); }
   }
   // Sami : relier le produit à sa fiche chez le fournisseur, régler la correspondance et le mode automatique
   if (/^appro_(chercher|lier|regler|delier)$/.test(op)) {

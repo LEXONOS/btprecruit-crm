@@ -74,7 +74,7 @@
     const m = h.match(/^b\/(\d+)/);
     if (m) { S.vue = 'boutiques'; choisir(Number(m[1])); }
     else if (h === 'nouvelle') { S.vue = 'boutiques'; choisir('nouvelle'); }
-    else if (h === 'commandes' || h === 'messages' || h === 'reglages' || h === 'radar') { S.vue = h; arreterPompe(); rendreVue(); }
+    else if (h === 'commandes' || h === 'messages' || h === 'reglages' || h === 'radar' || h === 'pilotage') { S.vue = h; arreterPompe(); rendreVue(); }
     else { S.vue = 'boutiques'; const enCours = S.d && S.d.boutiques[0]; choisir(enCours ? enCours.id : 'nouvelle', true); }
     $$('.nav a').forEach((a) => a.classList.toggle('actif', a.dataset.vue === S.vue));
   }
@@ -105,6 +105,7 @@
       '<nav class="nav" aria-label="Sections"><a href="#/" data-vue="boutiques">Boutiques</a><a href="#/radar" data-vue="radar">Radar</a>' +
       '<a href="#/commandes" data-vue="commandes">Commandes' + (c.a_preparer ? ' <span class="compte">' + c.a_preparer + '</span>' : '') + (c.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + c.retractations + '</span>' : '') + '</a>' +
       '<a href="#/messages" data-vue="messages">Messages' + (c.messages ? ' <span class="compte">' + c.messages + '</span>' : '') + '</a>' +
+      '<a href="#/pilotage" data-vue="pilotage">Pilotage</a>' +
       '<a href="#/reglages" data-vue="reglages">Réglages' + (manque ? ' <span class="point" title="À compléter"></span>' : '') + '</a></nav>' +
       '<div class="kpis"><div class="kpi"><span>Ventes 30 j</span><strong>' + eur(c.ventes_30j) + '</strong></div><div class="kpi"><span>Commandes 30 j</span><strong>' + c.commandes_30j + '</strong></div></div>' +
       '<a class="btn noir" href="#/nouvelle"><span aria-hidden="true">+</span> Nouvelle boutique</a>' +
@@ -117,6 +118,7 @@
     if (!v) return;
     if (S.vue === 'commandes') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Commandes</h1><p class="doux">Les paiements reçus sur toutes les boutiques. Marque l\'expédition avec le suivi : le client reçoit l\'email.</p></div><div id="retractations" hidden></div><div id="commandes" class="carte-blanche"><div class="chargement">Chargement…</div></div></div><aside id="tiroir" class="tiroir" hidden></aside>'; chargerCommandes(); return; }
     if (S.vue === 'messages') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Messages</h1><p class="doux">Le service client de tes boutiques. Alma lit chaque message, retrouve la commande et prépare la réponse avec les faits sous les yeux : tu relis, tu envoies.</p></div><div id="messages" class="carte-blanche"><div class="chargement">Chargement…</div></div></div>'; S.filOuvert = null; S.fil = null; chargerMessages(); return; }
+    if (S.vue === 'pilotage') { v.innerHTML = '<div class="page"><div class="page-tete"><h1>Pilotage</h1><p class="doux">Les vrais chiffres de tes boutiques : ce que les clients ont payé, ce que le fournisseur et le paiement ont coûté, la pub que tu notes. Et ce qui t\'attend aujourd\'hui.</p></div><div id="pilotage" class="pilotage"><div class="chargement">Chargement…</div></div></div>'; chargerPilotage(); return; }
     if (S.vue === 'reglages') { v.innerHTML = vueReglages(); return; }
     if (S.vue === 'radar') { v.innerHTML = vueRadar(); chargerRadar(); return; }
     v.innerHTML = '<div class="atelier"><aside class="liste" id="liste" aria-label="Tes boutiques"></aside><section class="detail" id="detail"></section></div>';
@@ -863,6 +865,117 @@
     S.sale = false; appliquer(r.boutique); majOnglets(); if (texte) toast(texte, 'ok');
   }
 
+  /* ── le pilotage : les vrais chiffres, ce qui demande Louis ── */
+  const pct1 = (n) => (n == null ? 'n. c.' : String(n).replace('.', ',') + ' %');
+  const eur0 = (n) => Math.round(Number(n) || 0).toLocaleString('fr-FR') + ' €';
+  const jourCourt = (j) => new Date(j + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const jourLong2 = (j) => new Date(j + 'T12:00:00Z').toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+  const PI_NIVEAU = { urgent: ['rouge', 'Urgent'], attention: ['jaune', 'À voir'], info: ['gris', 'Info'] };
+  async function chargerPilotage() {
+    try { S.pi = await lire('pilotage', { jours: S.piJours || 30 }); if (S.vue === 'pilotage') rendrePilotage(); }
+    catch (e) { const z = $('#pilotage'); if (z) z.innerHTML = '<p class="doux">' + esc(e.message) + '</p>'; }
+  }
+  // 90 jours se lisent par semaine (treize colonnes), 7 et 30 jours par jour
+  function serieAffichee(bilan) {
+    if (bilan.jours <= 30) return bilan.serie.map((j) => Object.assign({ nom: jourLong2(j.jour), court: jourCourt(j.jour) }, j));
+    const out = [];
+    bilan.serie.forEach((j, k) => {
+      const i = Math.floor(k / 7);
+      if (!out[i]) out[i] = { jour: j.jour, nom: 'Semaine du ' + jourCourt(j.jour), court: jourCourt(j.jour), commandes: 0, ca: 0, marge: 0, couts: 0, pub: 0 };
+      ['commandes', 'ca', 'marge', 'couts', 'pub'].forEach((x) => { out[i][x] += j[x]; });
+    });
+    return out;
+  }
+  function tuile(label, valeur, note, classe) { return '<div class="pi-tuile ' + (classe || '') + '"><span class="pi-label">' + esc(label) + '</span><strong class="pi-valeur">' + valeur + '</strong>' + (note ? '<span class="pi-note">' + note + '</span>' : '') + '</div>'; }
+  function rendrePilotage() {
+    const z = $('#pilotage'), d = S.pi;
+    if (!z || !d) return;
+    const bl = d.bilan, t = bl.total;
+    const periodes = '<div class="pi-periodes" role="group" aria-label="Période">' + [7, 30, 90].map((n) => '<button type="button" class="pi-periode" data-action="pi-jours" data-jours="' + n + '" aria-pressed="' + (bl.jours === n) + '">' + n + ' jours</button>').join('') + '</div>';
+    let h = '<div class="pi-barre">' + periodes + '<label class="interrupteur pi-point"><input type="checkbox" data-pi-point' + (d.point_matin ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>Le point du matin par email</span></label></div>';
+    // ce qui demande Louis
+    h += '<section class="carte-blanche pi-bloc"><h2>À faire</h2>' + (d.alertes.length ? '<ul class="pi-alertes">' + d.alertes.map((a) => '<li><span class="pill ' + PI_NIVEAU[a.niveau][0] + '">' + PI_NIVEAU[a.niveau][1] + '</span><span><strong>' + esc(a.titre) + '</strong>' + (a.detail ? '<br><span class="doux petit">' + esc(a.detail) + '</span>' : '') + '</span><a class="btn petit" href="' + esc(a.lien) + '">Ouvrir</a></li>').join('') + '</ul>' : '<p class="doux">Rien ne t\'attend : les commandes sont passées, les clients ont leur réponse.</p>') + '</section>';
+    // les chiffres de la période
+    const reels = t.commandes ? (t.couts_reels === t.commandes ? 'coût fournisseur réel' : t.couts_reels ? 'coût réel sur ' + t.couts_reels + ' sur ' + t.commandes + ', prévu sinon' : 'coût fournisseur prévu') : '';
+    h += '<section class="pi-tuiles">' + tuile('Ventes', eur(t.ca), t.commandes + ' commande' + (t.commandes > 1 ? 's' : '') + (t.panier_moyen ? ' · panier moyen ' + eur(t.panier_moyen) : '')) +
+      tuile('Marge avant pub', eur(t.marge), (t.taux_marge != null ? pct1(t.taux_marge) + ' des ventes' : '') + (reels ? ' · ' + reels : '')) +
+      tuile('Pub', eur(t.pub), t.pub > 0 ? (t.roas ? 'ROAS ' + String(t.roas).replace('.', ',') : '') + (t.cout_par_commande ? ' · ' + eur(t.cout_par_commande) + ' par commande' : '') : 'à noter plus bas, boutique par boutique') +
+      tuile('Résultat après pub', eur(t.resultat), t.remboursees ? t.remboursees + ' remboursée' + (t.remboursees > 1 ? 's' : '') + ' (' + pct1(t.taux_remboursement) + ')' : 'avant tes charges et tes cotisations', t.resultat < 0 ? 'perte' : '') + '</section>';
+    // les ventes et la marge, jour par jour
+    const serie = serieAffichee(bl);
+    h += '<section class="carte-blanche pi-bloc"><div class="pi-titre"><h2>Ventes et marge ' + (bl.jours > 30 ? 'par semaine' : 'par jour') + '</h2><ul class="pi-legende" aria-label="Légende"><li><span class="pi-cle pi-cle-marge" aria-hidden="true"></span>Marge</li><li><span class="pi-cle pi-cle-couts" aria-hidden="true"></span>Coûts <span class="doux">fournisseur, paiement' + (bl.assujetti ? ', TVA' : '') + '</span></li></ul></div>' +
+      (t.commandes ? '<div class="pi-graphe" id="pi-graphe" tabindex="-1"></div><details class="pi-table-vue"><summary>Voir les chiffres</summary><div class="table-defile"><table class="table"><thead><tr><th>' + (bl.jours > 30 ? 'Semaine' : 'Jour') + '</th><th class="droite">Commandes</th><th class="droite">Ventes</th><th class="droite">Coûts</th><th class="droite">Marge</th><th class="droite">Pub</th></tr></thead><tbody>' +
+        serie.filter((j) => j.commandes || j.pub).map((j) => '<tr><td>' + esc(j.nom) + '</td><td class="droite mono">' + j.commandes + '</td><td class="droite mono">' + eur(j.ca) + '</td><td class="droite mono">' + eur(j.couts) + '</td><td class="droite mono">' + eur(j.marge) + '</td><td class="droite mono">' + (j.pub ? eur(j.pub) : '') + '</td></tr>').join('') + '</tbody></table></div></details>' : '<p class="doux">Pas encore de commande sur cette période.</p>') + '</section>';
+    // l'entonnoir
+    if (t.vues) h += '<section class="carte-blanche pi-bloc"><h2>Du visiteur à la commande</h2><ol class="pi-entonnoir">' + [['Visites', t.vues], ['Paniers', t.paniers], ['Paiements ouverts', t.paiements], ['Commandes', t.commandes]].map(([nom, n], k, xs) => '<li><span class="pi-label">' + nom + '</span><strong class="pi-valeur">' + milliers(n) + '</strong><span class="pi-note">' + (k ? (xs[0][1] ? pct1(Math.round((n / xs[0][1]) * 1000) / 10) + ' des visites' : '') : 'sur la période') + '</span></li>').join('') + '</ol></section>';
+    // boutique par boutique
+    h += '<section class="carte-blanche pi-bloc"><h2>Par boutique</h2>' + (bl.boutiques.length ? '<div class="table-defile"><table class="table pi-boutiques"><thead><tr><th>Boutique</th><th class="droite">Commandes</th><th class="droite">Ventes</th><th class="droite">Marge</th><th class="droite">Pub</th><th class="droite">Résultat</th><th>Livraison</th></tr></thead><tbody>' +
+      bl.boutiques.map((x) => '<tr><td><a href="#/b/' + x.id + '"><strong>' + esc(x.nom) + '</strong></a>' + (x.vues ? '<br><span class="doux petit">' + milliers(x.vues) + ' visites' + (x.conversion != null ? ' · ' + pct1(x.conversion) + ' achètent' : '') + '</span>' : '') + '</td><td class="droite mono">' + x.commandes + '</td><td class="droite mono">' + eur(x.ca) + '</td>' +
+        '<td class="droite"><span class="mono">' + eur(x.marge) + '</span><br><span class="doux petit">' + (x.taux_marge != null ? pct1(x.taux_marge) : '') + (x.prevu.taux_marge ? ' · prévu ' + pct1(x.prevu.taux_marge) : '') + '</span></td>' +
+        '<td class="droite"><span class="mono">' + eur(x.pub) + '</span>' + (x.roas ? '<br><span class="doux petit">ROAS ' + String(x.roas).replace('.', ',') + (x.prevu.roas_seuil ? ' · seuil ' + String(x.prevu.roas_seuil).replace('.', ',') : '') + '</span>' : '') + '</td>' +
+        '<td class="droite mono' + (x.resultat < 0 ? ' rouge-texte' : '') + '">' + eur(x.resultat) + '</td><td>' + (x.delai_livraison != null ? String(x.delai_livraison).replace('.', ',') + ' j réels' : x.delai_expedition != null ? 'expédiée en ' + String(x.delai_expedition).replace('.', ',') + ' j' : '<span class="doux">pas encore mesurée</span>') + '<br><span class="doux petit">promis ' + x.promis.jours_min + ' à ' + x.promis.jours_max + ' j ouvrés</span></td></tr>').join('') + '</tbody></table></div>' +
+      '<form data-form="pi-pub" class="pi-pub"><label class="champ"><span>Noter la pub dépensée</span><select name="id">' + bl.boutiques.map((x) => '<option value="' + x.id + '">' + esc(x.nom) + '</option>').join('') + '</select></label><label class="champ"><span>Jour</span><input type="date" name="jour" value="' + esc(d.aujourdhui) + '" max="' + esc(d.aujourdhui) + '" required></label><label class="champ"><span>Montant <span class="doux">en euros, toutes régies</span></span><input name="montant" inputmode="decimal" placeholder="25,00" required></label><button class="btn" type="submit">Noter</button></form>' +
+      '<p class="petit doux">La pub n\'est pas relevée toute seule : note ce que Meta, TikTok ou Google t\'ont facturé ce jour-là (zéro efface la saisie). Frais de paiement : ' + esc(bl.hypotheses.paiement) + '.</p>' : '<p class="doux">Aucune boutique en ligne pour l\'instant.</p>') + '</section>';
+    // commande par commande
+    if (bl.commandes.length) h += '<section class="carte-blanche pi-bloc"><h2>Commande par commande</h2><div class="table-defile"><table class="table"><thead><tr><th>N°</th><th>Date</th><th>Boutique</th><th class="droite">Ventes</th><th class="droite">Fournisseur</th><th class="droite">Paiement</th><th class="droite">Marge</th></tr></thead><tbody>' +
+      bl.commandes.slice(0, S.piTout ? 80 : 15).map((x) => '<tr><td class="mono"><button type="button" class="lien" data-action="voir-commande" data-id="' + x.id + '">' + esc(x.numero) + '</button></td><td>' + esc(quand(x.le)) + '</td><td>' + esc(x.boutique) + '</td><td class="droite mono">' + (x.statut === 'remboursee' ? '<span class="pill gris">remboursée</span>' : eur(x.ca)) + '</td><td class="droite"><span class="mono">' + eur(x.fournisseur) + '</span>' + (x.reel ? '' : ' <span class="pill contour" title="Pas encore payée au fournisseur : coût prévu par le comparatif">prévu</span>') + '</td><td class="droite mono">' + eur(x.paiement) + '</td><td class="droite"><span class="mono' + (x.marge < 0 ? ' rouge-texte' : '') + '">' + eur(x.marge) + '</span>' + (x.taux != null ? '<br><span class="doux petit">' + pct1(x.taux) + '</span>' : '') + '</td></tr>').join('') + '</tbody></table></div>' + (bl.commandes.length > 15 && !S.piTout ? '<button type="button" class="btn petit" data-action="pi-tout">Voir les ' + bl.commandes.length + ' dernières commandes</button>' : '') + '</section>';
+    z.innerHTML = h;
+    if (t.commandes) dessinerSerie($('#pi-graphe'), serie);
+  }
+  // Le graphique : une colonne par jour, les coûts en gris à la base, la marge en vert au sommet (leur somme, les ventes)
+  function dessinerSerie(z, serie) {
+    if (!z) return;
+    const L = Math.max(280, z.clientWidth || 640), H = 220, g = { haut: 18, bas: 26, gauche: 46, droite: 8 };
+    const max = Math.max(1, ...serie.map((j) => j.ca));
+    // des graduations rondes : 3 ou 4 lignes
+    const brut = max / 3, p10 = Math.pow(10, Math.floor(Math.log10(brut))), pas = [1, 2, 2.5, 5, 10].map((k) => k * p10).find((k) => k >= brut) || brut;
+    const haut = Math.ceil(max / pas) * pas, hp = H - g.haut - g.bas, lp = L - g.gauche - g.droite;
+    const y = (v) => g.haut + hp - (v / haut) * hp, pasX = lp / serie.length, larg = Math.max(3, Math.min(24, pasX - (pasX > 12 ? 6 : 2)));
+    const iMax = serie.reduce((m, j, k) => (j.ca > serie[m].ca ? k : m), 0);
+    // un sommet arrondi (4 px), une base carrée
+    const colonne = (x, y0, y1, arrondi) => { const r = arrondi ? Math.min(4, larg / 2, Math.max(0, y0 - y1)) : 0; return 'M' + x + ' ' + y0 + 'V' + (y1 + r) + (r ? 'Q' + x + ' ' + y1 + ' ' + (x + r) + ' ' + y1 : '') + 'H' + (x + larg - r) + (r ? 'Q' + (x + larg) + ' ' + y1 + ' ' + (x + larg) + ' ' + (y1 + r) : '') + 'V' + y0 + 'Z'; };
+    let s = '<svg viewBox="0 0 ' + L + ' ' + H + '" width="' + L + '" height="' + H + '" role="img" aria-label="Ventes et marge sur la période. Les chiffres sont dans le tableau sous le graphique.">';
+    for (let v = 0; v <= haut + 0.001; v += pas) s += '<line class="pi-grille" x1="' + g.gauche + '" x2="' + (L - g.droite) + '" y1="' + y(v) + '" y2="' + y(v) + '"/><text class="pi-axe" x="' + (g.gauche - 8) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + esc(eur0(v)) + '</text>';
+    const etiquettes = serie.length <= 8 ? serie.map((_, k) => k) : [0, Math.floor((serie.length - 1) / 2), serie.length - 1];
+    serie.forEach((j, k) => {
+      const x = g.gauche + k * pasX + (pasX - larg) / 2, base = y(0);
+      const margePos = Math.max(0, Math.min(j.marge, j.ca)), couts = j.ca - margePos;
+      const yC = y(couts), yM = y(j.ca), ecart = margePos > 0 && couts > 0 && base - yC > 3 ? 2 : 0;
+      s += '<g class="pi-colonne" data-k="' + k + '" tabindex="0" role="img" aria-label="' + esc(j.nom + ' : ' + eur(j.ca) + ' de ventes, ' + eur(j.marge) + ' de marge, ' + j.commandes + ' commande' + (j.commandes > 1 ? 's' : '')) + '">' +
+        '<rect class="pi-cible" x="' + (g.gauche + k * pasX) + '" y="' + g.haut + '" width="' + pasX + '" height="' + hp + '"/>' +
+        (couts > 0 ? '<path class="pi-couts" d="' + colonne(x, base, yC, margePos <= 0) + '"/>' : '') +
+        (margePos > 0 ? '<path class="pi-marge" d="' + colonne(x, yC - ecart, Math.min(yM, yC - ecart), true) + '"/>' : '') + '</g>';
+      if (etiquettes.indexOf(k) >= 0) s += '<text class="pi-axe" x="' + (g.gauche + k * pasX + pasX / 2) + '" y="' + (H - 8) + '" text-anchor="' + (k === 0 && serie.length > 8 ? 'start' : k === serie.length - 1 && serie.length > 8 ? 'end' : 'middle') + '">' + esc(j.court) + '</text>';
+    });
+    // une seule valeur écrite : le meilleur jour (les autres sont dans l'info-bulle et le tableau)
+    if (serie[iMax].ca > 0) { const xm = g.gauche + iMax * pasX + pasX / 2; s += '<text class="pi-sommet" x="' + Math.max(g.gauche + 24, Math.min(L - g.droite - 24, xm)) + '" y="' + (y(serie[iMax].ca) - 6) + '" text-anchor="middle">' + esc(eur0(serie[iMax].ca)) + '</text>'; }
+    z.innerHTML = s + '</svg><div class="pi-bulle" hidden></div>';
+    z._serie = serie;
+  }
+  function bullePilotage(cible) {
+    const z = $('#pi-graphe');
+    if (!z) return;
+    const bulle = $('.pi-bulle', z);
+    $$('.pi-colonne.survol', z).forEach((x) => x.classList.remove('survol'));
+    if (!cible) { bulle.hidden = true; return; }
+    const j = (z._serie || [])[Number(cible.dataset.k)];
+    if (!j) return;
+    cible.classList.add('survol');
+    bulle.textContent = '';
+    const ligne = (valeur, nom, cle) => { const p = document.createElement('p'); if (cle) { const c = document.createElement('span'); c.className = 'pi-trait pi-trait-' + cle; p.appendChild(c); } const v = document.createElement('strong'); v.textContent = valeur; p.appendChild(v); p.appendChild(document.createTextNode(' ' + nom)); bulle.appendChild(p); };
+    const tete = document.createElement('p'); tete.className = 'pi-bulle-tete'; tete.textContent = j.nom; bulle.appendChild(tete);
+    ligne(eur(j.ca), 'de ventes · ' + j.commandes + ' commande' + (j.commandes > 1 ? 's' : ''));
+    ligne(eur(j.marge), 'de marge', 'marge');
+    ligne(eur(j.couts), 'de coûts', 'couts');
+    if (j.pub) ligne(eur(j.pub), 'de pub');
+    bulle.hidden = false;
+    // à côté de la colonne (jamais dessus) : à droite s'il y a la place, sinon à gauche
+    const r = cible.getBoundingClientRect(), rz = z.getBoundingClientRect(), lb = bulle.offsetWidth;
+    const droite = r.right - rz.left + 8, gauche = r.left - rz.left - lb - 8;
+    bulle.style.left = Math.max(0, Math.min(rz.width - lb, droite + lb <= rz.width ? droite : gauche)) + 'px';
+    bulle.style.top = '8px';
+  }
+
   /* ── les rétractations (« Renoncer au contrat ici ») ── */
   const CORRES = { email_different: 'À vérifier : ce n\'est pas l\'email de la commande', introuvable: 'À vérifier : commande introuvable dans cette boutique' };
   const jourLong = (d) => new Date(d).toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -1033,6 +1146,13 @@
       return;
     }
     if (t === 'commande') return enregistrerCommande(f);
+    if (t === 'pi-pub') {
+      const bt = $('button[type="submit"]', f);
+      bt.disabled = true;
+      try { await agir('pilotage_pub', { id: Number(f.id.value), jour: f.jour.value, montant: f.montant.value.trim() }); toast('Pub notée', 'ok'); await chargerPilotage(); }
+      catch (x) { toast(x.message, 'ko'); if (bt.isConnected) bt.disabled = false; }
+      return;
+    }
     if (t === 'appro-manuel') return agirAppro('appro_manuel', { commande: Number(f.dataset.id), cout_eur: f.cout_eur.value.trim(), reference: f.reference.value.trim() }, $('button[type="submit"]', f));
     if (t === 'ap-chercher' || t === 'ap-correspondance' || t === 'ap-ioss' || t === 'ap-plafonds') {
       const bt = $('button[type="submit"]', f);
@@ -1092,6 +1212,11 @@
       return;
     }
   });
+  document.addEventListener('pointermove', (e) => { if (S.vue !== 'pilotage') return; const col = e.target.closest && e.target.closest('.pi-colonne'); if (col) bullePilotage(col); else if (!e.target.closest || !e.target.closest('.pi-bulle')) bullePilotage(null); });
+  document.addEventListener('focusin', (e) => { const col = e.target.closest && e.target.closest('.pi-colonne'); if (col) bullePilotage(col); });
+  document.addEventListener('focusout', (e) => { if (e.target.closest && e.target.closest('.pi-colonne')) bullePilotage(null); });
+  let piRedim = null;
+  window.addEventListener('resize', () => { if (S.vue !== 'pilotage' || !S.pi) return; clearTimeout(piRedim); piRedim = setTimeout(() => { const z = $('#pi-graphe'); if (z && S.pi.bilan.total.commandes) dessinerSerie(z, serieAffichee(S.pi.bilan)); }, 150); });
   document.addEventListener('input', (e) => {
     if (e.target.closest('.fil-reponse, .fil-consigne')) S.saleFil = true;
     const p = e.target.closest('#panneau');
@@ -1112,6 +1237,12 @@
     if (e.target.matches('[data-videos-auto]')) {
       try { const r = await agir('videos_auto', { actif: e.target.checked }); S.d.moi.videos_auto = r.videos_auto; toast(r.videos_auto ? 'Kenza préparera les pubs sans attendre' : 'Kenza attendra ton accord', 'ok'); }
       catch (x) { e.target.checked = !e.target.checked; toast(x.message, 'ko'); }
+      return;
+    }
+    if (e.target.matches('[data-pi-point]')) {
+      const t0 = e.target;
+      try { const r = await agir('pilotage_point', { actif: t0.checked }); if (S.pi) S.pi.point_matin = r.point_matin; toast(r.point_matin ? 'Tu recevras le point du matin (les jours où il y a quelque chose à dire)' : 'Plus de point du matin', 'ok'); }
+      catch (x) { t0.checked = !t0.checked; toast(x.message, 'ko'); }
       return;
     }
     if (e.target.matches('[data-ap-reglage]')) {
@@ -1203,6 +1334,8 @@
       marquerSale(); return;
     }
     if (act === 'fermer-tiroir') { const t = $('#tiroir'); if (t) t.hidden = true; return; }
+    if (act === 'pi-tout') { S.piTout = true; return rendrePilotage(); }
+    if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
     if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
     if (act === 'appro-payer') {
       const montant = Number(a.dataset.montant);

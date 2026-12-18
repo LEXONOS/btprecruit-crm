@@ -462,7 +462,7 @@ async function api(methode, corps, opts) {
 const client = (corps, ip) => api('POST', corps, { origine: 'https://comptoir-boutiques.vercel.app', type: 'text/plain;charset=UTF-8', brut: true, cookie: null, ip: ip || '90.1.1.1' });
 
 async function compte(identifiant, prenom, mdp, avecCle) {
-  const c = (await db.insert('hq_createurs', { identifiant, prenom, statut: 'active', mdp: await A.hacher(mdp), gen: 0, reglages: { budget_jour: 5, qualite: 'standard' }, secrets: {}, couts: {}, journal: [] }))[0];
+  const c = (await db.insert('hq_createurs', { identifiant, prenom, statut: 'active', mdp: await A.hacher(mdp), gen: 0, reglages: { budget_jour: 5, qualite: 'standard', comptoir_point_matin: false }, secrets: {}, couts: {}, journal: [] }))[0];
   if (avecCle) await db.update('hq_createurs', { secrets: { claude: Object.assign(SEC.chiffrer('sk-ant-api03-' + identifiant + '-cle-de-test-0123456789', 'claude:' + c.id), { etat: 'ok' }) } }, { eq: { id: c.id } });
   return db.one('hq_createurs', { eq: { id: c.id } });
 }
@@ -1478,6 +1478,81 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // on range : les commandes de ce chapitre sont fermées (les chapitres suivants regardent LUM-1001)
     for (const x of await db.select('hq_commandes', { eq: { boutique_id: id } })) if (x.numero !== 'LUM-1001' && ['payee', 'preparation', 'expediee'].indexOf(x.statut) >= 0 && x.id >= c2.id) await db.update('hq_commandes', { statut: 'livree' }, { eq: { id: x.id } });
     CJX.deux = false;
+  }
+
+  /* 6 quinquies. Le pilotage : la marge réelle de chaque commande, le bilan de la période, la pub saisie, ce qui demande
+     Louis, le point du matin */
+  {
+    const PI = require('../lib/comptoir/pilotage');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const bq = await db.one('hq_boutiques', { eq: { id } });
+    const coutPrevu = bq.produit.fournisseur.cout_rendu;
+    // la marge d'une commande : le coût réel quand il est connu, sinon le coût prévu (et c'est dit)
+    const base = { montant: 59.8, statut: 'livree', lignes: [{ lot: 1, quantite: 2 }], journal: [] };
+    let m = PI.margeCommande(Object.assign({}, base, { appro: { cout: { eur: 11.2 } } }), bq, { tva: 'franchise' });
+    egal([m.ca, m.tva, m.paiement, m.fournisseur, m.fournisseur_reel, m.marge, m.taux, m.unites], [59.8, 0, 1.15, 11.2, true, 47.45, 79.3, 2], 'marge réelle : ce que le client a payé, moins les frais de paiement et le coût payé au fournisseur');
+    m = PI.margeCommande(base, bq, { tva: 'franchise' });
+    egal([m.fournisseur_reel, m.fournisseur, m.fournisseur_prevu], [false, Math.round(coutPrevu * 2 * 100) / 100, Math.round(coutPrevu * 2 * 100) / 100], 'pas encore commandée : le coût prévu par le comparatif, marqué comme estimé');
+    m = PI.margeCommande(Object.assign({}, base, { appro: { cout: { eur: 11.2 } } }), bq, { tva: 'assujetti' });
+    egal([m.tva, m.net, m.marge], [9.97, 49.83, 37.48], 'vendeur assujetti : la TVA collectée sort du chiffre');
+    m = PI.margeCommande(Object.assign({}, base, { statut: 'remboursee', appro: { cout: { eur: 11.2 } } }), bq, {});
+    egal([m.ca, m.marge, m.remboursee], [0, -12.35, true], 'remboursée : plus de chiffre, mais le fournisseur et les frais de paiement restent, c\'est une perte');
+    // le bilan de la période : ses totaux sont la somme des commandes, jour par jour et boutique par boutique
+    r = await api('GET', { op: 'pilotage', jours: 30 });
+    const bl = r.d.bilan, t = bl.total;
+    const somme = (xs, k) => Math.round(xs.reduce((a, x) => a + x[k], 0) * 100) / 100;
+    egal([r.code, bl.jours, bl.serie.length, t.commandes, somme(bl.serie, 'commandes'), somme(bl.serie, 'ca'), somme(bl.boutiques, 'ca'), somme(bl.commandes, 'marge')], [200, 30, 30, bl.commandes.length, t.commandes, t.ca, t.ca, t.marge], 'le bilan : 30 jours, et les totaux retombent sur la somme des jours, des boutiques et des commandes');
+    vrai(t.commandes >= 8 && t.couts_reels >= 4 && t.couts_reels < t.commandes && t.marge > 0 && t.taux_marge > 0 && t.panier_moyen > 0, 'des coûts réels (payés chez CJ ou notés à la main) et des coûts prévus cohabitent, et c\'est compté');
+    vrai(!bl.commandes.some((x) => /Inès Test/.test(JSON.stringify(x))) && !(await db.select('hq_commandes', { eq: { test: true } })).some((x) => bl.commandes.some((y) => y.id === x.id)), 'les commandes d\'essai ne comptent pas');
+    const lumo = bl.boutiques.find((x) => x.id === id);
+    egal([lumo.nom, lumo.commandes, lumo.prevu.marge > 0, lumo.delai_expedition != null, lumo.livrees >= 1, lumo.promis.jours_max > lumo.promis.jours_min], ['Lumo', t.commandes, true, true, true, true], 'par boutique : la marge prévue à côté de la réelle, les délais réels d\'expédition à côté de la promesse');
+    // la pub saisie par Louis entre dans le résultat
+    const auj = r.d.aujourdhui;
+    r = await api('POST', { op: 'pilotage_pub', id, jour: auj, montant: '25,50' });
+    egal([r.code, r.d.pub[auj]], [200, 25.5], 'la pub du jour est notée');
+    egal([(await api('POST', { op: 'pilotage_pub', id, jour: '2031-01-01', montant: 5 })).code, (await api('POST', { op: 'pilotage_pub', id, jour: auj, montant: 'beaucoup' })).code, (await api('POST', { op: 'pilotage_pub', id, jour: 'hier', montant: 5 })).code], [400, 400, 400], 'un jour à venir, un montant illisible : refusés');
+    r = await api('GET', { op: 'pilotage', jours: 7 });
+    const t7 = r.d.bilan.total;
+    egal([t7.pub, t7.resultat, t7.roas, t7.cout_par_commande, r.d.bilan.serie[6].pub], [25.5, Math.round((t7.marge - 25.5) * 100) / 100, Math.round((t7.ca / 25.5) * 100) / 100, Math.round((25.5 / t7.commandes) * 100) / 100, 25.5], 'résultat après pub, ROAS et coût par commande : calculés sur la pub saisie');
+    await api('POST', { op: 'pilotage_pub', id, jour: auj, montant: 0 });
+    egal((await api('GET', { op: 'pilotage', jours: 7 })).d.bilan.total.pub, 0, 'un montant à zéro retire la saisie');
+
+    // ce qui demande Louis : une commande payée depuis deux jours pas commandée, une commande en retard, un client qui attend
+    const cmds = await db.select('hq_commandes', { eq: { boutique_id: id }, order: ['id.asc'] });
+    const reelles = cmds.filter((x) => !x.test && x.statut === 'livree');
+    const [x1, x2] = reelles.slice(-2);
+    await db.update('hq_commandes', { statut: 'payee', appro: null, created_at: new Date(Date.now() - 2.2 * 86400000).toISOString() }, { eq: { id: x1.id } });
+    await db.update('hq_commandes', { statut: 'expediee', created_at: new Date(Date.now() - 40 * 86400000).toISOString() }, { eq: { id: x2.id } });
+    await client({ op: 'contact', boutique: 'lumo', nom: 'Nina', email: 'nina@exemple.fr', message: 'Bonjour, où est mon colis ?' }, '93.2.7.1');
+    r = await api('GET', { op: 'pilotage', jours: 30 });
+    const al = r.d.alertes, parCle = Object.fromEntries(al.map((a) => [a.cle, a]));
+    egal([parCle.a_commander.niveau, /1 commande payée à passer au fournisseur/.test(parCle.a_commander.titre), new RegExp(x1.numero).test(parCle.a_commander.detail), /depuis 2 jours/.test(parCle.a_commander.detail)], ['urgent', true, true, true], 'une commande payée depuis deux jours, pas commandée : urgent, avec son numéro');
+    egal([parCle.retard.niveau, new RegExp(x2.numero + ' \\(40 j\\)').test(parCle.retard.detail), parCle.messages.lien, /client attend ta réponse/.test(parCle.messages.titre)], ['urgent', true, '#/messages', true], 'un colis en retard sur la promesse, un client qui attend : dits, avec où cliquer');
+    egal(al.map((a) => a.niveau).join(',').replace(/(urgent,)+/, 'U,').startsWith('U'), true, 'les urgents d\'abord');
+    // le point du matin : une fois par jour, entre 7 h et 11 h à l'heure du compte, s'il y a quelque chose à dire
+    await db.update('hq_createurs', { reglages: Object.assign({}, cL.reglages, { comptoir_point_matin: true }) }, { eq: { id: cL.id } });
+    const avantPoint = MAILS.length;
+    egal([(await PI.tick(db, Date.now() + 60000, { heure: 5 })).points, MAILS.length - avantPoint], [0, 0], 'à 5 h : pas de point');
+    const p1 = await PI.tick(db, Date.now() + 60000, { heure: 8 });
+    const point = MAILS[MAILS.length - 1];
+    egal([p1.points, MAILS.length - avantPoint, point.o.to, /^Le point du matin : /.test(point.o.subject), /chose/.test(point.o.subject)], [1, 1, 'contact@novalem.test', true, true], 'à 8 h : un email à Louis, avec le nombre de choses à faire dans l\'objet');
+    vrai(/Bonjour Louis,/.test(point.o.text) && /Sur 7 jours : \d+ commandes?, [\d ,]+ € de ventes, [\d ,-]+ € de marge/.test(point.o.text) && /À faire aujourd'hui :\n- Urgent : 1 commande payée à passer au fournisseur/.test(point.o.text) && /comptoir#\/pilotage/.test(point.o.text) && /Margaux, le Comptoir/.test(point.o.text) && !/—|–/.test(point.o.text),
+      'le point : hier, les 7 jours, ce qui est à faire (les urgents marqués), le lien vers le pilotage');
+    vrai(/Le coût fournisseur est réel sur \d+ commandes? sur \d+, prévu sur les autres/.test(point.o.text), 'il dit sur combien de commandes le coût est réel');
+    egal([(await PI.tick(db, Date.now() + 60000, { heure: 9 })).points, MAILS.length - avantPoint], [0, 1], 'un seul point par jour');
+    r = await api('POST', { op: 'pilotage_point', actif: false });
+    await db.remove('hq_config', { eq: { key: 'comptoir:point:' + cL.id } });
+    egal([r.d.point_matin, (await PI.tick(db, Date.now() + 60000, { heure: 8 })).points, (await api('GET', { op: 'pilotage' })).d.point_matin], [false, 0, false], 'réglage éteint : plus de point');
+    // un autre compte ne voit que ses chiffres
+    const cookieP = COOKIE;
+    await api('POST', { op: 'connexion', identifiant: 'zoe-sav', mdp: 'une autre phrase de passe longue' }, { cookie: null });
+    r = await api('GET', { op: 'pilotage', jours: 30 });
+    egal([r.code, r.d.bilan.total.commandes, r.d.alertes.length, (await api('POST', { op: 'pilotage_pub', id, jour: auj, montant: 3 })).code], [200, 0, 0, 404], 'un autre compte : son bilan est vide, il ne note rien sur cette boutique');
+    COOKIE = cookieP;
+    // on range
+    await db.update('hq_commandes', { statut: 'livree', created_at: x1.created_at, appro: x1.appro }, { eq: { id: x1.id } });
+    await db.update('hq_commandes', { statut: 'livree', created_at: x2.created_at }, { eq: { id: x2.id } });
+    for (const f of (await api('GET', { op: 'messages' })).d.fils) if (f.statut !== 'clos') await api('POST', { op: 'message', message: f.id, statut: 'clos' });
   }
 
   // les essais en rafale

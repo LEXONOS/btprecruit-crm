@@ -200,3 +200,6 @@ create index if not exists hq_comptoir_messages_client on public.hq_comptoir_mes
 -- paiement, suivi, coût réel). Deux colonnes en plus, rien d'autre ne change.
 alter table public.hq_boutiques add column if not exists appro jsonb;
 alter table public.hq_commandes add column if not exists appro jsonb;
+
+-- Le pilotage (18 décembre 2026) : la publicité dépensée par boutique et par jour, saisie par Louis. Une colonne en plus.
+alter table public.hq_boutiques add column if not exists pilotage jsonb;

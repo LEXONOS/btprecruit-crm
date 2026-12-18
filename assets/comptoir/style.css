@@ -643,3 +643,57 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
 .fournisseur .interrupteur .doux { font-weight: 450; }
 .fournisseur .interrupteur .glissiere { flex: 0 0 38px; margin-top: 1px; }
 @media (max-width: 560px) { .ap-fiches li, .ap-fiche { grid-template-columns: minmax(0, 1fr); } .ap-fiches li .btn, .ap-fiche .btn { justify-self: start; } }
+
+/* ── le pilotage : les chiffres réels, ce qui attend Louis, les ventes et la marge jour par jour ── */
+.pilotage { display: grid; gap: 18px; --pi-marge: #0F7A55; --pi-couts: #8E8C85; }
+.pi-barre { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.pi-periodes { display: inline-flex; padding: 3px; gap: 2px; border-radius: 10px; background: var(--surface-3); }
+.pi-periode { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; background: none; font-weight: 560; color: var(--doux); cursor: pointer; }
+.pi-periode[aria-pressed="true"] { background: var(--surface); color: var(--encre); box-shadow: var(--ombre); }
+.pi-periode:focus-visible { outline: 2px solid var(--bleu); outline-offset: 1px; }
+.pi-point { font-weight: 560; }
+.pi-bloc h2 { font-size: 15px; }
+.pi-alertes { list-style: none; margin: 0; padding: 0; display: grid; }
+.pi-alertes li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 11px 0; border-top: 1px solid var(--ligne); }
+.pi-alertes li:first-child { border-top: 0; padding-top: 0; }
+.pi-alertes li:last-child { padding-bottom: 0; }
+.pi-tuiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.pi-tuile { display: grid; gap: 4px; align-content: start; padding: 14px 16px; background: var(--surface); border: 1px solid var(--ligne); border-radius: 14px; box-shadow: var(--ombre); }
+.pi-label { font-size: 12.5px; color: var(--doux); font-weight: 560; }
+.pi-valeur { font-size: 24px; font-weight: 640; letter-spacing: -.02em; font-variant-numeric: tabular-nums; line-height: 1.15; }
+.pi-note { font-size: 12.5px; color: var(--doux); line-height: 1.4; }
+.pi-tuile.perte .pi-valeur { color: var(--rouge); }
+.pi-titre { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px 16px; }
+.pi-legende { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 12.5px; color: var(--encre-2); }
+.pi-legende li { display: inline-flex; align-items: center; gap: 6px; }
+.pi-cle { width: 10px; height: 10px; border-radius: 2px; }
+.pi-cle-marge, .pi-trait-marge { background: var(--pi-marge); }
+.pi-cle-couts, .pi-trait-couts { background: var(--pi-couts); }
+.pi-graphe { position: relative; min-height: 220px; padding-top: 4px; }
+.pi-graphe svg { display: block; max-width: 100%; overflow: visible; }
+.pi-grille { stroke: var(--ligne); stroke-width: 1; }
+.pi-axe { font-size: 11px; fill: var(--doux); font-variant-numeric: tabular-nums; }
+.pi-sommet { font-size: 11.5px; font-weight: 620; fill: var(--encre); font-variant-numeric: tabular-nums; }
+.pi-marge { fill: var(--pi-marge); }
+.pi-couts { fill: var(--pi-couts); }
+.pi-cible { fill: transparent; }
+.pi-colonne { outline: none; cursor: default; }
+.pi-colonne.survol .pi-cible, .pi-colonne:focus-visible .pi-cible { fill: rgba(21, 20, 15, .05); }
+.pi-colonne:focus-visible .pi-cible { stroke: var(--bleu); stroke-width: 1.5; }
+.pi-bulle { position: absolute; z-index: 2; min-width: 170px; padding: 9px 11px; border-radius: 10px; background: var(--noir); color: var(--sur-noir); font-size: 12.5px; line-height: 1.5; box-shadow: var(--ombre-forte); pointer-events: none; }
+.pi-bulle p { margin: 0; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pi-bulle-tete { font-weight: 600; opacity: .72; }
+.pi-bulle strong { font-variant-numeric: tabular-nums; }
+.pi-trait { flex: 0 0 10px; height: 3px; border-radius: 2px; }
+.pi-table-vue summary { cursor: pointer; font-size: 13px; font-weight: 560; color: var(--doux); width: fit-content; }
+.pi-table-vue[open] summary { margin-bottom: 12px; }
+.pi-table-vue .table-defile { margin: 0 -18px -18px; }
+.pi-entonnoir { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.pi-entonnoir li { display: grid; gap: 2px; padding-left: 12px; border-left: 2px solid var(--ligne-2); }
+.pi-entonnoir .pi-valeur { font-size: 20px; }
+.pi-boutiques td { vertical-align: top; }
+.pi-pub { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; padding-top: 4px; }
+.pi-pub .champ { flex: 1 1 150px; max-width: 240px; }
+.pilotage .table td.droite, .pilotage .table th.droite { text-align: right; }
+@media (max-width: 860px) { .pi-tuiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .pi-entonnoir { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pi-alertes li { grid-template-columns: minmax(0, 1fr) auto; } .pi-alertes li .pill { grid-column: 1 / -1; justify-self: start; } .pi-valeur { font-size: 21px; } .pi-pub .champ { max-width: none; } }
