@@ -72,6 +72,7 @@ const PAGE = '<!doctype html><html><head><title>Clip reading lamp rechargeable</
   '<script type="application/ld+json">{"@context":"https://schema.org","@type":"Product","name":"Clip-on Reading Lamp, 3 colors","description":"Rechargeable LED book light with clip, 40h battery, USB-C.","image":["https://ae01.alicdn.com/kf/S2.jpg","https://ae01.alicdn.com/kf/S3.png"],"offers":{"@type":"Offer","price":"6.40","priceCurrency":"EUR"}}</script></head>' +
   '<body><h1>Clip reading lamp</h1>' + '<p>Battery 40h, 3 color temperatures, 4cm clip opening, weight 86 g.</p>'.repeat(12) + '<img src="https://ae01.alicdn.com/kf/S4.jpg" alt=""><img src="/logo.gif"></body></html>';
 const IMAGES = { 'https://ae01.alicdn.com/kf/S1.jpg': png(1000, 1000, 1), 'https://ae01.alicdn.com/kf/S2.jpg': png(1200, 1200, 2), 'https://ae01.alicdn.com/kf/S3.png': png(1600, 1200, 3), 'https://ae01.alicdn.com/kf/S4.jpg': png(200, 200, 4) };
+['gate', 'gate-2', 'gate-3', 'gate-brown', 'gate-white'].forEach((n, k) => { IMAGES['https://cf.cjdropshipping.com/cat/' + n + '.jpg'] = png(1200, 1200, 'cat' + k); });
 const CONCURRENT = (nom, prix, note, avis) => '<!doctype html><html><head><title>' + nom + '</title><meta name="description" content="La lampe de ' + nom + '"><script type="application/ld+json">{"@type":"Product","name":"' + nom + '","offers":{"@type":"Offer","price":"' + prix + '","priceCurrency":"EUR"},"aggregateRating":{"ratingValue":"' + note + '","reviewCount":"' + avis + '"}}</script></head><body><p>' + 'Livraison offerte en 48h. Retours gratuits sous 30 jours. Garantie 2 ans. '.repeat(4) + '</p></body></html>';
 const PAGES_WEB = {
   'https://www.liseuse-lumiere.fr/lampe-pince': CONCURRENT('Liseuse Lumière', '39.90', '4.6', '812'),
@@ -112,6 +113,8 @@ const TEXTES = {
   seo: { titre: 'Lumo, lampe de lecture à pince rechargeable', description: 'Lampe de lecture à pince : lumière chaude, 40 h d\'autonomie.' }
 };
 function sortieDe(outil, prompt) {
+  if (outil === 'noms_fr') return { noms: prompt.split('\n').map((l) => /^(\d+)\. (.+)$/.exec(l)).filter(Boolean).map((m) => ({ n: Number(m[1]), fr: /Pet Gate/.test(m[2]) ? 'barrière de sécurité pour chien.' : 'produit ' + m[1] })) };
+  if (outil === 'mots_en') return { en: /cave/.test(prompt) ? 'wine cooler' : 'thing' };
   if (outil === 'fiche_produit') return { nom_generique: 'Lampe de lecture à pince rechargeable', nom_court: 'lampe', categorie: 'maison', resume: 'Une lampe LED à pince, rechargeable en USB-C.', caracteristiques: [{ nom: 'Autonomie', valeur: '40 h' }, { nom: 'Poids', valeur: '86 g' }], usages: ['Lire au lit'], problemes: ['Le plafonnier réveille'], public: 'Les lecteurs du soir.', variantes: [{ option: 'Couleur', valeurs: [{ nom: 'Noir', couleur: '#1c1c1e', image: 0 }, { nom: 'Crème', couleur: '#e8e4dc', image: 1 }] }], prix_source: { montant: 6.4, devise: 'EUR' }, cout_estime_eur: 6.4, livraison: { depuis: 'chine', delai_min: 8, delai_max: 15 }, images: [{ index: 0, garder: true, role: 'produit', fond_blanc: true, texte_incruste: false, qualite: 4, alt: 'La lampe noire' }, { index: 1, garder: true, role: 'produit', fond_blanc: true, texte_incruste: false, qualite: 5, alt: 'La lampe crème' }, { index: 2, garder: false, role: 'ecarte', texte_incruste: true, qualite: 2 }], points_vigilance: ['Batterie lithium : marquage CE à vérifier'], manques: ['Une photo d\'ambiance'], verdict: { vendable: !CLAUDE.contrefacon, raison: CLAUDE.contrefacon ? 'réplique d\'une marque' : 'produit générique' } };
   if (outil === 'offre') return { public_cible: 'Les lecteurs du soir', angle: 'Lire sans réveiller', promesse: 'Une lumière sur la page, pas dans la chambre.', objections: [{ objection: 'Ça tient ?', reponse: 'Pince de 4 cm.' }], prix: 29.43, justification_prix: '4,6 fois le coût.', lots: [{ quantite: 1, remise_pct: 0 }, { quantite: 2, remise_pct: 15 }], livraison: { gratuite: true, delai_min: 8, delai_max: 15 }, retours_jours: 30, idees_contenu: ['Le geste de la pince', 'Le voisin qui dort', 'La batterie en accéléré'] };
   if (outil === 'marque_da') return { noms: [{ nom: 'Lumo', raison: 'lumière' }, { nom: 'Liseo', raison: 'lire' }, { nom: 'Nuitée', raison: 'la nuit' }], nom: 'Lumo', slogan: 'La lumière qui lit avec vous', ton: 'Calme et précis.', direction: 'atelier', accent: '#C2410C', hero: 'galerie', raison: 'Un objet de chevet chaleureux.' };
@@ -195,8 +198,10 @@ function sortieDe(outil, prompt) {
   throw new Error('outil inconnu ' + outil + ' ' + prompt.slice(0, 40));
 }
 CL.forcer(async (url, o) => {
+  if (/cle-morte/.test(String(o.headers['x-api-key'] || o.headers.authorization || ''))) return repJson(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
   if (/\/models/.test(url)) return repJson(200, { data: [] });
   const body = JSON.parse(o.body);
+  if (!body.tools) return repJson(200, { content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } });
   if (CLAUDE.panne > 0) { CLAUDE.panne--; return repJson(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }); }
   const outil = body.tools[0].name;
   const prompt = (body.messages[0].content || []).map ? [].concat(body.messages[0].content).map((b) => (typeof b === 'string' ? b : b.text || (b.type === 'image' ? '[image ' + b.source.url + ']' : ''))).join('\n') : String(body.messages[0].content);
@@ -289,13 +294,39 @@ UPP.forcer(async (url, o) => {
 });
 
 // CJ Dropshipping : un jeton, une recherche, une variante en stock en Allemagne, le port depuis la Chine et l'Allemagne
-const CJX = { appels: [], commandes: new Map(), creations: [], paiements: [], paiementsGeneres: 0, solde: 50, panne: {}, deux: false, hausse: 0 };
+const CJX = { listes: [], catalogue: false, appels: [], commandes: new Map(), creations: [], paiements: [], paiementsGeneres: 0, solde: 50, panne: {}, deux: false, hausse: 0 };
 CJ.forcer(async (url, o) => {
   const u = new URL(url), p = u.pathname.replace('/api2.0/v1', '');
   CJX.appels.push(p);
   const ok = (data) => repJson(200, { code: 200, result: true, message: 'Success', data, success: true });
   if (p === '/authentication/getAccessToken') { const b = JSON.parse(o.body); return /^CJ0+@api@/.test(b.apiKey) ? ok({ accessToken: 'jeton-cj-test', accessTokenExpiryDate: '2027-01-01' }) : repJson(200, { code: 1600001, result: false, message: 'Invalid API key', data: null }); }
   if (o.headers['CJ-Access-Token'] !== 'jeton-cj-test') return repJson(200, { code: 1600001, result: false, message: 'Invalid token', data: null });
+  if (p === '/product/getCategory') return ok([
+    { categoryFirstName: 'Pet Supplies', categoryFirstList: [{ categorySecondName: 'Pet Outdoor Supplies', categorySecondList: [{ categoryId: 'CAT-PET-GATE', categoryName: 'Pet Guardrails' }, { categoryId: 'CAT-PET-BOWL', categoryName: 'Pet Bowls' }] }] },
+    { categoryFirstName: 'Home, Garden & Furniture', categoryFirstList: [{ categorySecondName: 'Kitchen, Dining & Bar', categorySecondList: [{ categoryId: 'CAT-KIT', categoryName: 'Kitchen Storage' }] }, { categorySecondName: 'Home Decor', categorySecondList: [{ categoryId: 'CAT-DECO', categoryName: 'Wall Decor' }] }] }]);
+  if (p === '/product/listV2' && CJX.catalogue) {
+    const q = Object.fromEntries(u.searchParams);
+    CJX.listes.push(q);
+    if (CJX.limite) return repJson(200, { code: 1600200, result: false, message: 'Too many requests', data: null });
+    const min = Number(q.startSellPrice) || 0, max = Number(q.endSellPrice) || Infinity;
+    const tous = [
+      { id: 'P2001', nameEn: 'Pet Gate Dog Gate For Doorways', sku: 'CJPG2172457', bigImage: 'https://cf.cjdropshipping.com/cat/gate.jpg', sellPrice: '53.88', nowPrice: '49.00', listedNum: 311, warehouseInventoryNum: 800, totalVerifiedInventory: 800, addMarkStatus: 0, isVideo: 1, hasCECertification: 1, deliveryCycle: '2-4', oneCategoryName: 'Pet Supplies', twoCategoryName: 'Pet Outdoor Supplies', threeCategoryName: 'Pet Guardrails', categoryId: 'CAT-PET-GATE', createAt: 1790000000000 },
+      { id: 'P2002', nameEn: 'Silicone Pet Bowl Mat', sku: 'CJPB1', bigImage: 'https://cf.cjdropshipping.com/cat/mat.jpg', sellPrice: '2.10-2.60', listedNum: 1890, warehouseInventoryNum: 12000, addMarkStatus: 1, isVideo: 0, hasCECertification: 0, oneCategoryName: 'Pet Supplies', categoryId: 'CAT-PET-BOWL' },
+      { id: 'P2002', nameEn: 'Silicone Pet Bowl Mat (doublon)', bigImage: 'https://cf.cjdropshipping.com/cat/mat.jpg', sellPrice: '2.10' },
+      { id: 'P2003', nameEn: 'Automatic Watch Winder Box', sku: 'CJWW1', bigImage: 'https://oss-cf.cjdropshipping.com/cat/winder.jpg', sellPrice: '189.00', listedNum: 42, warehouseInventoryNum: 90, addMarkStatus: 0, isVideo: 0, oneCategoryName: 'Jewelry & Watches', categoryId: 'CAT-WATCH' },
+      { id: 'P2004', nameEn: 'Sans photo', bigImage: 'http://exemple.test/a.jpg', sellPrice: '5.00' }
+    ].filter((x) => { const prix = Number(String(x.nowPrice || x.sellPrice).split('-')[0]); return prix >= min && prix <= max; });
+    return ok({ pageSize: Number(q.size), pageNumber: Number(q.page), totalRecords: 96, totalPages: 4, content: [{ productList: tous, relatedCategoryList: [], keyWord: q.keyWord || '' }] });
+  }
+  if (p === '/product/query' && u.searchParams.get('pid') === 'P2001') return ok({ pid: 'P2001', productNameEn: 'Pet Gate Dog Gate For Doorways', productSku: 'CJPG2172457', bigImage: 'https://cf.cjdropshipping.com/cat/gate.jpg',
+    productImageSet: ['https://cf.cjdropshipping.com/cat/gate.jpg', 'https://cf.cjdropshipping.com/cat/gate-2.jpg', 'https://cf.cjdropshipping.com/cat/gate-3.jpg'], productWeight: '3651', categoryId: 'CAT-PET-GATE', categoryName: 'Pet Supplies/Pet Outdoor Supplies/Pet Guardrails',
+    materialNameEnSet: ['Metal'], packingNameEnSet: '["Carton"]', productKeyEn: 'Color', productProEnSet: ['Oversize'], sellPrice: '49.00-53.88', suggestSellPrice: '120-204.21', listedNum: 311, supplierName: 'Paws Factory', addMarkStatus: 0,
+    description: '<ul><li>Pressure mounted, no drilling</li><li>Fits doorways 75&nbsp;to 84 cm</li></ul><img src="https://cf.cjdropshipping.com/cat/size.jpg"><script>alert(1)</script>',
+    variants: [{ vid: 'V2001', pid: 'P2001', variantSku: 'CJPG217245701AZ', variantKey: 'Dark Brown', variantImage: 'https://cf.cjdropshipping.com/cat/gate-brown.jpg', variantWeight: 3651, variantSellPrice: '49.000', variantSugSellPrice: 204.21, variantLength: 650, variantWidth: 500, variantHeight: 120 },
+      { vid: 'V2002', pid: 'P2001', variantSku: 'CJPG217245702AZ', variantKey: 'White', variantImage: 'https://cf.cjdropshipping.com/cat/gate-white.jpg', variantWeight: 3651, variantSellPrice: '53.880' }] });
+  if (p === '/product/query' && u.searchParams.get('pid') === 'P2999') return repJson(200, { code: 1600300, result: false, message: 'Product not found', data: null });
+  if (p === '/product/stock/getInventoryByPid') return ok({ inventories: [{ areaEn: 'China Warehouse', countryCode: 'CN', totalInventoryNum: 640, cjInventoryNum: 40 }, { areaEn: 'Germany Warehouse', countryCode: 'DE', totalInventoryNum: 160, cjInventoryNum: 160 }, { areaEn: 'US Warehouse', countryCode: 'US', totalInventoryNum: 0 }],
+    variantInventories: [{ vid: 'V2001', inventory: [{ countryCode: 'CN', totalInventory: 400 }, { countryCode: 'DE', totalInventory: 100 }] }, { vid: 'V2002', inventory: [{ countryCode: 'CN', totalInventory: 240 }, { countryCode: 'DE', totalInventory: 60 }] }] });
   if (p === '/product/listV2') return ok({ content: [{ productList: [{ id: 'P1001', nameEn: 'Clip Book Light Rechargeable', sku: 'CJLA1', bigImage: 'https://cf.cjdropshipping.com/p1.jpg', sellPrice: '4.00', nowPrice: '4.00', listedNum: 2310, totalVerifiedInventory: 900 }] }] });
   if (p === '/product/query') {
     if (CJX.disparue) return repJson(200, { code: 1600300, result: false, message: 'Product not found', data: null });
@@ -3728,6 +3759,130 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   CLAUDE.contrefacon = false;
   r = await api('POST', { op: 'archiver', id: id2 });
   egal((await db.one('hq_boutiques', { eq: { id: id2 } })).statut, 'archivee', 'archivée');
+
+  /* 10. Le catalogue : les vrais produits du fournisseur, chiffrés ; de la fiche au site ; la sélection ; les noms en
+     français ; le tableau de bord ; la clé Claude refusée qui se voit et se recolle */
+  const CAT = require('../lib/comptoir/catalogue');
+  const PRET10 = require('../lib/comptoir/pret');
+  egal([CAT.prixConseille(3), CAT.prixConseille(7.38), CAT.prixConseille(18), CAT.prixConseille(62.87), CAT.prixConseille(240), CAT.prixConseille(400), CAT.prixConseille(0)], [14.9, 29.9, 54.9, 139, 459, 699, null], 'le prix conseillé : le multiple baisse avec le coût, puis un prix qui se lit bien');
+  egal([CAT.gammeDe(2.1), CAT.gammeDe(8), CAT.gammeDe(49), CAT.gammeDe(189)], ['petit', 'classique', 'premium', 'prestige'], 'la gamme se lit sur le prix d\'achat');
+  egal((await CAT.chercher(db, { id: 999, secrets: {} }, {})).branche, false, 'sans clé du fournisseur : pas de catalogue, et aucun appel');
+  CJX.catalogue = true; CJX.listes = [];
+  r = await api('POST', { op: 'cle_cj', cle: 'CJ000000@api@0123456789abcdef0123456789abcdef' });
+  egal(r.code, 200, 'le fournisseur est branché');
+  r = await api('GET', { op: 'catalogue' });
+  egal([r.code, r.d.branche, r.d.produits.map((x) => x.pid).join(','), r.d.total, r.d.pages, r.d.univers.length, Object.keys(r.d.gammes).join(',')], [200, true, 'P2001,P2002,P2003', 96, 4, 12, 'petit,classique,premium,prestige'], 'le catalogue : les produits du fournisseur, sans doublon ni photo douteuse');
+  let dl = CJX.listes[CJX.listes.length - 1];
+  egal([dl.productFlag, dl.orderBy, dl.sort, dl.size, dl.page, dl.keyWord, dl.features], ['0', '1', 'desc', '24', '1', undefined, 'enable_category'], 'sans filtre : les tendances du moment, les plus vendus d\'abord');
+  const gate = r.d.produits.find((x) => x.pid === 'P2001'), tapis = r.d.produits.find((x) => x.pid === 'P2002'), remontoir = r.d.produits.find((x) => x.pid === 'P2003');
+  egal([gate.prix_usd, gate.prix_plein_usd, gate.listes, gate.stock, gate.video, gate.ce, gate.port_offert, gate.preparation_min, gate.preparation_max, gate.rayon.trois, gate.image], [49, 53.88, 311, 800, true, true, false, 2, 4, 'Pet Guardrails', 'https://cf.cjdropshipping.com/cat/gate.jpg'], 'une fiche de la liste : prix du moment, prix plein, popularité, stock, vidéo, CE');
+  const ass = r.d.assujetti;
+  const ach = E.r2(49 * 0.9), prt = E.r2(Math.max(3.5, ach * 0.12)), crd = E.coutRendu({ achat: ach, port: prt, hors_ue: true, assujetti: ass });
+  egal([gate.eco.achat, gate.eco.port, gate.eco.port_estime, gate.eco.hors_ue, gate.eco.rendu, gate.eco.prix, gate.eco.gamme], [44.1, 5.29, true, true, crd.total, CAT.prixConseille(crd.total), 'premium'], 'ses chiffres : le dollar converti, le port estimé (et dit estimé), la douane, le prix conseillé');
+  vrai(Math.abs(gate.eco.marge - E.uniteDeVente({ prix: gate.eco.prix, achat: ach, port: prt, hors_ue: true, assujetti: ass }).marge) < 0.011 && gate.eco.marge > 0 && gate.eco.prix > gate.eco.rendu, 'la marge vient du même calcul que le reste du Comptoir');
+  if (!ass) egal([gate.eco.rendu, gate.eco.prix, gate.eco.marge, gate.eco.pub], [62.87, 139, 73.4, 'rentable'], 'en franchise de TVA : 62,87 € rendu, à vendre 139 €, 73,40 € de marge, une pub payante peut tenir');
+  egal([tapis.prix_usd, tapis.prix_usd_max, tapis.port_offert, tapis.eco.port, tapis.eco.gamme, remontoir.eco.gamme, tapis.ce], [2.1, 2.6, true, 0, 'petit', 'prestige', false], 'une fourchette de prix, un port offert, les gammes');
+  if (!ass) egal([tapis.eco.rendu, tapis.eco.prix, tapis.eco.pub], [5.87, 24.9, 'serre'], 'un petit prix : la pub payante est serrée, le chiffre le dit');
+  // les filtres deviennent la demande faite au fournisseur
+  const rayonsAvant = CJX.appels.filter((x) => x === '/product/getCategory').length;
+  r = await api('GET', { op: 'catalogue', univers: 'animaux', gamme: 'premium', pays: 'DE', tri: 'prix_bas', ce: '1', page: '2' });
+  dl = CJX.listes[CJX.listes.length - 1];
+  egal([dl.keyWord, dl.startSellPrice, dl.endSellPrice, dl.countryCode, dl.orderBy, dl.sort, dl.hasCertification, dl.page, dl.productFlag, dl.categoryId], ['pet', '35', '150', 'DE', '2', 'asc', '1', '2', undefined, undefined], 'univers, gamme, entrepôt, tri, CE, page : la demande exacte');
+  egal([r.d.produits.map((x) => x.pid).join(','), r.d.produits[0].eco.hors_ue, r.d.produits[0].eco.detail.droit, r.d.rayons.map((x) => x.nom + ':' + x.feuilles.length).join(',')], ['P2001', false, 0, 'Pet Outdoor Supplies:2'], 'stock en Allemagne : ni douane ni TVA d\'import dans le calcul ; les rayons de l\'univers');
+  r = await api('GET', { op: 'catalogue', univers: 'animaux', rayon: 'CAT-PET-GATE' });
+  dl = CJX.listes[CJX.listes.length - 1];
+  egal([dl.categoryId, dl.keyWord, CJX.appels.filter((x) => x === '/product/getCategory').length - rayonsAvant], ['CAT-PET-GATE', undefined, 1], 'un rayon : par son identifiant ; les rayons ne sont demandés qu\'une fois (gardés sept jours)');
+  r = await api('GET', { op: 'catalogue', q: 'barrière <chien>', vue: 'videos', gamme: 'prestige', tri: 'n-importe-quoi', pays: 'ZZ' });
+  dl = CJX.listes[CJX.listes.length - 1];
+  egal([dl.keyWord, dl.productFlag, dl.startSellPrice, dl.endSellPrice, dl.orderBy, dl.countryCode, r.d.filtres.tri, r.d.q_en], ['barrière chien', '2', '150', undefined, '0', undefined, '', null], 'une recherche : les mots de Louis (nettoyés), tels quels tant que la traduction est éteinte ; les valeurs inconnues sont ignorées');
+  CJX.limite = true;
+  r = await api('GET', { op: 'catalogue' });
+  egal([r.code, /réessaie dans une minute/.test(r.d.erreur)], [429, true], 'le fournisseur limite les demandes : dit tel quel');
+  CJX.limite = false;
+  // la fiche : photos, description, variantes, stock par entrepôt, le vrai port
+  r = await api('GET', { op: 'catalogue_fiche', pid: 'P2001', ce: '1' });
+  const fi10 = r.d.fiche;
+  egal([r.code, fi10.images.length, fi10.variantes.map((v) => v.nom + ':' + v.prix_usd).join(','), fi10.variantes[0].dimensions, fi10.variantes[0].conseil_usd, fi10.poids, fi10.rayon, fi10.matieres, fi10.emballage, fi10.prix_usd, fi10.prix_usd_max, fi10.fournisseur],
+    [200, 3, 'Dark Brown:49,White:53.88', [650, 500, 120], 204.21, 3651, 'Pet Supplies › Pet Outdoor Supplies › Pet Guardrails', ['Metal'], ['Carton'], 49, 53.88, 'Paws Factory'], 'la fiche du fournisseur, entière');
+  vrai(/Pressure mounted, no drilling\nFits doorways 75 to 84 cm/.test(fi10.description) && !/alert|<|size\.jpg/.test(fi10.description), 'la description : le texte, ses lignes, jamais de balise ni de script');
+  egal(fi10.stock.map((x) => [x.code, x.pays, x.total, x.europe]), [['CN', 'Chine', 640, false], ['DE', 'Allemagne', 160, true]], 'le stock, entrepôt par entrepôt (les entrepôts vides ne sont pas montrés)');
+  egal(fi10.livraisons.map((l) => [l.depuis, l.transporteur, l.port, l.delai_min, l.delai_max, l.eco.port_estime, l.eco.hors_ue]), [['DE', 'DHL DE', 3.78, 3, 6, false, false], ['CN', 'CJPacket', 3.15, 8, 15, false, true]], 'le vrai port vers la France depuis chaque entrepôt, la meilleure façon d\'abord');
+  if (!ass) egal([fi10.eco.rendu, fi10.eco.prix, fi10.livraisons[1].eco.rendu, fi10.gamme, fi10.conformite.ce, fi10.conformite.a_demander.length], [47.88, 119, 60.3, 'premium', true, 3], 'depuis l\'Allemagne : 47,88 € rendu contre 60,30 € depuis la Chine');
+  r = await api('GET', { op: 'catalogue_fiche', pid: 'P2999' });
+  egal(r.code, 404, 'une fiche retirée du catalogue : dite retirée');
+  r = await api('GET', { op: 'catalogue_fiche', pid: '../etc' });
+  vrai(r.code >= 400 && r.code < 500 || r.code === 502, 'un identifiant qui n\'en est pas un est refusé');
+  // la sélection : garder pour décider plus tard
+  r = await api('POST', { op: 'catalogue_garder', pid: 'P2001', produit: { nom: gate.nom, image: gate.image, prix_usd: gate.prix_usd, listes: gate.listes } });
+  egal([r.code, r.d.selection], [200, 1], 'une fiche gardée');
+  r = await api('POST', { op: 'catalogue_garder', pid: 'P2003', produit: { nom: 'x', image: 'javascript:alert(1)' } });
+  egal(r.code, 400, 'une fiche sans vraie photo ne se garde pas');
+  r = await api('GET', { op: 'catalogue', vue: 'selection' });
+  egal([r.d.produits.length, r.d.produits[0].pid, r.d.produits[0].garde, r.d.produits[0].eco.gamme, r.d.selection], [1, 'P2001', true, 'premium', 1], 'la sélection, chiffrée au taux du jour');
+  r = await api('GET', { op: 'catalogue' });
+  egal([r.d.produits.find((x) => x.pid === 'P2001').garde, r.d.produits.find((x) => x.pid === 'P2002').garde], [true, false], 'dans le catalogue, les fiches gardées sont marquées');
+  // les noms en français : éteints par défaut, rien n'est dépensé sans le réglage de Louis
+  let appels10 = CLAUDE.appels.length;
+  r = await api('POST', { op: 'catalogue_noms', produits: [{ pid: 'P2001', nom: gate.nom }] });
+  egal([r.code, CLAUDE.appels.length - appels10], [400, 0], 'traduction éteinte : aucun appel à Claude');
+  r = await api('POST', { op: 'catalogue_fr', oui: true });
+  r = await api('POST', { op: 'catalogue_noms', produits: [{ pid: 'P2001', nom: gate.nom }, { pid: 'P2002', nom: tapis.nom }, { pid: 'P2002', nom: tapis.nom }, { pid: '<x>', nom: 'y' }] });
+  egal([r.code, r.d.noms.P2001, Object.keys(r.d.noms).length, CLAUDE.appels.length - appels10, CLAUDE.appels[CLAUDE.appels.length - 1].outil], [200, 'Barrière de sécurité pour chien', 2, 1, 'noms_fr'], 'allumée : une demande pour la page, des noms propres');
+  r = await api('POST', { op: 'catalogue_noms', produits: [{ pid: 'P2001', nom: gate.nom }, { pid: 'P2002', nom: tapis.nom }] });
+  egal([Object.keys(r.d.noms).length, CLAUDE.appels.length - appels10], [2, 1], 'déjà traduits : relus, pas redemandés');
+  r = await api('GET', { op: 'catalogue', q: 'cave à vin' });
+  dl = CJX.listes[CJX.listes.length - 1];
+  egal([dl.keyWord, r.d.q_en, r.d.produits.find((x) => x.pid === 'P2001').nom_fr, r.d.traduction], ['wine cooler', 'wine cooler', 'Barrière de sécurité pour chien', true], 'la recherche de Louis part en anglais chez le fournisseur ; les noms traduits reviennent avec la liste');
+  appels10 = CLAUDE.appels.length;
+  r = await api('GET', { op: 'catalogue', q: 'Cave à  VIN' });
+  egal(CLAUDE.appels.length - appels10, 0, 'la même recherche n\'est pas retraduite');
+  // de la fiche au site : la fiche du fournisseur est la source, la gamme donne le ton
+  r = await api('POST', { op: 'catalogue_lancer', pid: 'P2999' });
+  egal([r.code, /ne propose plus/.test(r.d.erreur)], [400, true], 'un produit retiré ne lance rien');
+  r = await api('POST', { op: 'catalogue_lancer', pid: 'P2001', gamme: 'premium', notes: 'Vise les propriétaires de grands chiens.' });
+  const id10 = r.d.boutique.id;
+  b = await db.one('hq_boutiques', { eq: { id: id10 } });
+  egal([r.code, r.d.gamme, r.d.prix_vise > 100, b.source.cj.pid, b.source.cj.gamme, /haut de gamme/.test(b.source.notes), /grands chiens/.test(b.source.notes), /fiche P2001/.test(b.source.notes), /^https:\/\/cjdropshipping\.com\/product\/pet-gate-dog-gate-for-doorways-p-P2001\.html$/.test(b.source.lien)],
+    [200, 'premium', true, 'P2001', 'premium', true, true, true, true], 'le site part de la fiche : son identifiant, la gamme voulue, les consignes de Louis');
+  r = await api('POST', { op: 'avancer', id: id10 });
+  b = await db.one('hq_boutiques', { eq: { id: id10 } });
+  egal([b.source.type, b.source.lue, b.images.length, b.source.page.variantes.map((v) => v.option + ':' + v.valeurs.map((x) => x.nom).join('/')).join(','), r.d.boutique.chaine[0].etat], ['cj', true, 5, 'Color:Dark Brown/White', 'fait'], 'Nils lit la fiche chez le fournisseur : ses photos (produit puis variantes), ses variantes');
+  vrai(/Pressure mounted, no drilling/.test(CLAUDE.appels.filter((x) => x.outil === 'fiche_produit').pop().prompt), 'la description du fournisseur arrive à Nils');
+  r = await api('POST', { op: 'avancer', id: id10 });
+  b = await db.one('hq_boutiques', { eq: { id: id10 } });
+  const df = b.dossier.fournisseurs;
+  egal([df.offres[0].exacte, df.offres[0].pid, df.offres[0].vid, df.offres[0].entrepot, df.offres[0].port_fr, df.offres[1].exacte, df.offres[1].entrepot, df.cj.fiche, df.choisi, require('../lib/comptoir/equipe/appro').fichePressentie(b), b.produit.fournisseur.plateforme], [true, 'P2001', 'V2001', 'ue', 3.78, true, 'chine', 'P2001', 0, 'P2001', 'cj'], 'Sami retient la fiche choisie (depuis l\'Europe d\'abord), pas un équivalent : c\'est elle qui sera commandée');
+  vrai(df.offres.some((o) => !o.exacte), 'les équivalents restent au comparatif, pour voir l\'écart de prix');
+  // le tableau de bord
+  r = await api('GET', { op: 'tableau' });
+  egal([r.code, r.d.demarrage.etapes.map((x) => x.id + ':' + (x.fait ? 1 : 0)).join(' '), r.d.chiffres.serie.length, r.d.circuit.sites.total >= 2, r.d.circuit.fournisseur.branche, r.d.circuit.produits.gardes], [200, 'ia:1 fournisseur:1 produit:1 vendre:' + (r.d.demarrage.etapes[3].fait ? 1 : 0) + ' ouvrir:' + (r.d.demarrage.etapes[4].fait ? 1 : 0), 30, true, true, 1], 'le tableau de bord : le démarrage, le circuit, trente jours de chiffres');
+  vrai(typeof r.d.chiffres.total.ca === 'number' && typeof r.d.chiffres.avant.ca === 'number' && Array.isArray(r.d.alertes) && r.d.sites.some((x) => x.id === id10 && x.gamme === 'premium') && r.d.activite.length > 0 && r.d.activite.every((x) => x.le && x.titre && x.lien), 'ses chiffres, ses sites (avec leur gamme), ce que l\'équipe vient de faire');
+  vrai(r.d.activite.some((x) => x.agent === 'sami' && x.site && /offres comparées|rendu en France/.test(x.detail)) && !JSON.stringify(r.d).match(/sk-ant|CJ000000|jeton-cj/), 'l\'activité nomme l\'agent et le site ; aucune clé dans la réponse');
+  // une clé Claude refusée se voit partout, et se recolle depuis le Comptoir
+  let c10 = await db.one('hq_createurs', { eq: { id: louis.id } });
+  await db.update('hq_createurs', { secrets: Object.assign({}, c10.secrets, { claude: Object.assign({}, c10.secrets.claude, { etat: 'refusee', message: 'Claude a refusé la clé le 17/12/2026' }) }) }, { eq: { id: louis.id } });
+  const morte = (await db.insert('hq_comptoir_idees', { createur_id: louis.id, statut: 'erreur', erreur: 'Claude refuse ta clé (supprimée, expirée ou mal copiée) : recolle-la dans Réglages, Connexions.', essais: 2, demande: { theme: 'animaux' }, resultat: {} }))[0];
+  r = await api('GET', { op: 'accueil' });
+  const pc = r.d.pret.points.find((x) => x.id === 'claude');
+  egal([r.d.moi.claude_etat, pc.fait, /Refusée par Claude/.test(pc.detail), /depuis le 17\/12\/2026/.test(pc.detail), r.d.moi.selection, r.d.moi.catalogue_fr], ['refusee', false, true, true, 1, true], '« Prêt à vendre ? » dit que la clé est refusée, et depuis quand');
+  egal([r.d.chaine.connu, typeof r.d.chaine.age_min, r.d.chaine.services > 5, typeof r.d.chaine.en_panne, Object.keys(r.d.chaine).sort().join(',')], [true, 'number', true, 'number', 'age_min,arretee,connu,en_panne,services'], 'l\'accueil dit si la chaîne tourne : un résumé, pas le détail des services');
+  r = await api('GET', { op: 'tableau' });
+  egal([r.d.demarrage.etapes[0].fait, r.d.demarrage.etapes[0].etat], [false, 'refusee'], 'le démarrage rouvre l\'étape de la clé');
+  egal([PRET10.etatClaude({ secrets: {} }).etat, PRET10.etatClaude({ secrets: { claude: { etat: 'credit' } } }).ok, PRET10.etatClaude({ secrets: { claude: { etat: 'ok' } } }).ok], ['absente', false, true], 'les quatre états de la clé');
+  r = await api('POST', { op: 'cle_cj', cle: 'bonjour' });
+  egal([r.code, /page API de ton compte CJ/.test(r.d.erreur), /API Key & MCP Token/.test(r.d.erreur)], [400, true, true], 'une clé CJ mal formée : le message dit où la copier');
+  r = await api('POST', { op: 'cle_claude', cle: 'bonjour' });
+  egal(r.code, 400, 'ce qui n\'est pas une clé est refusé');
+  r = await api('POST', { op: 'cle_claude', cle: 'sk-ant-api03-cle-morte-0123456789abcdefghij' });
+  egal([r.code, /ne reconnaît pas cette clé/.test(r.d.erreur)], [400, true], 'une clé que Claude refuse n\'est pas enregistrée');
+  r = await api('POST', { op: 'cle_claude', cle: '  sk-ant-api03-nouvelle-cle-de-test-0123456789abcd  ' });
+  c10 = await db.one('hq_createurs', { eq: { id: louis.id } });
+  egal([r.code, r.d.claude_etat, r.d.claude_fin, c10.secrets.claude.etat, !JSON.stringify(c10.secrets.claude).includes('nouvelle-cle'), c10.journal[0].quoi, (await db.one('hq_comptoir_idees', { eq: { id: morte.id } })).statut], [200, 'ok', 'abcd', 'ok', true, 'Clé Claude branchée (Comptoir)', 'attente'], 'la nouvelle clé : essayée, chiffrée, notée au journal ; la recherche du radar arrêtée repart');
+  await db.remove('hq_comptoir_idees', { eq: { id: morte.id } });
+  r = await api('POST', { op: 'catalogue_garder', pid: 'P2001', retirer: true });
+  egal(r.d.selection, 0, 'une fiche retirée de la sélection');
+  r = await api('POST', { op: 'archiver', id: id10 });
+  CJX.catalogue = false;
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');
 })().catch((e) => { console.error(e); process.exit(1); });
