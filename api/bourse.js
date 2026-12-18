@@ -41,7 +41,7 @@ function veillePage(v) {
   return {
     le: v.le, peur: v.peur, derives: v.derives, derives_le: v.derives_le, sources: v.sources,
     macro: (v.macro || []).filter((m) => Date.parse(m.le) >= t - 2 * H).slice(0, 8),
-    items: (v.items || []).slice(0, 40).map((x) => ({ source: x.source, genre: x.genre, titre: x.titre, lien: x.lien, paires: x.paires || [], ton: x.ton, poids: x.poids, le: x.publie_le, grave: !!(x.donnees && x.donnees.grave), mots: (x.donnees && x.donnees.mots) || [] }))
+    items: (v.items || []).slice(0, 40).map((x) => ({ source: x.source, genre: x.genre, titre: x.titre, lien: x.lien, paires: x.paires || [], ton: x.ton, poids: x.poids, le: x.publie_le, grave: !!(x.donnees && x.donnees.grave), mots: (x.donnees && x.donnees.mots) || [], recoupement: V.recoupement(v.items, x) }))
   };
 }
 async function vueDe(db, c, ligne) { const v = await V.contexte(db).catch(() => null); return K.vue(ligne, { cle: K.cleVue(c), veille: veillePage(v) }); }

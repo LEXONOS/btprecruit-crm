@@ -292,6 +292,9 @@ h1, h2, h3, p { margin: 0; }
 .jauge { position: relative; height: 4px; margin: 10px 0 2px; border-radius: 2px; background: linear-gradient(90deg, var(--baisse) 0%, #E9A0A3 22%, var(--panneau-3) 45%, var(--panneau-3) 55%, #8FD4B9 78%, var(--hausse) 100%); }
 .jauge i { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; background: var(--encre); }
 .tableau.derives { margin-top: 12px; }
+.titres .rc { font: 600 9.5px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--doux); }
+.titres .rc.seul { color: var(--ambre); }
+.titres .rc.officiel { color: var(--encre); }
 .tableau th.d, .tableau td.d { padding-left: 10px; }
 .tableau.derives th { white-space: normal; line-height: 1.3; }
 .tableau.derives td, .tableau.derives th { padding-top: 6px; padding-bottom: 6px; }
@@ -400,7 +403,7 @@ h1, h2, h3, p { margin: 0; }
 /* ── petits écrans ── */
 @media (max-width: 1200px) {
   .s3 { grid-column: span 6; } .s4 { grid-column: span 6; } .s5, .s7 { grid-column: span 12; }
-  .s8, #sprint { grid-column: span 12; }
+  .s8, #sprint, #chasse { grid-column: span 12; }
   .pied { grid-template-columns: repeat(4, 1fr); } .pied > div:nth-child(5) { border-left: 0; } .pied > div:nth-child(n+5) { border-top: 1px solid var(--trait); }
   .cerveau-grille { grid-template-columns: 240px minmax(0, 1fr) 260px; }
 }
