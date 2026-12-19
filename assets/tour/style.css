@@ -587,3 +587,42 @@ details.repli[open] summary::before { content: '– '; }
 .chat-envoyer { background: var(--cobalt); color: #fff; }
 .chat-envoyer:disabled { opacity: .5; cursor: progress; }
 .chat-joindre svg, .chat-envoyer svg { width: 19px; height: 19px; }
+
+/* ── les appels (19 déc. 2026) : une fiche par entreprise, faite pour le pouce ── */
+.ap-chiffres { margin-bottom: 12px; }
+.ap-alertes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--doux); margin: 0 0 14px; }
+.ap-alertes b { color: var(--encre); font-weight: 600; }
+.ap-liste { display: grid; gap: 12px; }
+.ap-carte { display: grid; gap: 10px; }
+.ap-carte.chaud { box-shadow: 0 0 0 2px var(--alerte), var(--ombre-1); }
+.ap-tete { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px 14px; flex-wrap: wrap; }
+.ap-nom { min-width: 0; }
+.ap-nom b { display: block; font-size: 17px; line-height: 1.25; font-weight: 650; letter-spacing: -.015em; }
+.ap-nom small { display: block; color: var(--doux); font-size: 13px; margin-top: 2px; }
+.ap-badges { display: flex; gap: 6px; flex-wrap: wrap; }
+.ap-pourquoi { margin: 0; color: var(--encre-2); max-width: 70ch; }
+.ap-faits { display: flex; gap: 6px 16px; flex-wrap: wrap; font-size: 13px; color: var(--doux); }
+.ap-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.ap-actions .btn { height: 44px; }
+.ap-appeler { flex: 0 1 auto; }
+.ap-script { background: var(--surface-2); border-radius: 12px; padding: 10px 14px; }
+.ap-script summary { cursor: pointer; font-weight: 600; font-size: 13.5px; }
+.ap-script ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 8px; }
+.ap-script h4 { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--doux); }
+.ap-script dl { margin: 0; display: grid; gap: 2px; }
+.ap-script dt { font-weight: 600; margin-top: 6px; }
+.ap-script dd { margin: 0; color: var(--encre-2); }
+.ap-res, .ap-choix { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ap-choix { padding: 8px; border-radius: 12px; background: var(--surface-2); }
+.ap-choix[hidden] { display: none; }
+.ap-res-t { font-size: 12.5px; color: var(--doux); margin-right: 2px; }
+.ap-hist { font-size: 12.5px; color: var(--doux); }
+@media (max-width: 880px) {
+  .ap-chiffres { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ap-chiffres .carte { padding: 12px 14px; }
+  .ap-chiffres .chiffre b { font-size: 24px; }
+  .ap-chiffres .chiffre span { font-size: 12px; }
+  .ap-actions .btn { flex: 1 1 calc(50% - 4px); }
+  .ap-actions .ap-appeler { flex-basis: 100%; }
+  .ap-res .btn { flex: 1 1 auto; }
+}

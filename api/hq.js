@@ -32,6 +32,8 @@ module.exports = async function (req, res) {
       if (op === 'ecriture') { const db = require('../lib/db').open(); return json(res, 200, db ? await require('../lib/ecriture').tableau(db) : { demo: true, variantes: [] }); }
       if (op === 'phase_sites') { const db = require('../lib/db').open(); return json(res, 200, db ? await require('../lib/sites/phase').tableau(db) : { demo: true, phase: 'envoi', sites: [] }); }
       if (op === 'missions') return json(res, 200, await require('../lib/missions').etat(require('../lib/db').open()));
+      // la file d'appels (19 déc. 2026) : lib/appels.js
+      if (op === 'appels') { const db = require('../lib/db').open(); return json(res, 200, db ? await require('../lib/appels').file(db, { vue: q.vue, limite: q.limite }) : { demo: true, vue: 'a_appeler', compteurs: {}, rows: [] }); }
       if (op === 'studio') {
         const db = require('../lib/db').open();
         if (!db) return json(res, 200, { demo: true, videos: [], comptes: {}, lignes: require('../lib/studio').LIGNES, statuts: require('../lib/studio').STATUTS, usine: { branchee: false }, createurs: [] });
