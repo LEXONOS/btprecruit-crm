@@ -303,3 +303,16 @@ alter table public.hq_commandes add column if not exists expedition jsonb;
 -- chaque image (envoyée, revenue, contrôlée, gardée ou écartée), ce qui a été dépensé ; les images gardées vont dans
 -- images, marquées genere et studio.
 alter table public.hq_boutiques add column if not exists studio_photo jsonb;
+
+-- Les maisons (19 décembre 2026) : une boutique de secteur et ses produits. Une maison (genre « maison ») porte la
+-- marque, la charte, l'accueil, les pages communes et les commandes ; chacun de ses produits est une boutique ordinaire
+-- (maison_id), classée par potentiel (rang), qui prend la marque de sa maison.
+alter table public.hq_boutiques add column if not exists genre text not null default 'produit';
+alter table public.hq_boutiques add column if not exists maison_id bigint references public.hq_boutiques (id) on delete set null;
+alter table public.hq_boutiques add column if not exists rang int;
+do $$ begin
+  if not exists (select 1 from pg_constraint where conname = 'hq_boutiques_genre_check') then
+    alter table public.hq_boutiques add constraint hq_boutiques_genre_check check (genre in ('produit', 'maison'));
+  end if;
+end $$;
+create index if not exists hq_boutiques_maison on public.hq_boutiques (maison_id) where maison_id is not null;

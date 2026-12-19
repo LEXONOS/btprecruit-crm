@@ -190,7 +190,7 @@
         const fond = b.couleurs ? b.couleurs.fond : 'var(--surface-2)';
         return '<a class="carte-b' + (actif ? ' actif' : '') + '" href="#/b/' + b.id + '"' + (actif ? ' aria-current="page"' : '') + '>' +
           '<span class="vignette" style="background:' + esc(fond) + '">' + (b.image_url ? '<img src="' + esc(b.image_url) + '" alt="" loading="lazy">' : '') + (b.couleurs ? '<i style="background:' + esc(b.couleurs.accent) + '"></i>' : '') + '</span>' +
-          '<span class="carte-infos"><strong>' + esc(b.nom || 'Nouvelle boutique') + '</strong><span class="doux ellipse">' + esc(b.produit_nom || 'L\'équipe lit le produit…') + '</span>' +
+          '<span class="carte-infos"><strong>' + esc(b.nom || 'Nouvelle boutique') + '</strong><span class="doux ellipse">' + esc(b.genre === 'maison' ? 'Maison · ' + (b.secteur || 'boutique de secteur') : b.maison_id ? 'Dans ' + ((S.d.boutiques.find((x) => x.id === b.maison_id) || {}).nom || 'sa maison') + (b.produit_nom ? ' · ' + b.produit_nom : '') : b.produit_nom || 'L\'équipe lit le produit…') + '</span>' +
           '<span class="carte-pied"><span class="pill ' + (STATUT_CLASSE[b.statut] || '') + '">' + esc(b.statut_nom) + '</span>' + (b.prix ? '<span class="mono">' + eur(b.prix) + '</span>' : '') + (b.statut === 'en_ligne' ? '<span class="pill ' + (b.ventes ? 'vert-plein' : 'contour') + '">' + (b.ventes ? 'Ventes ouvertes' : 'Ventes fermées') + '</span>' : '') + '</span></span>' + prog + '</a>';
       }).join('') : '<p class="vide-liste doux">Aucune boutique pour l\'instant. La première se lance à droite.</p>');
   }
@@ -224,7 +224,14 @@
       '<div class="champ"><span>Photos <em>facultatif</em></span><label class="depot" tabindex="0" data-depot><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-fichiers><strong>Dépose tes photos ici</strong><span class="doux"> ou clique pour les choisir</span><small>JPEG, PNG ou WebP, 12 au plus. Tes photos passent avant celles de la page.</small></label><div class="vignettes" data-vignettes>' + vignettesDepot() + '</div></div>' +
       '<label class="champ"><span>Consignes pour l\'équipe <em>facultatif</em></span><textarea name="notes" rows="3" maxlength="1500" placeholder="Ex. vise les jeunes parents, prix autour de 39 €, stock en Europe (livré en 5 jours)."></textarea></label>' +
       '<button class="btn noir grand" type="submit"' + (S.creation ? ' disabled' : '') + '>' + (S.creation ? 'Lancement…' : 'Lancer l\'équipe') + '</button>' +
-      '<p class="note doux">Le coût de chaque étape s\'affiche (sur ta clé Claude, dans ton budget du jour : ' + usd(m.budget_jour) + '). La boutique se publie à la fin, ventes fermées : tu ouvres le paiement quand tout te va.</p></form></div>' +
+      '<p class="note doux">Le coût de chaque étape s\'affiche (sur ta clé Claude, dans ton budget du jour : ' + usd(m.budget_jour) + '). La boutique se publie à la fin, ventes fermées : tu ouvres le paiement quand tout te va.</p></form>' +
+      '<section class="maison-nouvelle" aria-labelledby="maison-nouvelle-titre"><p class="surtitre">Ou une boutique de secteur</p><h2 id="maison-nouvelle-titre">Plusieurs produits, une seule marque.</h2>' +
+      '<p class="doux sous">Donne un secteur. Nils cherche dans le catalogue de ton fournisseur les produits qui vont ensemble (le produit phare, ce qui l\'accompagne, ce qui remplit le panier), les chiffre et les classe par potentiel. Tu coches ceux que tu gardes : chacun devient une page de la maison, avec un panier commun.</p>' +
+      '<form data-form="maison" novalidate><label class="champ"><span>Le secteur</span><input name="secteur" type="text" maxlength="80" placeholder="Ex. poêles et cheminées au bioéthanol" autocomplete="off" required></label>' +
+      '<fieldset class="champ gammes-choix"><legend>La gamme</legend><div class="segment">' + [['petit', 'Petit prix'], ['classique', 'Classique'], ['premium', 'Premium'], ['prestige', 'Très haut de gamme']].map(([v, n]) => '<label><input type="radio" name="gamme" value="' + v + '"' + (v === 'classique' ? ' checked' : '') + '><span>' + n + '</span></label>').join('') + '</div></fieldset>' +
+      '<label class="champ"><span>Consignes <em>facultatif</em></span><textarea name="notes" rows="2" maxlength="900" placeholder="Ex. un style chaleureux et naturel, pas de produits à moins de 20 €."></textarea></label>' +
+      '<button class="btn grand" type="submit"' + (S.creation ? ' disabled' : '') + '>Composer la maison</button>' +
+      '<p class="note doux">Rien n\'est acheté. Nils lit le catalogue (une recherche sur ta clé CJ) et choisit avec Claude, quelques centimes sur ta clé ; tu valides avant que les produits partent en fabrication.</p></form></section></div>' +
       '<aside class="equipe-carte"><h3>L\'équipe</h3><ol class="equipe-liste">' + S.d.etapes.map((e) => {
         const a = S.d.equipe[e.agent];
         return '<li class="' + (e.bientot ? 'bientot' : '') + '"><span class="avatar" style="--c:' + esc(a.couleur) + '">' + esc(a.prenom[0]) + '</span><span><strong>' + esc(a.prenom) + '</strong> <span class="doux">' + esc(a.metier) + '</span><br><span class="petit">' + esc(e.fait) + '</span></span>' + (e.bientot ? '<span class="pill contour">Mission suivante</span>' : '') + '</li>';
@@ -285,6 +292,55 @@
     } catch (e) { S.creation = false; majDetail(); toast(e.message, 'ko'); }
   }
 
+  async function creerMaison(form) {
+    if (S.creation) return;
+    const secteur = form.secteur.value.trim(), gamme = (form.querySelector('input[name="gamme"]:checked') || {}).value || 'classique', notes = form.notes.value.trim();
+    if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); form.secteur.focus(); return; }
+    S.creation = true; majDetail();
+    try {
+      const r = await agir('maison_creer', { secteur, gamme, notes });
+      S.creation = false; S.onglet = 'maison';
+      await charger(); majCoquille();
+      location.hash = '#/b/' + r.boutique.id;
+    } catch (e) { S.creation = false; majDetail(); toast(e.message, 'ko'); }
+  }
+
+  /* ── une maison : son assortiment à valider, puis ses produits ── */
+  const ROLE_NOM = { phare: 'Produit phare', complement: 'Complément', accessoire: 'Accessoire', entree: 'Prix d\'entrée', premium: 'Haut de gamme' };
+  function panneauMaison(b) {
+    const m = b.maison || {}, a = m.assortiment;
+    if (!a || !(a.produits || []).length) return attenteEquipe('Nils compose l\'assortiment dans le catalogue de ton fournisseur : secteur « ' + (m.secteur || b.nom) + ' ».');
+    if (!a.valide_le) {
+      const cartes = a.produits.map((p, k) => {
+        const e = p.chiffres || {}, v = PUB_VERDICT[e.pub] || null, coche = p.potentiel >= 50 || k < 3;
+        return '<label class="assort' + (coche ? ' coche' : '') + '"><input type="checkbox" data-assort value="' + esc(p.pid) + '"' + (coche ? ' checked' : '') + '>' +
+          '<span class="assort-image">' + (p.image ? '<img src="' + esc(p.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '') + '<span class="assort-rang">' + (k + 1) + '</span></span>' +
+          '<span class="assort-corps"><span class="assort-tags"><span class="pill contour">' + esc(ROLE_NOM[p.role] || p.role) + '</span>' + (p.collection_nom ? '<span class="pill gris">' + esc(p.collection_nom) + '</span>' : '') + '</span>' +
+          '<strong class="assort-nom">' + esc(p.nom_fr || p.nom) + '</strong>' +
+          '<span class="assort-potentiel" title="Potentiel selon Nils"><i style="width:' + Math.max(4, Math.min(100, p.potentiel)) + '%"></i></span><span class="petit doux">Potentiel ' + p.potentiel + ' sur 100</span>' +
+          '<dl class="prod-chiffres"><div><dt>Coût rendu</dt><dd>' + (e.port_estime ? '≈ ' : '') + eur(e.rendu) + '</dd></div><div><dt>À vendre</dt><dd>' + eur(e.prix) + '</dd></div><div class="marge"><dt>Marge</dt><dd>' + eur(e.marge) + '</dd></div></dl>' +
+          (v ? '<span class="prod-pied"><span class="point ' + v[0] + '" aria-hidden="true"></span><span>' + v[1] + (e.cpa_max ? ' (jusqu\'à ' + eur(e.cpa_max) + ' de pub par vente)' : '') + '</span></span>' : '') +
+          '<span class="petit">' + esc(p.pourquoi || '') + '</span>' + (p.risques ? '<span class="petit rouge-texte">' + esc(p.risques) + '</span>' : '') +
+          '<span class="petit doux">' + [p.listes != null ? (p.listes > 0 ? p.listes + ' boutique' + (p.listes > 1 ? 's' : '') + ' le vendent' : 'Pas encore vendu ailleurs') : null, p.stock ? p.stock + ' en stock' : null, p.delai ? 'préparé en ' + p.delai.min + ' à ' + p.delai.max + ' j' : null].filter(Boolean).join(' · ') + '</span></span></label>';
+      }).join('');
+      return '<div class="maison-panneau"><div class="maison-intro"><p class="surtitre">L\'assortiment proposé par Nils</p><h2>' + esc(m.secteur || b.nom) + '</h2>' + (a.resume ? '<p>' + esc(a.resume) + '</p>' : '') +
+        '<p class="petit doux">' + a.produits.length + ' produits retenus sur ' + (a.candidats || '?') + ' fiches lues chez le fournisseur. Les chiffres sont ceux du catalogue (port estimé tant que le fournisseur ne l\'a pas confirmé). Coche ceux que tu gardes.</p></div>' +
+        '<div class="assort-grille">' + cartes + '</div>' +
+        ((a.ecartes || []).length ? '<details class="assort-ecartes"><summary class="petit">' + a.ecartes.length + ' produit' + (a.ecartes.length > 1 ? 's' : '') + ' écarté' + (a.ecartes.length > 1 ? 's' : '') + ' par Nils</summary><ul class="liste-simple">' + a.ecartes.map((x) => '<li><strong>' + esc(x.nom) + '</strong> <span class="doux petit">' + esc(x.raison) + '</span></li>').join('') + '</ul></details>' : '') +
+        '<div class="barre-valider"><span class="doux" data-assort-compte></span><button type="button" class="btn noir" data-action="maison-valider">Valider l\'assortiment</button></div></div>';
+    }
+    const ps = m.produits || [];
+    const enFab = ps.filter((p) => p.statut === 'fabrication').length, prets = ps.filter((p) => p.statut === 'prete').length, enLigne = ps.filter((p) => p.statut === 'en_ligne').length;
+    const photos = ps.filter((p) => p.studio_possible);
+    return '<div class="maison-panneau"><div class="maison-intro"><p class="surtitre">Les produits de la maison</p><h2>' + esc((b.marque || {}).nom || b.nom) + '</h2>' +
+      '<p class="petit doux">' + [enLigne ? enLigne + ' en ligne' : null, prets ? prets + ' prêt' + (prets > 1 ? 's' : '') + ' (ils ouvrent avec la maison)' : null, enFab ? enFab + ' en fabrication' : null].filter(Boolean).join(' · ') + (m.marque_prete ? '' : ' · Les textes, l\'offre et les photos de chaque produit attendent la marque de la maison (son nom, sa plateforme, sa charte).') + '</p></div>' +
+      '<div class="maison-produits">' + ps.map((p) => '<a class="maison-produit" href="#/b/' + p.id + '"><span class="vignette">' + (p.image_url ? '<img src="' + esc(p.image_url) + '" alt="" loading="lazy">' : '') + '</span>' +
+        '<span class="carte-infos"><strong>' + esc(p.produit_nom || p.nom) + '</strong><span class="carte-pied"><span class="pill ' + (STATUT_CLASSE[p.statut] || '') + '">' + esc(p.statut_nom) + '</span>' + (p.prix ? '<span class="mono">' + eur(p.prix) + '</span>' : '') + (p.role ? '<span class="doux petit">' + esc(ROLE_NOM[p.role] || p.role) + '</span>' : '') + '</span>' +
+        (p.statut === 'fabrication' ? '<span class="progression" aria-label="' + p.avancement.faites + ' étapes sur ' + p.avancement.total + '"><i style="width:' + Math.round((p.avancement.faites / Math.max(1, p.avancement.total)) * 100) + '%"></i></span>' : '') + '</span></a>').join('') + '</div>' +
+      (photos.length ? '<div class="devis-videos"><div><p class="surtitre">Les photos du studio, pour tous les produits</p><p class="petit doux">Iris met en scène chacun des ' + photos.length + ' produit' + (photos.length > 1 ? 's' : '') + ' prêt' + (photos.length > 1 ? 's' : '') + ' (le vrai produit, contrôlé contre ses photos), un par un : environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ' au plus en tout, ' + dollars(m.photos_devis || 3.45) + ' par produit, sur ton budget IA du jour.</p></div>' +
+        '<div class="video-actions"><button type="button" class="btn" data-action="maison-photos" data-n="' + photos.length + '" data-devis="' + esc(photos.length * (m.photos_devis || 3.45)) + '">Faire les photos (environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ')</button></div></div>' : '') + '</div>';
+  }
+
   /* ── le détail d'une boutique ── */
   function majDetail() {
     const z = $('#detail');
@@ -312,7 +368,7 @@
     S.b = b;
     // la ligne de la liste suit
     const i = S.d.boutiques.findIndex((x) => x.id === b.id);
-    const resume = { id: b.id, slug: b.slug, nom: b.nom, statut: b.statut, statut_nom: b.statut_nom, produit_nom: b.produit_nom, prix: b.prix, avancement: b.avancement, couleurs: b.couleurs, ventes: b.ventes, image_url: b.image ? (b.liens || {})[b.image] : null, url: b.url };
+    const resume = { id: b.id, slug: b.slug, nom: b.nom, genre: b.genre, maison_id: b.maison_id, secteur: b.secteur, statut: b.statut, statut_nom: b.statut_nom, produit_nom: b.produit_nom, prix: b.prix, avancement: b.avancement, couleurs: b.couleurs, ventes: b.ventes, image_url: b.image ? (b.liens || {})[b.image] : null, url: b.url };
     if (i >= 0) S.d.boutiques[i] = Object.assign({}, S.d.boutiques[i], resume); else S.d.boutiques.unshift(resume);
     majListe();
     suivreVideos(); suivre3d(); suivreRushes(); suivreReseaux();
@@ -332,10 +388,11 @@
       '<p class="doux">' + esc(b.produit_nom || (b.source.lien ? b.source.lien.replace(/^https?:\/\/(www\.)?/, '').slice(0, 70) : 'Produit en cours de lecture')) + (b.prix ? ' · <span class="mono">' + eur(b.prix) + '</span>' : '') + (b.cout_usd ? ' · IA ' + usd(b.cout_usd) : '') +
       (b.url ? ' · <a href="' + esc(b.url) + '" target="_blank" rel="noopener">' + esc(b.url.replace(/^https:\/\//, '')) + '</a>' : '') + '</p></div>' +
       '<div class="tete-actions">' +
-      (b.statut === 'en_ligne' ? '<label class="interrupteur" title="' + (b.ventes ? 'Fermer les ventes' : 'Ouvrir les ventes : le bouton Ajouter au panier ouvre le paiement') + '"><input type="checkbox" data-action="ventes"' + (b.ventes ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>' + (b.ventes ? 'Ventes ouvertes' : 'Ventes fermées') + '</span></label>' : '') +
+      (b.dans_maison ? '<a class="btn fantome" href="#/b/' + b.dans_maison.id + '">Maison ' + esc(b.dans_maison.nom) + '</a>' : '') +
+      (b.statut === 'en_ligne' && !b.maison_id ? '<label class="interrupteur" title="' + (b.ventes ? 'Fermer les ventes' : 'Ouvrir les ventes : le bouton Ajouter au panier ouvre le paiement') + '"><input type="checkbox" data-action="ventes"' + (b.ventes ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>' + (b.ventes ? 'Ventes ouvertes' : 'Ventes fermées') + '</span></label>' : '') +
       (b.url && b.en_ligne ? '<a class="btn" href="' + esc(b.url) + '" target="_blank" rel="noopener">Voir en ligne <span aria-hidden="true">↗</span></a>' : '') +
       (enLigne ? '<button class="btn fantome" data-action="pause">' + (b.statut === 'pause' ? 'Reprendre' : 'Mettre en pause') + '</button>' : '') +
-      (b.statut === 'prete' ? '<button class="btn noir" data-action="publier">Mettre en ligne</button>' : '') +
+      (b.statut === 'prete' && !b.maison_id ? '<button class="btn noir" data-action="publier">Mettre en ligne</button>' : '') +
       '<button class="btn fantome" data-action="archiver">Archiver</button></div>';
   }
 
@@ -527,17 +584,22 @@
 
   /* ── les onglets d'édition ── */
   const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['fournisseur', 'Fournisseur'], ['commandes', 'Commandes'], ['avis', 'Avis']];
+  const ONGLETS_MAISON = [['maison', 'Produits'], ['dossier', 'Dossier'], ['marque', 'Marque'], ['design', 'Design'], ['reglages', 'Vente'], ['commandes', 'Commandes'], ['avis', 'Avis']];
+  function onglets(b) { return b && b.genre === 'maison' ? ONGLETS_MAISON : b && b.maison_id ? ONGLETS.filter(([id]) => id !== 'marque' && id !== 'design') : ONGLETS; }
   function majOnglets() {
     const z = $('.onglets');
     if (!z) return;
-    z.innerHTML = ONGLETS.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'fournisseur' && (S.b.appro || {}).attente ? ' <span class="compte" title="Commandes à passer au fournisseur">' + S.b.appro.attente + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + (id === 'reseaux' && (S.b.reseaux || {}).attente ? ' <span class="compte" title="Publications programmées">' + S.b.reseaux.attente + '</span>' : '') + (id === 'avis' && S.b.avis_a_lire ? ' <span class="compte rouge" title="Avis à lire avant publication">' + S.b.avis_a_lire + '</span>' : '') + '</button>').join('');
+    const liste = onglets(S.b);
+    if (!liste.some(([id]) => id === S.onglet)) S.onglet = liste[0][0];
+    z.innerHTML = liste.map(([id, nom]) => '<button type="button" role="tab" data-onglet="' + id + '" aria-selected="' + (S.onglet === id) + '">' + nom + (id === 'commandes' && S.b.commandes ? ' <span class="compte">' + S.b.commandes + '</span>' : '') + (id === 'fournisseur' && (S.b.appro || {}).attente ? ' <span class="compte" title="Commandes à passer au fournisseur">' + S.b.appro.attente + '</span>' : '') + (id === 'commandes' && S.b.retractations ? ' <span class="compte rouge" title="Rétractations à traiter">' + S.b.retractations + '</span>' : '') + (id === 'reseaux' && (S.b.reseaux || {}).attente ? ' <span class="compte" title="Publications programmées">' + S.b.reseaux.attente + '</span>' : '') + (id === 'avis' && S.b.avis_a_lire ? ' <span class="compte rouge" title="Avis à lire avant publication">' + S.b.avis_a_lire + '</span>' : '') + '</button>').join('');
   }
   function majPanneau() {
     const z = $('#panneau'), b = S.b;
     if (!z || !b) return;
     S.sale = false;
     const pret = b.contenu && b.contenu.titre_produit;
-    if (S.onglet === 'dossier') z.innerHTML = panneauDossier(b);
+    if (S.onglet === 'maison') { z.innerHTML = panneauMaison(b); compterAssort(); }
+    else if (S.onglet === 'dossier') z.innerHTML = panneauDossier(b);
     else if (S.onglet === 'marque') z.innerHTML = panneauMarque(b);
     else if (S.onglet === 'pub') { z.innerHTML = panneauPub(b); chargerAudience(b); }
     else if (S.onglet === 'videos') z.innerHTML = panneauVideos(b);
@@ -1937,6 +1999,7 @@
       return;
     }
     if (t === 'creer') return creer(f);
+    if (t === 'maison') return creerMaison(f);
     if (t === 'vendeur') return enregistrerVendeur(f);
     if (t === 'stripe') {
       try { const r = await agir('cle_stripe', { cle: f.cle.value }); S.d.stripe = r.stripe; toast('Stripe branché (' + (r.stripe.mode === 'test' ? 'mode test' : 'mode réel') + ')', 'ok'); majCoquille(); rendreVue(); }
@@ -2064,7 +2127,14 @@
       }
     }
   });
+  function compterAssort() {
+    const cs = $$('[data-assort]'), n = cs.filter((x) => x.checked).length, z = $('[data-assort-compte]'), bt = $('[data-action="maison-valider"]');
+    cs.forEach((x) => x.closest('.assort').classList.toggle('coche', x.checked));
+    if (z) z.textContent = n + ' produit' + (n > 1 ? 's' : '') + ' coché' + (n > 1 ? 's' : '');
+    if (bt) { bt.disabled = !n; bt.textContent = n ? 'Valider l\'assortiment (' + n + ' produit' + (n > 1 ? 's' : '') + ')' : 'Coche au moins un produit'; }
+  }
   document.addEventListener('change', async (e) => {
+    if (e.target.matches('[data-assort]')) { compterAssort(); return; }
     // la personne responsable dans l'Union ne se demande que pour un fabricant établi ailleurs
     if (e.target.matches('input[name="sec_hors_ue"]')) { const z = $('[data-sec-resp]'); if (z) z.hidden = !e.target.checked; }
     if (e.target.matches('[data-videos-auto]')) {
@@ -2424,6 +2494,20 @@
         const etape = a.dataset.etape, e2 = b.chaine.find((x) => x.id === etape), ag = S.d.equipe[e2.agent];
         if (!(await confirmer('Refaire « ' + e2.nom + ' » ?', ag.prenom + ' recommence, puis toutes les étapes suivantes.' + (b.publie_le ? ' La boutique reste en ligne telle quelle et se met à jour à la fin.' : '') + ' Tes retouches à la main sur ces étapes seront remplacées.', 'Refaire'))) return;
         const r = await agir('refaire', { id: b.id, etape }); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); return;
+      }
+      if (act === 'maison-valider') {
+        const pids = $$('[data-assort]').filter((x) => x.checked).map((x) => x.value);
+        if (!pids.length) return toast('Coche au moins un produit.', 'ko');
+        if (!(await confirmer('Valider ' + pids.length + ' produit' + (pids.length > 1 ? 's' : '') + ' ?', 'Chacun devient une page de la maison et part en fabrication : sa fiche, son fournisseur, son offre, ses textes (sur ta clé Claude, dans ton budget du jour). La maison fait en parallèle ses études, sa marque et son accueil. Rien n\'est acheté.', 'Valider'))) return;
+        a.disabled = true;
+        const r = await agir('maison_valider', { id: b.id, pids });
+        await charger(); majCoquille(); S.b = null; appliquer(r.boutique, true); toast(r.boutiques.length + ' produit' + (r.boutiques.length > 1 ? 's partent' : ' part') + ' en fabrication', 'ok'); demarrerSuivi(); return;
+      }
+      if (act === 'maison-photos') {
+        if (!(await confirmer('Faire les photos des ' + a.dataset.n + ' produits ?', 'Iris met chaque produit en scène, un par un (le vrai produit, contrôlé contre ses photos) : environ ' + dollars(Number(a.dataset.devis)) + ' au plus en tout, chez fal et Claude, sur ton budget du jour. Les images ratées ne sont pas gardées.', 'Lancer'))) return;
+        a.disabled = true;
+        const r = await agir('maison_photos', { id: b.id });
+        S.b = null; appliquer(r.boutique, true); toast('Iris s\'y met : ' + r.demandes + ' produit' + (r.demandes > 1 ? 's' : '') + (r.non.length ? ' (' + r.non.length + ' pas encore prêt' + (r.non.length > 1 ? 's' : '') + ')' : ''), 'ok'); return;
       }
       if (act === 'publier') { const r = await agir('publier', { id: b.id }); S.b = null; appliquer(r.boutique, true); toast(r.publication, 'ok'); demarrerSuivi(); return; }
       if (act === 'pause') { const r = await agir('pause', { id: b.id, pause: b.statut !== 'pause' }); S.b = null; appliquer(r.boutique, true); toast(r.publication, 'ok'); demarrerSuivi(); return; }

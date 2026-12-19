@@ -52,6 +52,7 @@ process.env.HQ_GITHUB_TOKEN = 'ghp_test_usine';
 const SEOM = require('../lib/comptoir/equipe/seo');
 const CRO = require('../lib/comptoir/equipe/croissance');
 const DAm = require('../lib/comptoir/directions');
+const MSm = require('../lib/comptoir/maisons');
 E.forcerChange({ USD: 0.9, CNY: 0.125, source: 'test' });
 
 let OK = 0;
@@ -152,6 +153,21 @@ const PLAN_PHOTO = {
   ]
 };
 function sortieDe(outil, prompt) {
+  // les maisons : le plan de Nils (une famille en double), son choix (un doublon, une fiche inventée, un potentiel hors
+  // borne, un rôle inconnu : le code les écarte ou les corrige), l'accueil de Basile (des chiffres faux : le code les retire)
+  if (outil === 'plan_assortiment') return { familles: [{ cle: 'Poêles', nom: 'Les poêles', texte: 'Le feu au centre de la pièce.', requete_en: 'bioethanol fireplace' }, { cle: 'accessoires', nom: 'Autour du feu', texte: 'Ce qui l\'accompagne.', requete_en: 'fireplace accessory' }, { cle: 'accessoires', nom: 'Doublon', requete_en: 'double' }], exclure: ['le combustible liquide'], public: 'Ceux qui veulent un feu sans conduit.' };
+  if (outil === 'choix_assortiment') return { resume: 'Un poêle phare à forte marge, une version murale et deux accessoires qui remplissent le panier.', produits: [
+    { pid: 'PM0003', nom_fr: 'Allume-feu long', role: 'accessoire', famille: 'accessoires', potentiel: 40, pourquoi: 'Petit prix, se prend avec le poêle.' },
+    { pid: 'PM0001', nom_fr: 'Poêle de table en acier', role: 'phare', famille: 'poeles', potentiel: 88, pourquoi: 'Marge de 30 €, très vendu.', risques: 'Verre fragile au transport.' },
+    { pid: 'PM0001', nom_fr: 'Doublon', role: 'phare', famille: 'poeles', potentiel: 90, pourquoi: 'doublon' },
+    { pid: 'INCONNU', nom_fr: 'Inventé', role: 'phare', famille: 'poeles', potentiel: 99, pourquoi: 'hors catalogue' },
+    { pid: 'PM0002', nom_fr: 'Cheminée murale', role: 'premium', famille: 'poeles', potentiel: 71, pourquoi: 'Le haut de gamme de la maison.' },
+    { pid: 'PM0004', nom_fr: 'Pare-feu en verre', role: 'nimporte', famille: 'inconnue', potentiel: 150, pourquoi: 'Rassure les parents.' }
+  ], ecartes: [{ pid: 'PM0005', raison: 'Contient du combustible.' }, { pid: 'ZZ', raison: 'inconnu' }] };
+  if (outil === 'accueil_maison') return { meta_titre: 'Ardenta, le feu sans conduit', meta_description: 'Poêles et cheminées au bioéthanol, choisis un par un.', hero: { titre: 'Le feu, sans conduit ni travaux', texte: 'Des poêles au bioéthanol choisis un par un. Livrés en 30 jours ouvrés.' },
+    collections: [{ cle: 'poeles', nom: 'Les poêles', texte: 'Posés sur une table ou au mur.' }, { cle: 'inventee', nom: 'Inventée', texte: 'x' }], histoire: { titre: 'Pourquoi Ardenta', texte: 'Un feu chez soi sans conduit ni travaux.\n\nNous choisissons chaque produit pour sa sûreté.' },
+    engagements: [{ titre: 'Livraison suivie', texte: 'Livré en 2 jours partout.' }, { titre: 'Retours', texte: '14 jours pour changer d\'avis.' }, { titre: 'Des produits choisis', texte: 'Chaque produit est testé avant d\'entrer.' }],
+    faq: [{ question: 'Faut-il un conduit ?', reponse: 'Non, le bioéthanol brûle sans fumée.' }, { question: 'Quel délai de livraison ?', reponse: 'Sous 48 h.' }] };
   if (outil === 'noms_fr') return { noms: prompt.split('\n').map((l) => /^(\d+)\. (.+)$/.exec(l)).filter(Boolean).map((m) => ({ n: Number(m[1]), fr: /Pet Gate/.test(m[2]) ? 'barrière de sécurité pour chien.' : 'produit ' + m[1] })) };
   if (outil === 'mots_en') return { en: /cave/.test(prompt) ? 'wine cooler' : 'thing' };
   if (outil === 'fiche_produit') return { nom_generique: 'Lampe de lecture à pince rechargeable', nom_court: 'lampe', categorie: 'maison', resume: 'Une lampe LED à pince, rechargeable en USB-C.', caracteristiques: [{ nom: 'Autonomie', valeur: '40 h' }, { nom: 'Poids', valeur: '86 g' }], usages: ['Lire au lit'], problemes: ['Le plafonnier réveille'], public: 'Les lecteurs du soir.', variantes: [{ option: 'Couleur', valeurs: [{ nom: 'Noir', couleur: '#1c1c1e', image: 0 }, { nom: 'Crème', couleur: '#e8e4dc', image: 1 }] }], prix_source: { montant: 6.4, devise: 'EUR' }, cout_estime_eur: 6.4, livraison: { depuis: 'chine', delai_min: 8, delai_max: 15 }, images: [{ index: 0, garder: true, role: 'produit', fond_blanc: true, texte_incruste: false, qualite: 4, alt: 'La lampe noire' }, { index: 1, garder: true, role: 'produit', fond_blanc: true, texte_incruste: false, qualite: 5, alt: 'La lampe crème' }, { index: 2, garder: false, role: 'ecarte', texte_incruste: true, qualite: 2 }], points_vigilance: ['Batterie lithium : marquage CE à vérifier'], manques: ['Une photo d\'ambiance'], verdict: { vendable: !CLAUDE.contrefacon, raison: CLAUDE.contrefacon ? 'réplique d\'une marque' : 'produit générique' } };
@@ -426,6 +442,13 @@ CJ.forcer(async (url, o) => {
   if (p === '/product/getCategory') return ok([
     { categoryFirstName: 'Pet Supplies', categoryFirstList: [{ categorySecondName: 'Pet Outdoor Supplies', categorySecondList: [{ categoryId: 'CAT-PET-GATE', categoryName: 'Pet Guardrails' }, { categoryId: 'CAT-PET-BOWL', categoryName: 'Pet Bowls' }] }] },
     { categoryFirstName: 'Home, Garden & Furniture', categoryFirstList: [{ categorySecondName: 'Kitchen, Dining & Bar', categorySecondList: [{ categoryId: 'CAT-KIT', categoryName: 'Kitchen Storage' }] }, { categorySecondName: 'Home Decor', categorySecondList: [{ categoryId: 'CAT-DECO', categoryName: 'Wall Decor' }] }] }]);
+  if (p === '/product/listV2' && CJX.maison) {
+    const q = Object.fromEntries(u.searchParams);
+    CJX.listes.push(q);
+    const min = Number(q.startSellPrice) || 0, max = Number(q.endSellPrice) || Infinity, mots = String(q.keyWord || '').toLowerCase().split(' ');
+    const tous = CJX.maison.filter((x) => mots.filter(Boolean).every((w) => x.nameEn.toLowerCase().indexOf(w) >= 0)).filter((x) => { const pr = Number(String(x.nowPrice || x.sellPrice).split('-')[0]); return pr >= min && pr <= max; });
+    return ok({ pageSize: Number(q.size), pageNumber: Number(q.page), totalRecords: tous.length, totalPages: 1, content: [{ productList: tous, relatedCategoryList: [], keyWord: q.keyWord || '' }] });
+  }
   if (p === '/product/listV2' && CJX.catalogue) {
     const q = Object.fromEntries(u.searchParams);
     CJX.listes.push(q);
@@ -4782,6 +4805,182 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([K.priseUnique(b), conseils12.length, (conseils12[0] || {}).niveau, /« Quelle prise choisir pour la France \? »/.test((conseils12[0] || {}).texte || ''), /que la prise EU/.test((conseils12[0] || {}).texte || ''), K.priseUnique(bx([g('Prise', ['EU'])])), K.priseUnique(bx([g('Prise', ['US', 'EU', 'UK'])], ['FR', 'IE']))],
       ['EU', 1, 'conseil', true, true, null, null], 'les textes qui parlent d\'un choix de prise disparu sont signalés (un conseil, avec le passage) ; rien quand le choix existe');
     await db.update('hq_boutiques', { produit: produitAvant }, { eq: { id } });
+  }
+
+  /* 13. Les maisons : une boutique de secteur et ses produits. Nils compose l'assortiment dans le catalogue du
+        fournisseur (des fiches réelles, chiffrées par le code, classées par potentiel), Mona coche ce qu'elle garde, chaque
+        produit devient une boutique de la maison et attend la marque de sa maison pour écrire. Puis l'accueil, les cartes,
+        le panier commun, la commande en une fois, une seule commande au fournisseur, la publication. */
+  {
+    const cookieAvant = COOKIE;
+    const mona0 = await compte('mona-maisons', 'Mona', 'une phrase de passe pour mona, longue', true);
+    await db.update('hq_createurs', { reglages: Object.assign({}, mona0.reglages, { comptoir: true, budget_jour: 20 }) }, { eq: { id: mona0.id } });
+    r = await api('POST', { op: 'connexion', identifiant: 'mona-maisons', mdp: 'une phrase de passe pour mona, longue' }, { cookie: null });
+    egal(r.code, 200, 'Mona se connecte');
+    r = await api('POST', { op: 'cle_cj', cle: 'CJ000000@api@0123456789abcdef0123456789abcdef' });
+    egal(r.code, 200, 'Mona branche son fournisseur');
+    egal((await api('POST', { op: 'maison_creer', secteur: 'ab' })).code, 400, 'un secteur trop court est refusé');
+    const fiches13 = [
+      { id: 'PM0001', nameEn: 'Bioethanol Fireplace Tabletop Steel', sku: 'CJM1', bigImage: 'https://cf.cjdropshipping.com/m/m1.jpg', sellPrice: '24.50', listedNum: 420, warehouseInventoryNum: 900, addMarkStatus: 0, isVideo: 1 },
+      { id: 'PM0002', nameEn: 'Wall Bioethanol Fireplace Black', sku: 'CJM2', bigImage: 'https://cf.cjdropshipping.com/m/m2.jpg', sellPrice: '31.00', listedNum: 120, warehouseInventoryNum: 150 },
+      { id: 'PM0003', nameEn: 'Long Fireplace Accessory Lighter', sku: 'CJM3', bigImage: 'https://cf.cjdropshipping.com/m/m3.jpg', sellPrice: '9.50', listedNum: 800, warehouseInventoryNum: 5000 },
+      { id: 'PM0004', nameEn: 'Glass Fireplace Screen Accessory', sku: 'CJM4', bigImage: 'https://cf.cjdropshipping.com/m/m4.jpg', sellPrice: '14.00', listedNum: 60, warehouseInventoryNum: 300 },
+      { id: 'PM0005', nameEn: 'Bioethanol Fuel Fireplace Gel', sku: 'CJM5', bigImage: 'https://cf.cjdropshipping.com/m/m5.jpg', sellPrice: '11.00', listedNum: 900, warehouseInventoryNum: 9000 },
+      { id: 'PM0006', nameEn: 'Luxury Bioethanol Fireplace Insert', sku: 'CJM6', bigImage: 'https://cf.cjdropshipping.com/m/m6.jpg', sellPrice: '420.00', listedNum: 5, warehouseInventoryNum: 10 }
+    ];
+    fiches13.forEach((x, k) => { IMAGES[x.bigImage] = png(1200, 1200, 'maison' + k); });
+    CJX.maison = fiches13; CJX.listes = [];
+    r = await api('POST', { op: 'maison_creer', secteur: 'Poêles et cheminées au bioéthanol', gamme: 'classique', notes: 'Un style chaud et naturel.' });
+    const mid = r.d.boutique.id;
+    egal([r.code, r.d.boutique.genre, r.d.boutique.prochaine, r.d.boutique.chaine.filter((x) => !x.service).map((x) => x.id).join(',')],
+      [200, 'maison', 'assortiment', K.missionsDe({ genre: 'maison' }).join(',')], 'une maison : sa chaîne à elle (l\'assortiment, les études, la marque, l\'accueil, la mise en ligne)');
+    // Nils compose : deux familles cherchées dans la gamme (8 à 35 $), une fiche hors gamme jamais lue, le choix de Claude relu par le code
+    r = await api('POST', { op: 'avancer', id: mid });
+    let m13 = await db.one('hq_boutiques', { eq: { id: mid } });
+    const a13 = m13.dossier.assortiment;
+    egal([CJX.listes.length, CJX.listes.map((q) => q.keyWord).join('|'), CJX.listes.every((q) => q.startSellPrice === '8' && q.endSellPrice === '35'), a13.candidats],
+      [2, 'bioethanol fireplace|fireplace accessory', true, 5], 'deux recherches chez le fournisseur, dans la gamme ; la fiche à 420 $ n\'entre pas');
+    egal([a13.produits.map((x) => x.pid).join(','), a13.produits.map((x) => x.potentiel).join(','), a13.produits[0].role, a13.produits[0].collection, a13.produits.find((x) => x.pid === 'PM0001').risques],
+      ['PM0004,PM0001,PM0002,PM0003', '100,88,71,40', 'complement', 'accessoires', 'Verre fragile au transport.'], 'classés par potentiel (borné à 100) ; doublon et fiche inventée écartés ; un rôle inconnu devient un complément, rangé dans la famille où la fiche a été trouvée');
+    const e13 = a13.produits.find((x) => x.pid === 'PM0001').chiffres;
+    vrai(e13.rendu > 0 && e13.prix > e13.rendu && e13.marge > 0 && e13.port_estime === true && /^(rentable|serre|difficile|perte)$/.test(e13.pub), 'les chiffres de chaque produit viennent du code (coût rendu, prix conseillé, marge, verdict pub)');
+    egal([a13.ecartes.map((x) => x.pid).join(','), a13.collections.map((x) => x.cle).join(','), m13.chaine.assortiment.etat, !!m13.chaine.assortiment.attente_jusqu, r.d.boutique.maison.assortiment.produits.length],
+      ['PM0005', 'poeles,accessoires', 'attente', true, 4], 'les écartés (avec leur raison) ; les collections ; la mission attend la validation de Mona');
+    r = await api('POST', { op: 'avancer', id: mid });
+    egal([r.d.avance, CJX.listes.length], [false, 2], 'tant que Mona n\'a pas validé, rien ne se refait');
+    // Mona coche trois produits
+    egal((await api('POST', { op: 'maison_valider', id: mid, pids: ['ZZZ'] })).code, 400, 'une fiche qui n\'est pas proposée ne se valide pas');
+    r = await api('POST', { op: 'maison_valider', id: mid, pids: ['PM0001', 'PM0003', 'PM0004'] });
+    m13 = await db.one('hq_boutiques', { eq: { id: mid } });
+    const enfants13 = (await db.select('hq_boutiques', { eq: { maison_id: mid } })).sort((x, y) => x.rang - y.rang);
+    egal([r.code, enfants13.length, enfants13.map((x) => x.source.cj.pid).join(','), enfants13.map((x) => x.rang).join(','), enfants13.map((x) => x.source.maison.collection).join(','), enfants13[1].slug],
+      [200, 3, 'PM0004,PM0001,PM0003', '1,2,3', 'accessoires,poeles,accessoires', 'poele-de-table-en-acier'], 'trois produits dans la maison, à leur rang, dans leur collection, à une adresse lisible');
+    egal([m13.chaine.assortiment.etat, m13.dossier.assortiment.retenus.join(','), m13.images.length, K.prochaine(m13), (await api('POST', { op: 'maison_valider', id: mid, pids: ['PM0002'] })).code],
+      ['fait', 'PM0004,PM0001,PM0003', 3, 'marche', 400], 'l\'assortiment est fait ; la maison garde les photos du fournisseur pour sa marque et enchaîne sur ses études ; on ne valide pas deux fois');
+    egal([K.prochaine(enfants13[0]), enfants13[0].statut, /fiche PM0004/.test(enfants13[0].source.notes), r.d.boutique.maison.produits.length], ['produit', 'fabrication', true, 3], 'chaque produit part en fabrication avec sa fiche du fournisseur');
+    // un produit attend la marque de sa maison pour écrire
+    const c13 = await db.one('hq_createurs', { eq: { id: mona0.id } });
+    const fait13 = { etat: 'fait', le: new Date().toISOString(), cout: 0 };
+    let p13 = enfants13[1];
+    await db.update('hq_boutiques', { etape: 'offre', chaine: Object.assign({}, p13.chaine, { produit: fait13, fournisseurs: fait13 }), produit: { nom_generique: 'Poêle de table au bioéthanol', categorie: 'maison', variantes: [] } }, { eq: { id: p13.id } });
+    p13 = await db.one('hq_boutiques', { eq: { id: p13.id } });
+    const att13 = await CH.avancer(db, c13, p13);
+    egal([K.prochaine(p13), att13.avance, att13.attend], ['offre', false, 'marque'], 'l\'offre attend la marque de la maison (son nom, sa plateforme, sa charte)');
+    await db.update('hq_boutiques', { etape: 'logo', chaine: Object.assign({}, m13.chaine, { marche: fait13, concurrents: fait13, analyse: fait13, voix_client: fait13, plateforme: fait13, naming: fait13, charte: fait13 }), marque: { nom: 'Ardenta', slogan: 'Le feu sans conduit' }, da: DA.composer({ direction: 'atelier', accent: '#B45309' }), dossier: Object.assign({}, m13.dossier, { plateforme: { niche: { nom: 'Le feu sans conduit' }, promesse: 'Un vrai feu, sans travaux.' }, naming: { retenu: 'Ardenta' }, charte: { direction: 'atelier' }, marche: { synthese: 'Un marché qui monte.', niche_recommandee: 'Les appartements' } }) }, { eq: { id: mid } });
+    m13 = await db.one('hq_boutiques', { eq: { id: mid } });
+    const p13m = K.avecMaison(p13, m13);
+    egal([K.marquePrete(m13), p13m.marque.nom, p13m.dossier.marche.synthese, Object.keys(p13m.dossier).indexOf('marche'), JSON.stringify(Object.assign({}, p13m.dossier, { x: 1 })).indexOf('Un marché') < 0, p13m.maison.slug],
+      [true, 'Ardenta', 'Un marché qui monte.', -1, true, m13.slug], 'le produit lit la marque et les études de sa maison, sans jamais les recopier dans son dossier');
+    const avant13 = CLAUDE.appels.length;
+    const go13 = await CH.avancer(db, c13, p13);
+    egal([go13.avance, CLAUDE.appels.length > avant13, (await db.one('hq_boutiques', { eq: { id: p13.id } })).chaine.offre.etat], [true, true, 'fait'], 'la marque prête, l\'offre s\'écrit');
+    vrai(CLAUDE.appels[avant13].outil === 'offre' && /Un marché qui monte/.test(CLAUDE.appels[avant13].prompt), 'Ava écrit l\'offre avec les études de la maison');
+    // Basile écrit l'accueil de la maison
+    const MEq = require('../lib/comptoir/equipe/maison');
+    const acc13 = await MEq.etapeAccueil(db, c13, m13);
+    m13 = await db.one('hq_boutiques', { eq: { id: mid } });
+    egal([m13.contenu.hero.titre, m13.contenu.collections.map((x) => x.cle).join(','), m13.contenu.faq.length, m13.contenu.faq[0].q, !!acc13.note],
+      ['Le feu, sans conduit ni travaux', 'poeles,accessoires', 2, 'Faut-il un conduit ?', true], 'l\'accueil : les collections connues (une inventée tombe, une oubliée garde le nom de Nils), la FAQ à la forme de celle d\'un produit');
+    // la maison et ses produits en ligne (comme à la fin de la fabrication)
+    const vendeur13 = { prenom: 'Mona', nom: 'Test', entreprise: 'Ardenta', forme: 'Entreprise individuelle (micro-entreprise)', adresse: '2 rue du Feu', cp: '69001', ville: 'Lyon', siret: '12345678900011', email: 'contact@ardenta.test' };
+    egal((await api('POST', { op: 'vendeur', vendeur: vendeur13 })).code, 200, 'Mona dit qui vend');
+    egal((await api('POST', { op: 'cle_stripe', cle: 'sk_test_ardenta0123456789abcdefghijklmn' })).code, 200, 'et branche Stripe (mode test)');
+    const imgs13 = async (bid, n, studio) => {
+      const out = [];
+      for (let k = 0; k < n; k++) { const buf = png(1200, 1200, 'p' + bid + '-' + k); const sha = IM.sha1(buf); const ch = 'comptoir/' + bid + '/' + sha + '.png'; STOCK.set(ch, buf); out.push({ sha, chemin: ch, largeur: 1200, hauteur: 1200, taille: buf.length, garde: true, role: 'produit', ordre: k, source: 'fournisseur' }); }
+      if (studio) { const buf = png(1600, 900, 'large' + bid); const sha = IM.sha1(buf); const ch = 'comptoir/' + bid + '/' + sha + '.png'; STOCK.set(ch, buf); out.push({ sha, chemin: ch, largeur: 1600, hauteur: 900, taille: buf.length, garde: true, role: 'ambiance', ordre: 9, genere: true, studio: { place: 'large', legende: 'Le poêle dans un salon' } }); }
+      return out;
+    };
+    const offre13 = (prix, liv) => ({ prix, lots: [{ quantite: 1, remise_pct: 0 }, { quantite: 2, remise_pct: 10 }], livraison: liv });
+    const noms13 = ['Pare-feu en verre trempé', 'Poêle de table en acier', 'Allume-feu long'];
+    const prix13 = [34.9, 89.9, 14.9], liv13 = [{ gratuite: false, prix: 4.9, seuil_gratuite: 60, delai_min: 5, delai_max: 9 }, { gratuite: true, delai_min: 7, delai_max: 12 }, { gratuite: false, prix: 3.9, seuil_gratuite: 40, delai_min: 5, delai_max: 9 }];
+    for (let k = 0; k < 3; k++) {
+      const x = enfants13[k];
+      await db.update('hq_boutiques', { statut: 'en_ligne', publie_le: new Date().toISOString(), images: await imgs13(x.id, 2, k === 1), offre: offre13(prix13[k], liv13[k]), produit: { nom_generique: noms13[k], variantes: k === 1 ? [{ option: 'Couleur', valeurs: [{ nom: 'Noir' }, { nom: 'Blanc' }] }] : [] },
+        contenu: Object.assign(JSON.parse(JSON.stringify(TEXTES)), { titre_produit: noms13[k], accroche: 'L\'accroche de ' + noms13[k] + '.' }),
+        appro: k < 2 ? { fournisseur: 'cj', pid: 'PM000' + (k + 1), variantes: k === 1 ? [{ vid: 'V1001', nom: 'Black', prix_usd: 24.5 }, { vid: 'V1002', nom: 'White', prix_usd: 24.5 }] : [{ vid: 'V4001', nom: 'Default', prix_usd: 14 }], correspondance: k === 1 ? { 'Couleur=Noir': 'V1001', 'Couleur=Blanc': 'V1002' } : { '': 'V4001' }, confirme_le: new Date().toISOString(), prix_le: new Date().toISOString(), depuis: 'CN' } : {} }, { eq: { id: x.id } });
+    }
+    await db.update('hq_boutiques', { statut: 'en_ligne', publie_le: new Date().toISOString(), reglages: Object.assign({}, m13.reglages, { ventes: true }) }, { eq: { id: mid } });
+    m13 = await MSm.rafraichirOffre(db, await db.one('hq_boutiques', { eq: { id: mid } }));
+    egal([m13.offre.livraison.gratuite, m13.offre.livraison.prix, m13.offre.livraison.seuil_gratuite, m13.offre.livraison.delai_max], [false, 4.9, 60, 12], 'la livraison de la maison : les frais et le seuil les plus hauts, le délai le plus long');
+    const ps13 = (await db.select('hq_boutiques', { eq: { maison_id: mid } })).sort((x, y) => x.rang - y.rang);
+    const ctxM = PUB.contexteMaison(PUB.contexteLive(m13, 'comptoir-boutiques.vercel.app', vendeur13, { cle: 'sk_test_x', mode: 'test' }), m13, ps13);
+    ctxM.contexteDe = (p) => PUB.contexteLive(p, 'comptoir-boutiques.vercel.app', vendeur13, { cle: 'sk_test_x', mode: 'test' });
+    const pagesM = VT.rendre(m13, ctxM), accM = pagesM.find((f) => f.chemin === 'index.html').contenu;
+    const DM = JSON.parse(accM.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/)[1]);
+    egal([(accM.match(/class="carte-produit"/g) || []).length, (accM.match(/<h1/g) || []).length, /<h1 class="ouverture-titre">Le feu, sans conduit ni travaux<\/h1>/.test(accM), /Livrés en 30 jours/.test(accM), (accM.match(/<li><svg/g) || []).length, /href="\/b\/poele-de-table-en-acier\/"/.test(accM)],
+      [3, 1, true, false, 1, true], 'l\'accueil : trois cartes vers les pages des produits, l\'ouverture sur la scène du studio ; les phrases aux chiffres faux tombent (la livraison en 30 jours, en 2 jours, 14 jours de retour quand la maison en donne 30)');
+    egal([/>Les poêles<\/h2>/.test(accM), /Pourquoi Ardenta/.test(accM), /Quand vais-je recevoir ma commande/.test(accM), /Sous 48 h/.test(accM), DM.s, DM.pr, DM.lots.length, /"@type":"ItemList"/.test(accM), /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accM)],
+      [true, true, true, false, m13.slug, undefined, 0, true, true], 'les collections, l\'histoire, les questions (les délais écrits par le code), le panier de la maison, la liste des produits pour Google, ses pages communes');
+    egal(['merci/index.html', 'suivi/index.html', 'cgv/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'].every((ch) => pagesM.some((f) => f.chemin === ch)), true, 'la maison a ses pages communes, son plan du site, son résumé pour les assistants et son flux Google');
+    const flux13 = pagesM.find((f) => f.chemin === 'flux/google.xml').contenu, plan13 = pagesM.find((f) => f.chemin === 'sitemap.xml').contenu;
+    egal([(flux13.match(/<item>/g) || []).length, /\/b\/poele-de-table-en-acier\/img\//.test(flux13), /<g:brand>Ardenta<\/g:brand>/.test(flux13), /\/b\/allume-feu-long\/<\/loc>/.test(plan13)], [4, true, true, true], 'le flux : chaque produit (le poêle par couleur), ses vraies photos, la marque de la maison ; le plan du site cite les produits');
+    // la page d'un produit dans la maison
+    const pm13 = K.avecMaison(ps13[1], m13);
+    const ctxP = PUB.contexteMaison(PUB.contexteLive(pm13, 'comptoir-boutiques.vercel.app', vendeur13, { cle: 'sk_test_x', mode: 'test' }), m13, ps13, pm13);
+    const pagesP = VT.rendre(pm13, ctxP), accP = pagesP.find((f) => f.chemin === 'index.html').contenu;
+    const DP = JSON.parse(accP.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/)[1]);
+    egal([pagesP.map((f) => f.chemin).join(','), DP.s, DP.pr, /Vous aimerez aussi/.test(accP), (accP.match(/class="carte-produit"/g) || []).length, /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accP), new RegExp('href="/b/' + m13.slug + '/">Tous nos produits').test(accP), /--f-titre/.test(accP)],
+      ['index.html', m13.slug, ps13[1].slug, true, 2, true, true, true], 'le produit : sa page seule (les pages communes sont celles de la maison), le panier de la maison, les deux autres produits, la charte de la maison');
+    // le panier commun : deux produits, une commande, un paiement
+    r = await client({ op: 'commander', boutique: m13.slug, lignes: [{ p: ps13[1].slug, lot: 1, qte: 1, variante: { Couleur: 'Noir' } }, { p: ps13[2].slug, lot: 2, qte: 1, variante: {} }] });
+    const f13 = ST.params[ST.params.length - 1];
+    egal([r.code, !!r.d.url, f13['line_items[0][price_data][product_data][name]'], f13['line_items[1][price_data][product_data][name]'], f13['shipping_options[0][shipping_rate_data][fixed_amount][amount]'], f13['shipping_options[0][shipping_rate_data][delivery_estimate][maximum][value]'], f13['metadata[boutique]'], /\/b\/[a-z0-9-]+\/merci\//.test(f13.success_url)],
+      [200, true, 'Poêle de table en acier', 'Allume-feu long · lot de 2', '0', String(K.reglagesDe(m13).preparation_jours + 12), String(mid), true], 'la caisse : chaque ligne avec son produit ; le panier dépasse le seuil de l\'allume-feu, la livraison est offerte ; le délai le plus long ; la commande est celle de la maison');
+    const sidPanier = Array.from(ST.sessions.keys()).pop();
+    r = await client({ op: 'commander', boutique: m13.slug, lignes: [{ p: ps13[2].slug, lot: 1, qte: 1, variante: {} }] });
+    egal([r.code, ST.params[ST.params.length - 1]['shipping_options[0][shipping_rate_data][fixed_amount][amount]']], [200, '390'], 'l\'allume-feu seul, sous son seuil : sa livraison est payante');
+    egal([(await client({ op: 'commander', boutique: m13.slug, lignes: [{ p: 'pas-dans-la-maison', lot: 1, qte: 1 }] })).code, (await client({ op: 'commander', boutique: m13.slug, lignes: [{ p: ps13[1].slug, lot: 1, qte: 1, variante: { Couleur: 'Rouge' } }] })).code], [400, 400], 'un produit hors de la maison, une couleur inconnue : refusés');
+    // payée : la commande de la maison, ses lignes avec leur produit
+    const sid13 = sidPanier;
+    payer(sid13, { email: 'alice@exemple.test', nom: 'Alice Martin' });
+    r = await client({ op: 'confirmer', boutique: m13.slug, session: sid13 });
+    const cmd13 = await db.one('hq_commandes', { eq: { session: sid13 } });
+    egal([r.code, cmd13.boutique_id, cmd13.lignes.map((l) => l.boutique_id).join(','), cmd13.lignes.map((l) => l.produit).join('|'), cmd13.lignes[1].lot, cmd13.livraison, /^ARD-/.test(cmd13.numero)],
+      [200, mid, ps13[1].id + ',' + ps13[2].id, 'Poêle de table en acier|Allume-feu long', 2, 0, true], 'la commande est celle de la maison, chaque ligne nomme son produit');
+    // Sami : une seule commande chez le fournisseur, les fiches de chaque produit réunies ; un produit pas relié bloque, et le dit
+    const AP13 = require('../lib/comptoir/equipe/appro');
+    const v13 = await AP13.pourCommande(db, await db.one('hq_boutiques', { eq: { id: mid } }));
+    egal([v13.appro.pid, Object.keys(v13.appro.correspondance).sort().join(','), AP13.pretPourCommande(v13, cmd13)], ['maison-' + mid, [ps13[0].id + '#', ps13[1].id + '#Couleur=Blanc', ps13[1].id + '#Couleur=Noir'].sort().join(','), false], 'la maison réunit les fiches de ses produits ; l\'allume-feu n\'est pas relié');
+    let cp13 = await AP13.preparer(db, c13, v13, cmd13);
+    egal([cp13.appro.etat, cp13.appro.code, /Allume-feu long/.test(cp13.appro.raison)], ['bloque', 'lien', true], 'Sami bloque la commande et nomme le produit à relier');
+    await db.update('hq_boutiques', { appro: { fournisseur: 'cj', pid: 'PM0003', variantes: [{ vid: 'V3001', nom: 'Default', prix_usd: 9.5 }], correspondance: { '': 'V3001' }, confirme_le: new Date().toISOString(), prix_le: new Date().toISOString(), depuis: 'CN' } }, { eq: { id: ps13[2].id } });
+    const v13b = await AP13.pourCommande(db, await db.one('hq_boutiques', { eq: { id: mid } }));
+    await db.update('hq_commandes', { appro: {} }, { eq: { id: cmd13.id } });
+    cp13 = await AP13.preparer(db, c13, v13b, await db.one('hq_commandes', { eq: { id: cmd13.id } }));
+    egal([cp13.appro.etat, cp13.appro.lignes.map((l) => l.vid + 'x' + l.quantite).sort().join(','), cp13.appro.devis.produits_usd], ['pret', 'V1001x1,V3001x2', 43.5], 'une seule commande au fournisseur : le poêle noir et deux allume-feu (le lot de 2), au prix de chaque fiche');
+    const avantCj13 = CJX.creations.length;
+    cp13 = await AP13.commander(db, c13, v13b, cp13, 'louis');
+    egal([CJX.creations.length - avantCj13, CJX.creations[CJX.creations.length - 1].products.length, cp13.appro.etat], [1, 2, 'a_payer'], 'commandée en une fois (bac à sable : la commande d\'essai ne se paie pas pour de vrai)');
+    // la publication : la maison et ses produits ; une maison qui s'arrête ferme ses produits
+    await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
+    const nDep13 = VC.deploiements.length;
+    const pub13 = await PUB.publier(db, { raison: 'maison' });
+    egal([pub13.publie, VC.deploiements.length - nDep13], [true, 1], 'la publication part');
+    egal([!!fichierDeploye('b/' + m13.slug + '/index.html'), !!fichierDeploye('b/' + m13.slug + '/cgv/index.html'), !!fichierDeploye('b/' + ps13[1].slug + '/index.html'), fichierDeploye('b/' + ps13[1].slug + '/cgv/index.html'), /class="carte-produit"/.test(fichierDeploye('b/' + m13.slug + '/index.html')), VC.deploiements[VC.deploiements.length - 1].files.some((x) => x.file.indexOf('b/' + ps13[1].slug + '/img/') === 0)],
+      [true, true, true, null, true, true], 'en ligne : l\'accueil et les pages communes de la maison, la page de chaque produit et ses photos (sans pages communes en double)');
+    await db.update('hq_boutiques', { statut: 'pause' }, { eq: { id: mid } });
+    await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
+    await PUB.publier(db, { raison: 'maison en pause' });
+    egal([/data-s|id="cpt"/.test(fichierDeploye('b/' + ps13[1].slug + '/index.html')), /Ardenta/.test(fichierDeploye('b/' + ps13[1].slug + '/index.html'))], [false, true], 'la maison en pause : la page de ses produits se ferme avec elle');
+    await db.update('hq_boutiques', { statut: 'en_ligne' }, { eq: { id: mid } });
+    await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
+    // le Comptoir : la maison montre ses produits ; un produit montre sa maison
+    r = await api('GET', { op: 'boutique', id: mid });
+    egal([r.code, r.d.boutique.maison.produits.length, r.d.boutique.maison.produits[0].role, r.d.boutique.genre], [200, 3, 'complement', 'maison'], 'la maison dans le Comptoir : ses produits, leur rôle');
+    r = await api('GET', { op: 'boutique', id: ps13[1].id });
+    egal([r.d.boutique.dans_maison.id, r.d.boutique.dans_maison.nom, r.d.boutique.marque.nom], [mid, 'Ardenta', 'Ardenta'], 'un produit dans le Comptoir : sa maison, avec sa marque');
+    r = await api('GET', { op: 'apercu', id: mid });
+    vrai(r.code === 200 && /class="carte-produit"/.test(r.d.html || ''), 'l\'aperçu de la maison montre ses produits');
+    r = await api('GET', { op: 'apercu', id: ps13[1].id });
+    vrai(r.code === 200 && /Vous aimerez aussi/.test(r.d.html || '') && /Ardenta/.test(r.d.html || ''), 'l\'aperçu d\'un produit : avec la marque de la maison et les autres produits');
+    // le studio photo pour tous les produits prêts, d'un clic : un par passage
+    await db.update('hq_createurs', { secrets: Object.assign({}, (await db.one('hq_createurs', { eq: { id: mona0.id } })).secrets, { fal: SEC.chiffrer('fal-cle-de-test-0123456789', 'fal:' + mona0.id) }) }, { eq: { id: mona0.id } });
+    r = await api('POST', { op: 'maison_photos', id: mid });
+    egal([r.code, r.d.demandes, (await db.select('hq_boutiques', { eq: { maison_id: mid } })).filter((x) => (x.studio_photo || {}).etat === 'demande').length], [200, 3, 3], 'trois studios demandés, partis un à un au passage régulier');
+    for (const x of await db.select('hq_boutiques', { eq: { maison_id: mid } })) await db.update('hq_boutiques', { studio_photo: null }, { eq: { id: x.id } });
+    CJX.maison = null;
+    COOKIE = cookieAvant;
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');
