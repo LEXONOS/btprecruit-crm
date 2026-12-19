@@ -143,6 +143,17 @@ function sortieDe(outil, prompt) {
   if (outil === 'naming') return { candidats: [{ nom: 'Lumina', type: 'evocateur', raison: 'lumière', conflit: true, risques: 'Marque de luminaires existante', score: 9 }, { nom: 'Lumo', type: 'invente', raison: 'lumière, court', conflit: false, score: 9 }, { nom: 'Liseo', type: 'evocateur', raison: 'lire', score: 8 }, { nom: 'Lumo', type: 'invente', raison: 'doublon', score: 1 }], slogan: 'La lumière qui lit avec vous', slogans_alternatifs: ['Lisez, il dort'], ton: { description: 'Calme et précis.', on_dit: ['Une lumière sur la page.'], on_ne_dit_pas: ['Révolutionnaire !'] }, lexique: { mots_marque: ['page', 'soir'], mots_bannis: ['révolutionnaire'] }, conflits: [{ nom: 'Lumina', constat: 'Luminaires', url: 'https://lumina.test' }] };
   if (outil === 'charte') return { direction: 'atelier', accent: '#C2410C', raison: 'Un objet de chevet chaleureux.', palette: [{ role: 'principale', nom: 'Encre du soir', hex: '#241F1A', usage: 'textes' }, { role: 'accent', nom: 'Braise', hex: '#C2410C', usage: 'boutons' }, { role: 'fond', nom: 'Papier', hex: '#F6F1E8', usage: 'fond' }, { role: 'neutre', nom: 'faux', hex: 'rouge', usage: 'x' }], typo_titres: 'besley', typo_texte: 'albert', typo_logo: 'bodoni', logo_poids: 640, logo_casse: 'normale', logo_espacement: -0.01, hero: 'immersif', photo: { lumiere: 'Lumière chaude de fin de soirée', decors: ['Chambre', 'Livre ouvert'], cadrages: ['Plongée sur la page'], a_eviter: ['Studio blanc'] }, iconographie: 'Traits fins', regles: { faire: ['Beaucoup d\'air'], ne_pas_faire: ['Fonds criards'] } };
   if (outil === 'logos') return { pistes: [{ nom: 'La goutte de lumière', idee: 'Une goutte qui éclaire une page', forme: 'symbole', symbole_prompt: 'a drop of light over an open book', couleur: 'accent', pourquoi: 'La lumière qui tombe sur la page.' }, { nom: 'Le L', idee: 'Un L en faisceau', forme: 'monogramme', symbole_prompt: 'letter L as a light beam', couleur: 'les_deux', pourquoi: 'Simple.' }, { nom: 'Le nom seul', idee: 'Le nom dessiné', forme: 'mot_seul', symbole_prompt: '', couleur: 'encre', pourquoi: 'Le plus sûr.' }] };
+  // le studio de marque : trois pistes (la 1 prolonge la charte de Salomé), dont des valeurs que la tour doit ramener à
+  // ce qu'elle sait dessiner ; puis le jugement des planches (la 2 à retoucher : ses lettres trop serrées)
+  if (outil === 'pistes_marque') return { pistes: [
+    { nom: 'La page du soir', idee: 'Une serif de livre, la marque calme du chevet.', pourquoi: 'Les lecteurs du soir.', typo: 'bodoni', casse: 'normale', monogramme: 'cercle', icone: 'encre', direction: 'atelier', accent: '#C2410C', titres: 'besley', texte: 'albert', ligne_sceau: 'Lampe de lecture' },
+    { nom: 'Le faisceau', idee: 'Une grotesque nette en minuscules.', pourquoi: 'Un objet simple et précis.', typo: 'manrope', casse: 'minuscules', approche: 0.01, monogramme: 'triangle', icone: 'accent', direction: 'clinique', accent: 'bleu', titres: 'manrope', texte: 'inter', ligne_sceau: 'Lire sans réveiller' },
+    { nom: 'La maison des lecteurs', idee: 'Des capitales romaines et un sceau.', pourquoi: 'Un cadeau qui dure.', typo: 'comic-sans', casse: 'majuscules', monogramme: 'cercle', icone: 'encre', direction: 'luxe', accent: '#7A5C3A', titres: 'cormorant', texte: 'jost', ligne_sceau: 'Lumière de chevet' },
+    { nom: 'Une quatrième', idee: 'de trop', pourquoi: '', typo: 'sora', casse: 'normale', monogramme: 'cercle', icone: 'encre', direction: 'pop', accent: '#FF5A36', titres: 'sora', texte: 'inter', ligne_sceau: '' }] };
+  if (outil === 'critique_marque') return { pistes: [
+    { numero: 1, note: 8, force: 'Le caractère dit la lecture et le soir.', probleme: 'aucun', verdict: 'retenue' },
+    { numero: 2, note: 6, force: 'Net et lisible.', probleme: 'Les minuscules sont trop serrées.', verdict: 'a_corriger', corrections: { approche: 0.03 } },
+    { numero: 3, note: 7, force: 'Le sceau est juste.', probleme: 'aucun', verdict: 'retenue' }], meilleure: 1, avis: 'Je retiens la piste 1 : elle dit la lecture du soir sans en faire trop.' };
   if (outil === 'vues_3d') return { possible: true, raison: 'Deux photos nettes du produit seul, de face et de trois-quarts.', vues: [{ image: 0, angle: 'face' }, { image: 1, angle: 'trois_quarts' }, { image: 0, angle: 'dos' }, { image: 9, angle: 'droite' }], matiere: 'plastique mat, col flexible en métal' };
   if (outil === 'verdict_3d') return CLAUDE.infidele ? { fidele: true, note: 5, ecarts: ['La pince est noire sur les photos, grise sur le modèle'], resume: 'La couleur de la pince ne correspond pas.' } : { fidele: true, note: 8, ecarts: [], resume: 'Forme, couleurs et pince conformes aux photos.' };
   if (outil === 'strategie_seo') return { principal: { mot_cle: 'Lampe de lecture à pince', intention: 'transactionnelle', volume: 'moyen', difficulte: 3, pourquoi: 'Réaliste' }, secondaires: [{ mot_cle: 'lampe pour lire au lit', intention: 'commerciale', volume: 'moyen', difficulte: 2 }], longue_traine: ['lampe lecture sans déranger'], questions: ['Quelle lampe pour lire au lit sans déranger ?'], serp: { resultats: ['Amazon', 'comparatifs'], lecture: 'Des comparatifs : place pour un guide.' }, balises: { title: 'Lampe de lecture à pince rechargeable | Lumo', description: 'Lampe de lecture à pince : une lumière chaude sur la page, 40 h d\'autonomie, sans réveiller votre voisin. Livraison offerte.', h1: 'Lampe de lecture à pince' }, guides: [{ titre: 'Comment lire au lit sans déranger', mot_cle: 'lire au lit sans déranger', angle: 'Le couple', plan: ['La lumière', 'La position'] }, { titre: 'Quelle lampe pour lire le soir', mot_cle: 'lampe pour lire le soir', angle: 'Comparatif', plan: [] }, { titre: 'Lumière chaude ou froide pour lire', mot_cle: 'lumière chaude lecture', angle: 'Les yeux', plan: [] }], sources: [] };
@@ -723,6 +734,47 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const vm = OUT.composer(trait), vmin = OUT.composer(Object.assign({}, trait, { casse: 'lowercase' }));
   egal([Object.keys(vm).sort(), ['mot', 'mot_inverse', 'monogramme'].every((k) => SVGX.valider(vm[k]) && /<path/.test(vm[k]) && !/<text/.test(vm[k])), vm.monogramme === vmin.monogramme], [['monogramme', 'mot', 'mot_inverse'], true, false],
     'un logo typographique : le mot dessiné en contours (aucune police à charger), son inverse, et l\'initiale en icône, dans la casse du mot');
+  /* le studio de marque : la typothèque, les logos en tracés, la planche, son rendu en image */
+  {
+    const TY = require('../lib/comptoir/typotheque'), LT = require('../lib/comptoir/logotype'), PL = require('../lib/comptoir/planche'), RA = require('../lib/comptoir/raster'), MA = require('../lib/comptoir/equipe/marque'), DAX = require('../lib/comptoir/directions'), TH = require('../lib/sites/theme');
+    await OUT.pret();
+    const coul = { encre: '#1c1a17', fond: '#ffffff', accent: '#9a5b34', surAccent: '#ffffff' };
+    const VERSIONS_PISTE = ['mot', 'mot_inverse', 'mot_accent', 'monogramme', 'initiale', 'sceau', 'sceau_inverse'];
+    const rates = [];
+    for (const k of TY.CLES) {
+      for (const cs of Object.keys(TY.TYPOS[k].casses)) {
+        try {
+          const v = LT.versions({ typo: k, casse: cs, monogramme: 'cercle', icone: 'encre' }, 'Éloïse & Cie', coul, 'Chauffe-tasse et air chaud');
+          VERSIONS_PISTE.forEach((x) => { SVGX.valider(v[x]); if (!/<path/.test(v[x]) || /<text|<image|href=/.test(v[x])) throw new Error(x + ' sans tracé'); });
+          if (!(v._mot.w > 150 && v._mot.h > 40)) rates.push(k + '/' + cs + ' : mot trop petit');
+        } catch (e) { rates.push(k + '/' + cs + ' : ' + e.message); }
+      }
+      if (!TH.FICHIERS_POLICES[k]) rates.push(k + ' : police absente de la tour');
+    }
+    egal(rates, [], 'chaque caractère de la typothèque, dans chacune de ses casses, dessine le logo complet en tracés (accents, esperluette, apostrophe comprises), relu par l\'analyseur strict');
+    const maj = LT.mot({ typo: 'marcellus', casse: 'majuscules' }, 'Moufli'), min = LT.mot({ typo: 'manrope', casse: 'minuscules' }, 'Moufli');
+    vrai(maj.reglage.approche > 0.1 && min.reglage.approche < 0 && maj.reglage.casse === 'majuscules', 'l\'approche du graphiste : des capitales espacées, des minuscules resserrées');
+    const fl = LT.ligne('fl', 'newsreader', 100, {}), fi = LT.ligne('fl', 'newsreader', 100, { ligatures: true });
+    vrai((fl.svg.match(/<path/g) || []).length === 2 && (fi.svg.match(/<path/g) || []).length <= 2, 'sans ligature standard : « fl » reste deux lettres dans un nom de marque');
+    let manque = '';
+    try { LT.mot({ typo: 'instrument', casse: 'normale' }, 'Lumo→'); } catch (e) { manque = e.message; }
+    vrai(/n'a pas toutes les lettres/.test(manque) && LT.ligne('a→b', 'inter', 20, {}).absentes === 1 && !/<path[^>]*d=""/.test(LT.ligne('a→b', 'inter', 20, {}).svg), 'une lettre absente de la police : refusée dans un logo, jamais dessinée en carré vide ailleurs');
+    // les pistes de Clémence, relues : tout ce qui vient du modèle est ramené à ce que la tour sait dessiner
+    const pn = MA.pisteNette({ nom: 'x'.repeat(200), typo: 'arial', casse: 'italique', approche: 0.9, poids: 5000, monogramme: 'etoile', icone: 'rouge', direction: 'cyber', accent: '#12345', titres: 'papyrus', texte: 'comic', ligne_sceau: '<b>Promo</b>' });
+    egal([pn.nom.length <= 60, pn.typo, pn.casse, pn.approche, pn.poids, pn.monogramme, pn.icone, pn.direction, pn.accent, DAX.CLES_POLICES.indexOf(pn.titres) >= 0, DAX.CLES_POLICES.indexOf(pn.texte) >= 0, /</.test(pn.ligne_sceau)],
+      [true, 'newsreader', 'normale', 0.04, 600, 'cercle', 'encre', 'atelier', '#9a5b34', true, true, false], 'une piste hors des clous est ramenée à la typothèque, aux directions et aux polices de la tour');
+    // la planche d'une boutique sombre : tout se lit, rien ne déborde, et elle se rend en image deux fois de suite
+    const pS = MA.pisteNette({ nom: 'La nuit', typo: 'syne', casse: 'majuscules', monogramme: 'carre', icone: 'accent', direction: 'nocturne', accent: '#8C7BFF', titres: 'schibsted', texte: 'inter', ligne_sceau: 'Écoute de nuit' });
+    const bS = { id: 7, nom: 'Nocto', marque: { nom: 'Nocto', slogan: 'Le son, sans réveiller personne.' }, da: {}, produit: { categorie: 'Casque' }, contenu: { titre_produit: 'Le casque de nuit Nocto', puces: ['Arceau souple pour dormir de côté', '30 heures d\'autonomie', 'Bluetooth 5.3, une seule touche'], accroche: 'Écouter sans gêner.' }, offre: { prix: 49.9, livraison: { gratuite: true } }, images: [] };
+    const cS = MA.couleursDe(pS, bS), dS = await MA.donneesPlanche(bS);
+    const vS = LT.versions(pS, 'Nocto', cS, pS.ligne_sceau);
+    const plS = PL.planche(pS, vS, cS, dS, 2);
+    egal([cS.sombre, dS.prix, dS.photo, /viewBox="0 0 1600 2000"/.test(plS), /NaN|undefined|<text|<script/.test(plS)], [true, '49,90 €', null, true, false], 'une planche de boutique sombre, sans photo (l\'initiale à sa place), sans valeur cassée');
+    const png1 = await RA.png(plS, 800), png2 = await RA.png(plS, 1600);
+    vrai(png1.readUInt32BE(16) === 800 && png1.readUInt32BE(20) === 1000 && png2.readUInt32BE(16) === 1600 && png2.length > png1.length, 'le rendu en image (WebAssembly) s\'initialise une fois et resert');
+    const daP = MA.daDePiste(pS, bS);
+    egal([daP.direction, DAX.policesDe(daP), daP.palette.sombre, DAX.classes(daP).indexOf('sombre') >= 0], ['nocturne', { titre: 'schibsted', texte: 'inter' }, true, true], 'la direction de la piste est celle que la vitrine prendra (couleurs, polices)');
+  }
   // le serveur de la tour (Vercel) refuse require() d'un module ES : le logo se dessine quand même, dans les conditions du serveur
   {
     const { spawnSync } = require('child_process');
@@ -1010,13 +1062,46 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.da.direction, b.da.polices, b.dossier.charte.palette.length, b.dossier.charte.typos.logo], ['atelier', { titre: 'besley', texte: 'albert' }, 3, 'bodoni'], 'Salomé : direction, polices de la charte, palette (couleur invalide retirée)');
   r = await api('POST', { op: 'avancer', id });
-  egal([r.d.encore, r.d.boutique.etape, r.d.boutique.chaine.find((x) => x.id === 'logo').etat], [true, 'logo', 'attente'], 'Clémence : trois pistes, le dessin suit au passage suivant');
+  egal([r.d.encore, r.d.boutique.etape, r.d.boutique.chaine.find((x) => x.id === 'logo').etat], [true, 'logo', 'attente'], 'Clémence : trois pistes de marque, les planches suivent au passage suivant');
+  b = await db.one('hq_boutiques', { eq: { id } });
+  egal([b.dossier.logo.version, b.dossier.logo.pistes.map((p) => [p.typo, p.casse, p.monogramme, p.direction, p.accent, p.titres])],
+    [2, [['bodoni', 'normale', 'cercle', 'atelier', '#c2410c', 'besley'], ['manrope', 'minuscules', 'cercle', 'clinique', '#2f5bea', 'manrope'], ['newsreader', 'majuscules', 'cercle', 'luxe', '#7a5c3a', 'cormorant']]],
+    'trois pistes, relues : un caractère hors de la typothèque, une forme ou une couleur inconnue sont ramenés à ce que la tour sait dessiner, la quatrième tombe');
+  vrai(/\[image https:\/\/stockage\.test\//.test(CLAUDE.appels[CLAUDE.appels.length - 1].prompt), 'Clémence voit le vrai produit (ses photos)');
+  const avantRecraft = FALX.appels.filter((x) => /recraft/.test(x.modele)).length;
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
+  const lgs = b.identite.logos, crit = CLAUDE.appels[CLAUDE.appels.length - 1];
+  egal([b.identite.version, lgs.length, b.identite.choisi, lgs.map((x) => x.note), lgs.map((x) => !!x.valide), lgs.map((x) => !!x.corrigee), b.identite.avis],
+    [2, 3, 0, [8, 6, 7], [false, false, false], [false, true, false], 'Je retiens la piste 1 : elle dit la lecture du soir sans en faire trop.'], 'trois planches jugées par Salomé : la piste 1 retenue, la 2 retouchée, aucune validée (le logo attend Louis)');
+  egal([crit.outil, (crit.prompt.match(/\[image https:\/\/stockage\.test\/b\/\d+\/marque\/[0-9a-f]{10}-planche\.png/g) || []).length], ['critique_marque', 3], 'Salomé regarde les trois planches en image, telles que Louis les verra');
+  egal([b.identite.pistes[1].approche, b.identite.pistes[0].approche], [0.03, 0], 'sa retouche (l\'approche des lettres) est appliquée, et la piste redessinée');
+  egal(FALX.appels.filter((x) => /recraft/.test(x.modele)).length - avantRecraft, 0, 'plus aucun symbole demandé à un générateur d\'images');
+  const VERS = ['initiale', 'monogramme', 'mot', 'mot_accent', 'mot_inverse', 'planche', 'planche_png', 'sceau', 'sceau_inverse'];
+  egal(lgs.map((x) => Object.keys(x.fichiers).sort()), [VERS, VERS, VERS], 'chaque piste : le logo sur trois fonds, l\'icône, l\'initiale, le sceau sur deux fonds, et sa planche (vectorielle et en image)');
+  const svgs = lgs.flatMap((x) => Object.entries(x.fichiers).filter(([v]) => !/^planche/.test(v)).map(([, ch]) => STOCK.get(ch).toString()));
+  vrai(svgs.length === 21 && svgs.every((x) => SVGX.valider(x) && /<path/.test(x) && !/<text|<image|href=|script|@font-face/.test(x)), 'les 21 fichiers de logo sont des tracés vectoriels (aucune police à charger), relus par l\'analyseur strict');
+  const pngPl = STOCK.get(lgs[0].fichiers.planche_png);
+  vrai(!!pngPl && pngPl.slice(0, 8).equals(Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A])) && pngPl.readUInt32BE(16) === 1600 && pngPl.readUInt32BE(20) === 2000, 'la planche est rendue en image (1600 sur 2000), sur le serveur');
+  vrai(/<svg[^>]+viewBox="0 0 1600 2000"/.test(STOCK.get(lgs[0].fichiers.planche).toString()) && /aria-label="Planche de marque Lumo, piste 1"/.test(STOCK.get(lgs[0].fichiers.planche).toString()), 'et en vectoriel');
+  egal([b.da.direction, b.da.polices, b.da.accent_choisi], ['atelier', { titre: 'besley', texte: 'albert' }, '#c2410c'], 'pas encore en vente : la boutique prend la direction de la piste retenue (ses couleurs, ses polices)');
+  // L'ancien assemblage (symboles chez fal, Recraft V4.1) reste là pour les boutiques d'avant le studio : testé seul, sur
+  // des logos qu'il a lui-même dessinés, puis la boutique reprend ses pistes du studio.
+  const studio = JSON.parse(JSON.stringify(b.identite));
+  {
+    const MA = require('../lib/comptoir/equipe/marque');
+    const cr = await db.one('hq_createurs', { eq: { id: b.createur_id } });
+    const anciennes = sortieDe('logos', '').pistes;
+    const ro = await MA.dessinerLogos(db, cr, Object.assign({}, b, { dossier: Object.assign({}, b.dossier, { logo: { pistes: anciennes, etape: 'pistes' } }) }));
+    await db.update('hq_boutiques', { identite: ro.identite }, { eq: { id } });
+    b = await db.one('hq_boutiques', { eq: { id } });
+  }
+  {
   const lgs = b.identite.logos;
-  egal([lgs.length, lgs.map((x) => x.symbole), b.identite.choisi], [3, [true, true, false], 0], 'trois logos : deux symboles vectoriels (Recraft), un typographique');
-  egal(FALX.appels.filter((x) => /recraft/.test(x.modele)).length, 2, 'deux symboles demandés à fal');
-  vrai(FALX.appels[0].corps.colors.length === 1 && FALX.appels[0].corps.colors[0].r === b.da.palette.accent.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16))[0] && /no text/.test(FALX.appels[0].corps.prompt), 'aux couleurs de la charte, sans texte');
+  egal([lgs.length, lgs.map((x) => x.symbole), b.identite.choisi], [3, [true, true, false], 0], 'l\'ancien assemblage : deux symboles vectoriels (Recraft), un typographique');
+  egal(FALX.appels.filter((x) => /recraft/.test(x.modele)).length - avantRecraft, 2, 'deux symboles demandés à fal');
+  const fa = FALX.appels.filter((x) => /recraft/.test(x.modele))[0];
+  vrai(fa.corps.colors.length === 1 && fa.corps.colors[0].r === b.da.palette.accent.match(/[0-9a-f]{2}/gi).map((x) => parseInt(x, 16))[0] && /no text/.test(fa.corps.prompt), 'aux couleurs de la charte, sans texte');
   const svgLogo = STOCK.get(lgs[0].fichiers.horizontal).toString();
   vrai(/<svg/.test(svgLogo) && !/script/.test(svgLogo) && /<path/.test(svgLogo) && STOCK.has(lgs[0].fichiers.monogramme), 'le logo horizontal est rangé, assaini, le monogramme aussi');
   const tousLogos = lgs.flatMap((x) => Object.values(x.fichiers));
@@ -1050,7 +1135,13 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     vrai(bi.logos.flatMap((x) => Object.values(x.fichiers)).every((ch) => SVGX.valider(STOCK.get(ch).toString())) && !!r.d.boutique.liens[bi.logos[0].fichiers.horizontal_inverse], 'les fichiers redessinés sont lisibles, et la page les reçoit tout de suite');
     r = await api('GET', { op: 'boutique', id });
     egal((await db.one('hq_boutiques', { eq: { id } })).identite.logos[0].graine, bi.logos[0].graine, 'une fois au bon gabarit, on n\'y touche plus');
-    await db.update('hq_boutiques', { identite: Object.assign({}, bi, { choisi: 0 }) }, { eq: { id } });
+  }
+  }
+  // la boutique reprend ses pistes du studio de marque
+  await db.update('hq_boutiques', { identite: studio }, { eq: { id } });
+  {
+    const t = (await db.one('hq_boutiques', { eq: { id } })).identite;
+    egal([t.version, require('../lib/comptoir/equipe/marque').aRecomposer({ identite: t })], [2, false], 'une identité du studio n\'est jamais redessinée par l\'ancien assemblage');
   }
   // Élise, le studio 3D : les vraies photos choisies, le modèle chez fal, les rendus à l'usine, le contrôle de fidélité
   const vieillir = async (mission) => { const x = await db.one('hq_boutiques', { eq: { id } }); x.chaine[mission].depuis = new Date(Date.now() - 3600000).toISOString(); await db.update('hq_boutiques', { chaine: x.chaine }, { eq: { id } }); };
@@ -1166,7 +1257,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(glb3) + '.glb' && f.sha === IM.sha1(glb3)) && f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(usdz3) + '.usdz') && f3.some((f) => f.file === '_c/mv.4.4.0.js') && f3.some((f) => f.file === '_c/meshopt.js') &&
     new RegExp('data-glb="/b/lumo/3d/' + IM.sha1(glb3) + '\\.glb" data-usdz="/b/lumo/3d/' + IM.sha1(usdz3) + '\\.usdz"').test(index), 'le produit en 3D est en ligne : le modèle, sa version iPhone, la visionneuse, tout servi par la boutique');
   vrai(VC.deploiements[0].files.some((f) => /^_c\/f\/besley\.woff2$/.test(f.file)), 'les polices de la charte sont servies par la boutique');
-  vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-horizontal\.svg$/.test(f.file)) && VC.deploiements[0].files.filter((f) => /^b\/lumo\/marque\//.test(f.file)).length === 8 && !VC.deploiements[0].files.some((f) => /source/.test(f.file)), 'le logo en en-tête et en icône d\'onglet, ses huit fichiers déployés, jamais le fichier source');
+  vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-mot\.svg"/.test(index) && /<footer class="pied">.*<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-mot_inverse\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-mot\.svg$/.test(f.file)) && VC.deploiements[0].files.filter((f) => /^b\/lumo\/marque\//.test(f.file)).length === 7 && !VC.deploiements[0].files.some((f) => /source|planche/.test(f.file)), 'le logo de la piste choisie en en-tête, en pied (version inversée) et en icône d\'onglet, ses sept fichiers déployés, jamais les planches');
   vrai(fichierDeploye('b/lumo/guides/' + b.guides[0].slug + '/index.html') !== null && /guides\//.test(fichierDeploye('b/lumo/sitemap.xml')) && /## Guides/.test(fichierDeploye('b/lumo/llms.txt')) && fichierDeploye('b/lumo/flux/google.xml') !== null, 'guides, plan du site, llms.txt et flux Shopping en ligne');
   const vj = JSON.parse(fichierDeploye('vercel.json'));
   vrai(/connect-src 'self' https:\/\/tour\.test blob:/.test(JSON.stringify(vj)) && vj.images.sizes.length > 3, 'la boutique ne parle qu\'à la tour, les images sont optimisées');
@@ -1175,7 +1266,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // le suivi voit le déploiement prêt
   r = await api('POST', { op: 'avancer', id });
   egal([r.d.boutique.chaine.find((x) => x.id === 'mise_en_ligne').etat, !!r.d.boutique.en_ligne, r.d.boutique.url], ['fait', true, 'https://comptoir-boutiques.vercel.app/b/lumo/'], 'la boutique est en ligne');
-  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'plateforme', 'naming', 'charte', 'logos', 'vues_3d', 'verdict_3d', 'strategie_seo', 'textes', 'guides', 'relecture'], 'dix-sept appels à Claude : un par mission qui écrit ou cherche, deux pour le studio 3D (choisir les photos, contrôler le modèle)');
+  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'plateforme', 'naming', 'charte', 'pistes_marque', 'critique_marque', 'vues_3d', 'verdict_3d', 'strategie_seo', 'textes', 'guides', 'relecture'], 'dix-huit appels à Claude : un par mission qui écrit ou cherche, deux pour le studio de marque (les pistes, le jugement des planches), deux pour le studio 3D (choisir les photos, contrôler le modèle)');
   vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.filter((x) => !x.bientot && !x.apres && ['mise_en_ligne', 'audit'].indexOf(x.id) < 0).every((x) => x.cout > 0), 'le coût de chaque mission est noté');
   // la croissance, une fois en ligne : Max (Google Ads), Zoé (Meta et TikTok), Margaux (le rapport)
   egal(r.d.boutique.prochaine, 'pub_google', 'la boutique en ligne passe à la croissance');
@@ -1208,8 +1299,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // le dossier de marque : un document imprimable avec tout le travail de l'équipe
   r = await api('GET', { op: 'dossier', id });
   const dos = r.d.html;
-  vrai(r.code === 200 && ['La synthèse', 'L\'économie de la boutique', 'Le comparatif fournisseurs', 'Le marché et la niche', 'La concurrence', 'La voix du client', 'La plateforme de marque', 'Le nom et la voix', 'La charte graphique', 'Le logo', 'Le studio 3D', 'Le référencement', 'Google Ads', 'Meta et TikTok', 'Le plan à 30 jours', 'Les sources'].every((x) => dos.indexOf(x.replace(/'/g, '&#39;')) >= 0), 'le dossier a ses seize parties');
-  vrai(/Carte de positionnement/.test(dos) && /21,42/.test(dos) && /https:\/\/stockage\.test\/b\/\d+\/marque\//.test(dos) && !/<script>/.test(dos.replace(/<script>alert/g, 'X')) && !/undefined|NaN/.test(dos) && (dos.match(/class="planche inverse"/g) || []).length === 3 && (dos.match(/class="icones"/g) || []).length === 3 && /-horizontal_inverse\.svg/.test(dos), 'chiffres, carte, logos (chacun sur ses deux fonds et en icône) ; rien de cassé');
+  vrai(r.code === 200 && ['La synthèse', 'L\'économie de la boutique', 'Le comparatif fournisseurs', 'Le marché et la niche', 'La concurrence', 'La voix du client', 'La plateforme de marque', 'Le nom et la voix', 'La charte graphique', 'La marque', 'Le studio 3D', 'Le référencement', 'Google Ads', 'Meta et TikTok', 'Le plan à 30 jours', 'Les sources'].every((x) => dos.indexOf(x.replace(/'/g, '&#39;')) >= 0), 'le dossier a ses seize parties');
+  vrai(/Carte de positionnement/.test(dos) && /21,42/.test(dos) && /https:\/\/stockage\.test\/b\/\d+\/marque\//.test(dos) && !/<script>/.test(dos.replace(/<script>alert/g, 'X')) && !/undefined|NaN/.test(dos) && (dos.match(/<figure class="piste( choisi)?"><img src="https:\/\/stockage\.test\/b\/\d+\/marque\/[0-9a-f]{10}-planche\.png/g) || []).length === 3 && /Je retiens la piste 1/.test(dos) && /\(sur la boutique\)/.test(dos), 'chiffres, carte, les trois planches de marque avec le jugement de Salomé ; rien de cassé');
 
   /* 4 ter. Kenza tourne (fal : cadrage, plans, voix horodatées, musique) puis l'usine monte (GitHub Actions) */
   {
@@ -3543,14 +3634,37 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // une mission de croissance se refait seule, la boutique reste en ligne
   r = await api('POST', { op: 'refaire', id, etape: 'pub_social' });
   egal([r.d.boutique.statut, r.d.boutique.prochaine, r.d.boutique.chaine.find((x) => x.id === 'pub_google').etat], ['en_ligne', 'pub_social', 'fait'], 'Zoé recommence, la boutique reste en ligne');
-  // le choix d'un autre logo : la boutique se republie avec lui
+  // le choix d'une autre piste : son logo, son icône, ses couleurs et ses polices ; la boutique se republie avec elle
   const depsAvant = VC.deploiements.length;
   r = await api('POST', { op: 'logo_choisir', id, index: 2 });
-  egal([r.code, r.d.boutique.identite.choisi], [200, 2], 'un autre logo choisi');
+  egal([r.code, r.d.boutique.identite.choisi, r.d.boutique.identite.logos.map((x) => !!x.valide), r.d.boutique.da.direction, r.d.boutique.da.polices, r.d.boutique.da.accent_choisi],
+    [200, 2, [false, false, true], 'luxe', { titre: 'cormorant', texte: 'jost' }, '#7a5c3a'], 'une autre piste choisie : toute son identité va sur la boutique, elle seule est validée');
   for (let i = 0; i < 3; i++) await api('POST', { op: 'avancer', id });
-  vrai(VC.deploiements.length > depsAvant && /-mot\.svg"/.test(fichierDeploye('b/lumo/index.html')), 'le logo typographique est en ligne');
+  {
+    const ix = fichierDeploye('b/lumo/index.html') || '';
+    const logoCh = (await db.one('hq_boutiques', { eq: { id } })).identite.logos[2];
+    vrai(VC.deploiements.length > depsAvant && ix.indexOf('/b/lumo/marque/' + logoCh.graine + '-mot.svg') >= 0 && /class="[^"]*\bd-luxe\b/.test(ix) && /cormorant-600\.woff2/.test(ix), 'la piste choisie est en ligne : son logo, sa direction, ses polices');
+  }
   r = await api('POST', { op: 'logo_choisir', id, index: 9 });
   egal(r.code, 400, 'un logo qui n\'existe pas est refusé');
+  // refaire la marque seule, sur une boutique en ligne : au prix affiché, trois nouvelles pistes ; la boutique en ligne ne
+  // change pas tant que Louis n'en choisit pas une
+  {
+    for (let i = 0; i < 6 && (await db.one('hq_boutiques', { eq: { id } })).chaine.pub_social.etat !== 'fait'; i++) await api('POST', { op: 'avancer', id });
+    r = await api('GET', { op: 'boutique', id });
+    const rm = r.d.boutique.refaire_marque, bAvant = await db.one('hq_boutiques', { eq: { id } });
+    egal([rm.possible, rm.devis, rm.devis > 0], [true, CH.devisReprise(await db.one('hq_createurs', { eq: { id: louis.id } }), ['logo']), true], 'refaire la marque : possible, avec son prix (ce que la vue montre sur le bouton)');
+    const depsM = VC.deploiements.length, appelsM = CLAUDE.appels.length;
+    r = await api('POST', { op: 'marque_refaire', id });
+    egal([r.code, r.d.boutique.statut, r.d.boutique.prochaine, r.d.boutique.refaire_marque.possible, !!r.d.boutique.dossier.logo, r.d.boutique.identite.logos.length], [200, 'en_ligne', 'logo', false, false, 3], 'Clémence reprend la marque seule ; la boutique reste en ligne, les pistes d\'avant restent visibles en attendant');
+    egal((await api('POST', { op: 'marque_refaire', id })).code, 409, 'une seule fois à la fois');
+    await api('POST', { op: 'avancer', id });
+    await api('POST', { op: 'avancer', id });
+    const bm = await db.one('hq_boutiques', { eq: { id } });
+    egal([CLAUDE.appels.slice(appelsM).map((x) => x.outil), bm.identite.version, bm.identite.logos.map((x) => !!x.valide), bm.chaine.logo.etat, !!bm.chaine.logo.reprise, JSON.stringify(bm.da) === JSON.stringify(bAvant.da), bm.statut, VC.deploiements.length - depsM],
+      [['pistes_marque', 'critique_marque'], 2, [false, false, false], 'fait', false, true, 'en_ligne', 0], 'trois nouvelles planches ; rien ne change sur la boutique en ligne tant que Louis ne choisit pas');
+    egal((await api('POST', { op: 'marque_refaire', id: 999999 })).code, 404, 'pas sur la boutique d\'un autre');
+  }
 
   /* 8 quater. refaire le modèle 3D d'une boutique en ligne : hors de la chaîne, un modèle neuf ; pas fidèle, il est écarté partout */
   await PUB.suivre(db);

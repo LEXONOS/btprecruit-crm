@@ -23,6 +23,7 @@ const IM = require('../lib/comptoir/images');
 const P = require('../lib/comptoir/paiement');
 const PUB = require('../lib/comptoir/publication');
 const CH = require('../lib/comptoir/chaine');
+const MA = require('../lib/comptoir/equipe/marque');
 const CMD = require('../lib/comptoir/commandes');
 const AG = require('../lib/comptoir/agents');
 const LV = require('../lib/comptoir/livrables');
@@ -151,6 +152,7 @@ async function vue(db, c, b) {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
+    refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
     verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
   });
   // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
@@ -1060,11 +1062,22 @@ async function action(req, res, db, e) {
     if (!(Number.isInteger(i) && i >= 0 && i < lg.length)) return json(res, 400, { erreur: 'logo inconnu' });
     // choisi par Louis lui-même : c'est sa validation, le logo peut aller sur la vitrine (un logo que l'équipe a seulement
     // proposé, lui, n'y va pas : c'est le nom de la marque qui s'affiche)
-    const identite = Object.assign({}, b.identite || {}, { choisi: i, logos: lg.map((l, k) => (k === i ? Object.assign({}, l, { valide: true }) : l)) });
-    await db.update('hq_boutiques', { identite, updated_at: iso() }, { eq: { id: b.id } });
-    b = Object.assign({}, b, { identite });
+    const identite = Object.assign({}, b.identite || {}, { choisi: i, logos: lg.map((l, k) => Object.assign({}, l, { valide: k === i })) });
+    const patch = { identite, updated_at: iso() };
+    // une piste du studio de marque emporte toute son identité : son logo, son icône, et la direction de la boutique
+    // (couleurs, polices) qui va avec, telle que la planche la montrait
+    const piste = Number(identite.version) === 2 ? (identite.pistes || [])[i] : null;
+    if (piste) patch.da = MA.daDePiste(MA.pisteNette(piste), b);
+    await db.update('hq_boutiques', patch, { eq: { id: b.id } });
+    b = Object.assign({}, b, patch);
     const r = await enLigneTouchee(db, b, 'logo');
     return json(res, 200, { ok: true, publication: r ? r.resume : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  // refaire la marque seule : trois nouvelles pistes et leurs planches, au prix affiché sur le bouton (la boutique reste
+  // telle qu'elle est jusqu'à ce que Louis choisisse une des nouvelles pistes)
+  if (op === 'marque_refaire') {
+    try { b = await CH.refaireSeule(db, b, 'logo'); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+    return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
   }
   // les missions « faites » dont le livrable est vide : reprises seules, sans rien rembobiner (le devis est dans la vue)
   if (op === 'reprendre') {
