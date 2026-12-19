@@ -1574,3 +1574,40 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .studio-reglages summary { cursor: pointer; color: var(--doux); width: max-content; }
 .studio-reglages summary:focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; border-radius: 4px; }
 .studio-reglages-corps { display: grid; gap: 12px; margin-top: 12px; max-width: 460px; }
+
+/* les maisons : la création, l'assortiment à valider, les produits de la maison */
+.maison-nouvelle { margin-top: 34px; padding-top: 28px; border-top: 1px solid var(--ligne); display: grid; gap: 10px; }
+.maison-nouvelle h2 { font-size: 22px; font-weight: 660; letter-spacing: -.02em; }
+.maison-nouvelle form { display: grid; gap: 14px; margin-top: 6px; }
+.gammes-choix { border: 0; padding: 0; margin: 0; }
+.gammes-choix legend { font-size: 13px; font-weight: 600; margin-bottom: 6px; }
+.gammes-choix .segment { display: flex; flex-wrap: wrap; gap: 6px; }
+.gammes-choix label { position: relative; }
+.gammes-choix input { position: absolute; opacity: 0; inset: 0; }
+.gammes-choix span { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border: 1px solid var(--ligne-2); border-radius: 999px; font-size: 13px; cursor: pointer; }
+.gammes-choix input:checked + span { background: var(--encre); color: var(--surface); border-color: var(--encre); }
+.gammes-choix input:focus-visible + span { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent); }
+.maison-panneau { display: grid; gap: 18px; }
+.maison-intro { display: grid; gap: 6px; }
+.maison-intro h2 { font-size: 21px; font-weight: 660; letter-spacing: -.02em; }
+.assort-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.assort { position: relative; display: grid; grid-template-rows: auto 1fr; border: 1px solid var(--ligne); border-radius: 14px; background: var(--surface); overflow: hidden; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.assort.coche { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.assort > input { position: absolute; top: 10px; right: 10px; z-index: 1; width: 20px; height: 20px; accent-color: var(--accent); }
+.assort-image { position: relative; display: block; aspect-ratio: 1; background: var(--plaque); }
+.assort-image img { width: 100%; height: 100%; object-fit: cover; }
+.assort-rang { position: absolute; left: 10px; top: 10px; display: grid; place-items: center; min-width: 26px; height: 26px; padding: 0 6px; border-radius: 999px; background: rgba(255, 255, 255, .94); color: #111; font-size: 12px; font-weight: 700; }
+.assort-corps { display: grid; gap: 7px; align-content: start; padding: 12px; min-width: 0; }
+.assort-tags { display: flex; flex-wrap: wrap; gap: 4px; }
+.assort-nom { font-size: 14px; line-height: 1.35; }
+.assort-potentiel { display: block; height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.assort-potentiel i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
+.assort-ecartes summary { cursor: pointer; }
+.barre-valider { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 12px 0; background: linear-gradient(to top, var(--fond) 70%, transparent); }
+.maison-produits { display: grid; gap: 8px; }
+.maison-produit { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--surface); color: inherit; text-decoration: none; }
+.maison-produit:hover { border-color: var(--ligne-2); }
+.maison-produit .vignette { width: 56px; height: 56px; border-radius: 10px; overflow: hidden; background: var(--plaque); }
+.maison-produit .vignette img { width: 100%; height: 100%; object-fit: cover; }
+.maison-produit .carte-infos { display: grid; gap: 4px; min-width: 0; }
+.maison-produit .carte-pied { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

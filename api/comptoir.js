@@ -24,6 +24,7 @@ const P = require('../lib/comptoir/paiement');
 const PUB = require('../lib/comptoir/publication');
 const CH = require('../lib/comptoir/chaine');
 const MA = require('../lib/comptoir/equipe/marque');
+const MS = require('../lib/comptoir/maisons');
 const PH = require('../lib/comptoir/equipe/photos');
 const CMD = require('../lib/comptoir/commandes');
 const AG = require('../lib/comptoir/agents');
@@ -138,6 +139,8 @@ async function vueFil(db, c, b, racine) {
 async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
 async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
+  // (un produit d'une maison se montre avec la marque de sa maison)
+  if (K.dansMaison(b)) { const m0 = await db.one('hq_boutiques', { eq: { id: b.maison_id, createur_id: c.id } }).catch(() => null); if (m0) b = K.avecMaison(b, m0); }
   const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b), PH.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
@@ -149,13 +152,26 @@ async function vue(db, c, b) {
   reseaux.visites = reseaux.posts.length ? await RX.visites(db, b) : {};
   // les missions faites dont le livrable est vide, et ce que les reprendre coûte à peu près
   const vides = CH.aReprendre(b);
+  const psMaison = K.estMaison(b) ? await MS.produits(db, b) : null;
   const out = K.publique(b, {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
-    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c)
+    verifs: psMaison ? AG.verifierMaison(b, vendeur, psMaison.filter((p) => ['prete', 'en_ligne'].indexOf(p.statut) >= 0)) : AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c)
   });
+  if (psMaison) {
+    const ps = psMaison;
+    const liensP = await IM.liens(ps.map((p) => K.resume(p).image).filter(Boolean), 6 * 3600).catch(() => ({}));
+    out.maison = {
+      produits: ps.map((p) => K.resume(p, { image_url: liensP[K.resume(p).image] || null, url: p.statut === 'en_ligne' ? PUB.url(pub, p) : null, collection: ((p.source || {}).maison || {}).collection || null, role: ((p.source || {}).maison || {}).role || null, prochaine: K.prochaine(p), studio: (p.studio_photo || {}).etat || null, studio_possible: !PH.demandable(p, c) })),
+      photos_devis: Math.min(PH.reglagesDe(c).plafond, PH.devis()),
+      assortiment: (b.dossier || {}).assortiment || null, gamme: (b.source || {}).gamme || 'classique', secteur: (b.source || {}).secteur || '', marque_prete: K.marquePrete(b)
+    };
+  } else if (K.dansMaison(b)) {
+    const m = await db.one('hq_boutiques', { eq: { id: b.maison_id, createur_id: c.id } }).catch(() => null);
+    out.dans_maison = m ? { id: m.id, nom: (m.marque || {}).nom || m.nom, statut: m.statut, statut_nom: K.STATUTS[m.statut] || m.statut, marque_prete: K.marquePrete(m), url: m.statut === 'en_ligne' ? PUB.url(pub, m) : null } : null;
+  }
   // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
   const alma = out.chaine.find((x) => x.id === 'sav');
   if (alma) { alma.etat = nm ? 'en_cours' : 'fait'; alma.note = nm ? nm + ' conversation' + (nm > 1 ? 's' : '') + ' à traiter' : null; }
@@ -170,9 +186,9 @@ async function vue(db, c, b) {
   }
   return out;
 }
-async function contexteApercu(db, c, b) {
+async function contexteApercu(db, c, b, autres) {
   const pub = await PUB.lireEtat(db);
-  const imgs = (b.images || []).filter((i) => i && i.chemin);
+  const imgs = (b.images || []).concat(...(autres || []).map((p) => p.images || [])).filter((i) => i && i.chemin);
   const w3 = ((b.modele3d || {}).etat === 'pret' && (b.modele3d || {}).web) || {};
   const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean)), 6 * 3600).catch(() => ({}));
   const k = P.cleDe(c);
@@ -181,6 +197,7 @@ async function contexteApercu(db, c, b) {
     urlImage: (img) => liens[img.chemin] || '', urlImageAbsolue: (img) => liens[img.chemin] || '', urlMarque: (ch) => liens[ch] || '',
     urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f), urlJs: '/api/comptoir?op=vitrine_js&v=' + CLIENT.VERSION,
     urlModele3d: (f) => (f && f.chemin ? liens[f.chemin] || '' : ''), urlMv: '/api/comptoir?op=mv&v=' + PUB.MV.version, urlMo: '/api/comptoir?op=meshopt',
+    urlImageDe: (p, img) => liens[img.chemin] || '', urlImageAbsolueDe: (p, img) => liens[img.chemin] || '',
     vendeur: await PUB.vendeurDe(db, c), test: !!(k && k.mode === 'test'), ventes: K.reglagesDe(b).ventes && !!k, date: new Date()
   };
 }
@@ -353,6 +370,28 @@ async function lecture(req, res, db, q) {
   if (q.op === 'apercu') {
     const b = await maBoutique(db, c, q.id);
     if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    // une maison : son accueil avec tous ses produits (même ceux encore en fabrication, pour voir l'ensemble)
+    if (K.estMaison(b)) {
+      if (!((b.contenu || {}).hero || {}).titre || !b.da || !b.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand Basile a écrit l\'accueil de la maison.' });
+      const ps = (await MS.produits(db, b)).filter((p) => p.statut !== 'archivee' && (p.contenu || {}).titre_produit);
+      const ctx = await contexteApercu(db, c, b, ps);
+      ctx.produits = ps.map((p) => K.avecMaison(p, b));
+      ctx.avis = await AV.publics(db, b).catch(() => null);
+      return json(res, 200, { html: VT.rendrePage(b, ctx, String(q.page || 'accueil')) });
+    }
+    // un produit d'une maison : avec sa marque, son panier commun et les autres produits de la maison
+    if (K.dansMaison(b)) {
+      const m = await maBoutique(db, c, b.maison_id);
+      if (m) {
+        const bm = K.avecMaison(b, m);
+        if (!bm.contenu || !bm.contenu.titre_produit || !bm.da || !bm.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand la maison a sa charte et que Basile a écrit les textes du produit.' });
+        const ps = (await MS.produits(db, m)).filter((p) => p.id !== b.id && p.statut !== 'archivee' && (p.contenu || {}).titre_produit);
+        const ctx = await contexteApercu(db, c, bm, ps);
+        ctx.maison = { id: m.id, slug: m.slug, base: '/b/' + m.slug + '/', nom: (m.marque || {}).nom || m.nom, offre: m.offre || {}, produits: ps.map((p) => K.avecMaison(p, m)) };
+        ctx.alerte_retour = RS.proposee(b);
+        return json(res, 200, { html: VT.rendrePage(bm, ctx, String(q.page || 'accueil')) });
+      }
+    }
     if (!b.contenu || !b.contenu.titre_produit || !b.da || !b.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand Basile a écrit les textes.' });
     const ctx = await contexteApercu(db, c, b);
     ctx.avis = await AV.publics(db, b).catch(() => null);
@@ -627,6 +666,25 @@ async function action(req, res, db, e) {
     if (arretees.length) await db.update('hq_comptoir_idees', { statut: 'attente', erreur: null, essais: 0, updated_at: iso() }, { in: { id: arretees } }).catch(() => null);
     return json(res, 200, { ok: true, claude_etat: PRET.etatClaude(c).etat, claude_fin: r.cle.slice(-4), avertissement: r.avertissement || null });
   }
+  // Les maisons : une boutique de secteur (Nils compose l'assortiment dans le catalogue du fournisseur, Louis valide)
+  if (op === 'maison_creer') {
+    const r = await MS.creer(db, c, e);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
+  }
+  if (op === 'maison_valider') {
+    let m = await maBoutique(db, c, e.id);
+    if (!m || !K.estMaison(m)) return json(res, 404, { erreur: 'maison introuvable' });
+    const r = await MS.valider(db, c, m, { pids: Array.isArray(e.pids) ? e.pids : [] });
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    // la mission de l'assortiment se termine tout de suite (rien à payer) : la maison enchaîne sur ses études
+    m = r.maison;
+    const ch = Object.assign({}, m.chaine || {});
+    ch.assortiment = Object.assign({}, ch.assortiment || {}, { attente_jusqu: null });
+    m = await CH.maj(db, m, { chaine: ch });
+    const a = await CH.avancer(db, c, m).catch(() => ({ b: m }));
+    return json(res, 200, { ok: true, boutiques: r.boutiques, boutique: await vue(db, c, (a && a.b) || m) });
+  }
   if (op === 'creer') {
     const r = await CH.creer(db, c, e);
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
@@ -849,7 +907,8 @@ async function action(req, res, db, e) {
   if (/^appro_(preparer|commander|payer|annuler|manuel|simuler|suivre)$/.test(op)) {
     let cmd = okId(e.commande) ? await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }) : null;
     if (!cmd) return json(res, 404, { erreur: 'commande introuvable' });
-    const bq = await db.one('hq_boutiques', { eq: { id: cmd.boutique_id, createur_id: c.id } });
+    // (une commande de maison : la maison et ses produits, que Sami commande ensemble)
+    const bq = await AP.pourCommande(db, await db.one('hq_boutiques', { eq: { id: cmd.boutique_id, createur_id: c.id } }));
     if (!bq) return json(res, 404, { erreur: 'boutique introuvable' });
     let extra = {};
     try {
@@ -1080,6 +1139,15 @@ async function action(req, res, db, e) {
   }
   // Iris, le studio photo : lancé au prix affiché sur le bouton (le plan, puis les images envoyées chez fal), sous le
   // verrou de la boutique ; la suite avance au passage régulier et quand Louis regarde
+  // une maison : le studio photo de tous ses produits prêts, d'un clic (au prix affiché sur le bouton, un produit par passage)
+  if (op === 'maison_photos') {
+    if (!K.estMaison(b)) return json(res, 400, { erreur: 'Ce n\'est pas une maison.' });
+    const ps = await MS.produits(db, b);
+    const pris = [], non = [];
+    for (const p of ps) { const r = await PH.demander(db, c, p, 'louis'); (r.ok ? pris : non).push({ id: p.id, nom: (p.contenu || {}).titre_produit || p.nom, pourquoi: r.pourquoi || null }); }
+    if (!pris.length) return json(res, 409, { erreur: 'Aucun produit à photographier pour le moment : ' + (non.map((x) => x.nom + ' (' + x.pourquoi + ')').join(', ') || 'la maison n\'a pas encore de produits') + '.' });
+    return json(res, 200, { ok: true, demandes: pris.length, non, boutique: await vue(db, c, b) });
+  }
   if (op === 'photos_studio') {
     const R = require('../lib/runtime');
     const jeton = require('crypto').randomBytes(6).toString('hex');
@@ -1087,7 +1155,7 @@ async function action(req, res, db, e) {
     try {
       b = (await maBoutique(db, c, b.id)) || b;
       const r = await PH.lancer(db, c, b, 'louis');
-      b = r.b || b;
+      b = (await maBoutique(db, c, b.id)) || r.b || b;
     } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
     finally { await R.deverrouiller(db, 'comptoir:b:' + b.id, jeton); }
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
