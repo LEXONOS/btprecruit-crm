@@ -1635,3 +1635,23 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .trio-produits img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: var(--plaque); }
 .trio-nom { font-size: 12.5px; font-weight: 560; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .trio-maison .btn { justify-self: start; }
+
+/* ── Sami, après la vente : la réclamation chez CJ, les échantillons (19 décembre 2026) ── */
+.rec-form fieldset { border: 0; padding: 0; margin: 0; }
+.rec-form legend { font-size: 13px; font-weight: 620; margin-bottom: 6px; }
+.rec-lignes .case { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rec-lignes select { width: auto; padding: 4px 8px; }
+.rec-fil { list-style: none; margin: 12px 0; padding: 0; display: grid; gap: 8px; }
+.rec-fil li { padding: 10px 12px; border-radius: 10px; max-width: 92%; font-size: 13.5px; }
+.rec-fil li p { margin: 4px 0 0; white-space: pre-wrap; }
+.rec-fil .de-cj { background: var(--surface-2); border: 1px solid var(--ligne); }
+.rec-fil .de-moi { justify-self: end; border: 1px solid var(--ligne); }
+.ech-liste { list-style: none; margin: 14px 0 0; padding: 0; border-top: 1px solid var(--ligne); }
+.ech-liste li { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--ligne); }
+.ech-gestes { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.ech-devis { margin-top: 12px; }
+@media (max-width: 640px) {
+  .ech-liste li { flex-direction: column; align-items: flex-start; }
+  .ech-gestes { justify-content: flex-start; }
+  .ech-form .grille-3 { grid-template-columns: 1fr 1fr; }
+}
