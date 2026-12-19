@@ -25,6 +25,7 @@ const PUB = require('../lib/comptoir/publication');
 const CH = require('../lib/comptoir/chaine');
 const MA = require('../lib/comptoir/equipe/marque');
 const MS = require('../lib/comptoir/maisons');
+const TR = require('../lib/comptoir/trio');
 const PH = require('../lib/comptoir/equipe/photos');
 const CMD = require('../lib/comptoir/commandes');
 const AG = require('../lib/comptoir/agents');
@@ -416,6 +417,8 @@ async function lecture(req, res, db, q) {
     res.setHeader('Cache-Control', 'no-store');
     return res.end(CRO.csvEditor(plan, b, url + '?utm_source=google&utm_medium=cpc&utm_campaign=' + encodeURIComponent(b.slug)));
   }
+  // les trois maisons proposées (une par gamme), la dernière fois que Louis les a demandées
+  if (q.op === 'trio') return json(res, 200, { trio: await TR.lire(db, c), cj: CJ.branche(c), claude: PRET.etatClaude(c).etat });
   if (q.op === 'radar') {
     const liste = await db.select('hq_comptoir_idees', { eq: { createur_id: c.id }, order: ['created_at.desc'], limit: 20 });
     return json(res, 200, { idees: liste.map(RD.publique), cj: CJ.branche(c), pouls: POULS.branche(c) });
@@ -643,6 +646,22 @@ async function action(req, res, db, e) {
     const reglages = Object.assign({}, c.reglages || {}, { comptoir_catalogue_fr: e.oui === true });
     await db.update('hq_createurs', { reglages, journal: C.ligneJournal(c, e.oui === true ? 'Catalogue : noms en français allumés (Comptoir)' : 'Catalogue : noms en français éteints (Comptoir)'), updated_at: iso() }, { eq: { id: c.id } });
     return json(res, 200, { ok: true, traduction: e.oui === true });
+  }
+  // Les trois maisons : Margaux choisit trois secteurs (une par gamme), Nils y trouve les vraies fiches, la tour les chiffre
+  if (op === 'trio_proposer') {
+    try {
+      const r = await TR.proposer(db, c, e);
+      if (r.erreur) return json(res, 400, { erreur: r.erreur });
+      return json(res, 200, { ok: true, trio: r.trio, cout: r.cout });
+    } catch (x) {
+      if (!(x instanceof CL.ErreurStudio) && !(x instanceof CJ.ErreurCj)) throw x;
+      return json(res, x.code === 'budget' ? 402 : 409, { erreur: x.code === 'cle' || x.code === 'jeton' ? (x instanceof CJ.ErreurCj ? 'Le fournisseur refuse ta clé : recolle-la dans Réglages.' : x.message) : x.message, code: x.code });
+    }
+  }
+  if (op === 'trio_lancer') {
+    const r = await TR.lancer(db, c, String(e.gamme || ''));
+    if (r.erreur) return json(res, 409, { erreur: r.erreur });
+    return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
   }
   if (op === 'catalogue_noms') {
     try {

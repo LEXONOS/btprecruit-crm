@@ -274,6 +274,16 @@ La boutique Moufli (France seulement) montrait « Prise : US / EU / UK », la pr
 - **Avant la vente** (`verifier`, `agents.js`) : un produit qui n'existe dans aucune prise des pays de vente bloque la mise en ligne, avec la raison (« Ce produit n'existe qu'en prise US, UK... »).
 - Le code des vitrines a changé : les boutiques en ligne se republient toutes seules au passage suivant.
 
+### Depuis le 19 décembre 2026 (soir) : les trois maisons (un petit prix, un classique, un premium, côte à côte)
+
+Pour démarrer, ou se lancer sur un thème : écran Nouvelle boutique, « Trois maisons pour démarrer » (`lib/comptoir/trio.js`).
+
+- **Margaux** propose trois secteurs, un par gamme (petit prix : moins de 8 $ à l'achat, vendu par lots sur du contenu gratuit ; classique : 8 à 35 $, où la pub payante peut tenir ; premium : 35 à 150 $, où la marque fait la vente), assez larges pour quatre à huit produits liés, avec leur angle, leur public, pourquoi ils marchent maintenant et leur piège. Le thème et les consignes de Louis sont facultatifs.
+- **Nils** cherche les vraies fiches de chaque secteur chez le fournisseur, dans la gamme de prix, les plus vendues d'abord. La tour les chiffre (coût rendu, prix conseillé, marge, coût par vente que la pub peut payer) et les classe par un **score sur 100 calculé par le code et montré point par point** : la marge, la tenue en pub payante, la popularité chez les autres vendeurs, le stock, le port offert. Les noms passent en français.
+- **Ce que la tour ne vend pas** (`catalogue.interdit`) est écarté avant tout calcul et dit dans le catalogue : combustibles, batteries vendues seules, lames et armes, tabac et vapotage, produits de santé, cosmétiques, vêtements et chaussures (les tailles font les retours). Nils ne les montre plus à Claude pour composer une maison.
+- **Lancer cette maison** crée la maison avec son secteur, sa gamme, son angle et ses produits comme choix de départ de l'assortiment (Louis valide ensuite, comme pour toute maison).
+- Coût : deux appels à Claude (quelques centimes sur la clé du compte) ; les recherches chez le fournisseur sont gratuites ; rien n'est acheté.
+
 ### Depuis le 19 décembre 2026 (soir) : les maisons (une boutique de secteur, plusieurs produits, une seule marque)
 
 Une boutique d'un seul produit plafonne : le client achète une fois et repart. Une **maison** vend une famille d'objets liés (les poêles au bioéthanol et ce qui les accompagne, les accessoires de montres...) sous une marque : le panier monte, le client revient. Louis donne un secteur et une gamme ; l'équipe fait le reste, produit par produit, sans rien inventer.
