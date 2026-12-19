@@ -431,7 +431,8 @@
   function aSuivre(b) {
     if (!b) return false;
     const ml = b.chaine.find((x) => x.id === 'mise_en_ligne');
-    return b.statut === 'fabrication' || !!b.prochaine || !!(ml && ml.etat === 'en_cours') || !!(b.publication && b.publication.en_cours);
+    const sp = b.studio_photo || {};
+    return b.statut === 'fabrication' || !!b.prochaine || !!(ml && ml.etat === 'en_cours') || !!(b.publication && b.publication.en_cours) || sp.etat === 'prise' || sp.etat === 'controle';
   }
   function demarrerSuivi() {
     const b = S.b;
@@ -734,10 +735,49 @@
 
   // Photos : l'ordre, celles qu'on garde, leur rôle
   const ROLES = { produit: 'Produit', ambiance: 'Ambiance', detail: 'Détail', schema: 'Schéma', taille: 'Taille', ecarte: 'Écartée' };
+  // Iris, le studio photo : le vrai produit mis en scène, chaque image contrôlée contre les vraies photos
+  const PLACE_STUDIO = { ouverture: 'Ouverture', pose: 'Posé', usage: 'En main', benefice: 'Bénéfice', moment: 'Moment', large: 'Bandeau', detail: 'Gros plan', nettoyage: 'Sans texte' };
+  const ETAT_PLAN = { a_envoyer: ['gris', 'À faire'], attente: ['gris', 'Chez fal'], a_controler: ['bleu', 'À contrôler'], garde: ['vert', 'Gardée'], ecarte: ['rouge', 'Écartée'], echec: ['rouge', 'Ratée'] };
+  const prixStudio = (s) => Math.min(Number(s.plafond) || 6, Number(s.devis_defaut) || 3.45);
+  function blocStudioPhoto(b) {
+    const s = b.studio_photo || {}, L = b.liens || {}, plans = s.plans || [];
+    const actif = s.etat === 'prise' || s.etat === 'controle';
+    let h = '<div class="rx-bloc studio-photo"><h3 class="titre-bloc">Le studio photo</h3>' +
+      '<p class="petit doux">Iris met le vrai produit en scène à partir de ses photos : l\'ouverture de la galerie, le produit posé dans les couleurs de la marque, en main, une image pour chaque bénéfice promis, trois moments du quotidien, un bandeau, des gros plans recadrés dans les vraies photos. Salomé compare chaque image aux vraies photos : un produit qui a changé, un texte ajouté ou une image moyenne ne part pas. La boutique dit à ses clients quelles photos sont des mises en scène créées par IA.</p>';
+    if (actif) {
+      const revenues = plans.filter((p) => ['a_controler', 'garde', 'ecarte', 'echec'].indexOf(p.etat) >= 0).length;
+      h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Iris</strong> ' + (s.etat === 'prise' ? 'fait les photos : ' + revenues + ' sur ' + plans.length + ' revenues.' : 'a fini la prise de vue, Salomé contrôle les images.') + ' Dépensé jusqu\'ici : ' + dollars(s.depense) + '.</p></div>';
+    } else if (s.etat === 'fait' && !s.gardees) {
+      h += '<div class="bandeau jaune"><p><strong>Aucune image n\'a passé le contrôle</strong> : la boutique garde ses photos. Dépensé : ' + dollars(s.depense) + '.</p></div>';
+    } else if (s.etat === 'fait') {
+      h += '<div class="bandeau vert"><p><strong>' + s.gardees + ' image' + (s.gardees > 1 ? 's' : '') + ' du studio sur la boutique.</strong>' + (s.ecartees ? ' ' + s.ecartees + ' écartée' + (s.ecartees > 1 ? 's' : '') + ' au contrôle.' : '') + ' Dépensé : ' + dollars(s.depense) + '.</p></div>';
+    } else if (s.etat === 'erreur') {
+      h += '<div class="bandeau rouge"><p>' + esc(s.erreur || 'Le studio photo s\'est arrêté.') + ' La boutique garde ses photos.</p></div>';
+    }
+    if (s.direction) h += '<p class="petit"><strong>La direction photo :</strong> ' + esc(s.direction) + '</p>';
+    if (plans.length) {
+      h += '<div class="studio-plans">' + plans.map((p) => {
+        const e = ETAT_PLAN[p.etat] || ETAT_PLAN.a_envoyer, img = p.image && L[p.image] ? '<img src="' + esc(L[p.image]) + '" alt="" loading="lazy">' : '<span class="studio-vide doux petit">' + esc(PLACE_STUDIO[p.place] || p.place_nom) + '</span>';
+        const soucis = (p.ecarts || []).concat(p.defauts || []);
+        return '<figure class="studio-plan ' + esc(p.etat) + '"><div class="studio-img">' + img + '</div><figcaption><span class="studio-ligne"><span class="pill ' + e[0] + '">' + e[1] + (p.note ? ' · ' + p.note + '/10' : '') + '</span><strong>' + esc(PLACE_STUDIO[p.place] || p.place_nom) + (p.benefice ? ' ' + p.benefice : '') + '</strong></span>' +
+          (p.legende ? '<span class="doux petit">' + esc(p.legende) + '</span>' : '') + (p.etat !== 'garde' && soucis.length ? '<span class="petit rouge-texte">' + esc(soucis.slice(0, 2).join(' ; ')) + '</span>' : '') + '</figcaption></figure>';
+      }).join('') + '</div>';
+    }
+    if (!actif) {
+      const prix = prixStudio(s), refaire = s.etat === 'fait';
+      h += '<div class="devis-videos"><div><p class="surtitre">' + (refaire ? 'Refaire les photos' : 'Faire les photos') + '</p><p class="petit doux">Environ ' + dollars(prix) + ' au plus, sur ton budget IA du jour : fal pour les images (0,15 $ l\'image, une ratée refaite une fois), Claude pour le plan et le contrôle.' + (refaire ? ' Les nouvelles images remplacent celles du studio, place par place.' : '') + '</p></div>' +
+        (!s.fal ? '<p class="petit rouge-texte">Il faut la clé fal (studio, Réglages, Connexions).</p>' : '<div class="video-actions"><button type="button" class="btn" data-action="photos-studio">' + (refaire ? 'Refaire' : 'Faire') + ' les photos (environ ' + dollars(prix) + ')</button></div>') + '</div>';
+    }
+    h += '<details class="studio-reglages"><summary class="petit">Réglages du studio photo</summary><div class="studio-reglages-corps">' +
+      '<label class="case petit"><input type="checkbox" data-photos-auto' + (s.auto ? ' checked' : '') + '> Faire les photos pendant la fabrication des prochaines boutiques, sans attendre mon clic</label>' +
+      '<label class="champ"><span>Au plus, par boutique</span><div class="avec-unite"><input type="number" min="1" max="20" step="0.5" value="' + esc(s.plafond || 6) + '" data-photos-plafond><span>$</span></div><small>Au-dessus, Iris laisse tomber les images les moins utiles (photos nettoyées, moments, produit posé) avant de lancer.</small></label>' +
+      '<div class="video-actions"><button type="button" class="btn" data-action="photos-reglages">Enregistrer</button></div></div></details>';
+    return h + '</div>';
+  }
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
-    return '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
-      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
+    return blocStudioPhoto(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
+      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
         '<span class="photo-ordre"><button type="button" class="mini" data-action="photo-haut" aria-label="Monter"' + (k === 0 ? ' disabled' : '') + '>↑</button><button type="button" class="mini" data-action="photo-bas" aria-label="Descendre"' + (k === imgs.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
@@ -2340,6 +2380,22 @@
         a.disabled = true;
         const r = await agir('rushes_relancer', { id: b.id });
         appliquer(r.boutique); toast('C\'est reparti', 'ok'); suivreRushes(); return;
+      }
+      if (act === 'photos-studio') {
+        const s = b.studio_photo || {}, prix = prixStudio(s);
+        if (!(await confirmer((s.etat === 'fait' ? 'Refaire' : 'Faire') + ' les photos du studio ?', 'Iris prépare le plan avec les vraies photos, fal fait les images (Nano Banana Pro, 0,15 $ l\'image) et Salomé les contrôle contre les vraies photos. Environ ' + dollars(prix) + ' au plus, sur ton budget IA du jour (plafond de la boutique : ' + dollars(s.plafond || 6) + '). Les images gardées entrent dans la boutique' + (b.statut === 'en_ligne' ? ', republiée à la fin' : '') + ' ; les autres sont écartées.', 'Lancer, environ ' + dollars(prix)))) return;
+        a.disabled = true;
+        const r = await agir('photos_studio', { id: b.id });
+        appliquer(r.boutique); demarrerSuivi(); toast('Iris prépare la prise de vue', 'ok'); return;
+      }
+      if (act === 'photos-reglages') {
+        const z = a.closest('.studio-reglages'), s = b.studio_photo || {};
+        const auto = $('[data-photos-auto]', z).checked, plafond = Number($('[data-photos-plafond]', z).value);
+        if (auto && !s.auto && !(await confirmer('Laisser Iris faire les photos seule ?', 'Pendant la fabrication de chaque nouvelle boutique, le studio photo se lancera sans attendre ton clic : environ ' + dollars(Math.min(plafond || 6, Number(s.devis_defaut) || 3.45)) + ' au plus par boutique, sur ton budget IA du jour. Les boutiques déjà faites ne bougent pas.', 'Allumer'))) return;
+        a.disabled = true;
+        await agir('photos_reglages', { id: b.id, auto, plafond });
+        const r = await lire('boutique', { id: b.id });
+        appliquer(r.boutique); toast('Réglages du studio photo enregistrés', 'ok'); return;
       }
       if (act === 'modele3d-refaire') {
         if (!(await confirmer('Refaire le modèle 3D ?', 'Une nouvelle reconstruction à partir des photos gardées : environ ' + dollars(((b.modele3d || {}).prix) || 1.2) + ' chez fal sur ton budget IA du jour, puis les rendus à l\'usine (gratuit). L\'ancien modèle et ses rendus sont effacés.', 'Refaire'))) return;

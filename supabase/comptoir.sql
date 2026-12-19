@@ -298,3 +298,8 @@ alter table public.hq_comptoir_factures enable row level security;
 alter table public.hq_commandes add column if not exists confirmation jsonb;
 -- et l'email « votre commande est partie » : même suivi ({ le } une fois parti ; { essais, erreur, dernier_le } tant qu'il échoue)
 alter table public.hq_commandes add column if not exists expedition jsonb;
+
+-- Le studio photo du Comptoir (19 décembre 2026) : le vrai produit mis en scène par Iris (photos.js). Le plan, l'état de
+-- chaque image (envoyée, revenue, contrôlée, gardée ou écartée), ce qui a été dépensé ; les images gardées vont dans
+-- images, marquées genere et studio.
+alter table public.hq_boutiques add column if not exists studio_photo jsonb;

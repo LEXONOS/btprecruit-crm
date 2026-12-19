@@ -127,6 +127,30 @@ const TEXTES = {
   garantie: { titre: 'Pour changer d\'avis', texte: 'Renvoyez-la, nous vous remboursons.' }, cta_final: { titre: 'Votre prochaine nuit de lecture', texte: 'Lumo arrive chez vous chargée.' },
   seo: { titre: 'Lumo, lampe de lecture à pince rechargeable', description: 'Lampe de lecture à pince : lumière chaude, 40 h d\'autonomie.' }
 };
+// Le plan d'Iris, avec ce qu'un modèle peut rendre de travers : une place inconnue, un bénéfice en double ou hors liste, un
+// gros plan trop petit, un nettoyage d'une photo sans texte ; le code les écarte
+const PLAN_PHOTO = {
+  direction: 'Lumière chaude du soir, draps clairs, bois blond.', traits: ['Col flexible noir', 'Tête ronde à LED', 'Pince noire'], traits_en: ['black flexible neck', 'round LED head', 'black clip'],
+  echelle_en: 'about 30 cm tall', style_en: 'warm evening light, soft shadows, true to life colours',
+  plans: [
+    { place: 'ouverture', scene: 'On a bedside table at night, the lamp clipped on a hardcover book, a warm pool of light on the open page', legende: 'Le soir, au lit', alt: 'La lampe pincée sur un livre, le soir', refs: [1, 2] },
+    { place: 'pose', scene: 'On a plain backdrop in the brand colour, next to a stack of two paperbacks, soft side light', legende: 'Posée', alt: 'La lampe posée près de deux livres', refs: [1] },
+    { place: 'usage', scene: 'A hand adjusting the flexible neck above an open book in bed', personne: false, legende: 'En main', alt: 'Une main règle le col', refs: [2] },
+    { place: 'benefice', benefice: 1, scene: 'A dark bedroom, a sleeping partner in soft focus, only the page is lit by the lamp', legende: 'Seule la page', alt: 'Seule la page est éclairée', refs: [1] },
+    { place: 'benefice', benefice: 1, scene: 'The same benefit again, another angle of the dark bedroom with the page lit', legende: 'En double', alt: 'x', refs: [1] },
+    { place: 'benefice', benefice: 9, scene: 'A benefit that the page does not have, on a desk in the morning light', legende: 'Hors liste', alt: 'x', refs: [1] },
+    { place: 'moment', scene: 'On a sofa under a blanket, reading in the evening, the lamp clipped on the book', legende: 'Dans le canapé', alt: 'Lecture dans le canapé', refs: [1] },
+    { place: 'moment', scene: 'At a wooden desk at night, the lamp clipped on a notebook, a pen next to it', legende: 'Au bureau', alt: 'Au bureau, la nuit', refs: [2] },
+    { place: 'moment', scene: 'On a train at night, the lamp clipped on a paperback, window reflections', legende: 'Dans le train', alt: 'Dans le train', refs: [1] },
+    { place: 'large', scene: 'A wide calm bedroom at night, the lamp on the right edge on the headboard, empty space on the left', legende: '', alt: 'La chambre la nuit', refs: [1, 2] },
+    { place: 'detail', source: 1, cadre: { x: 0.3, y: 0.2, l: 0.4, h: 0.4 }, detail: 2, legende: '', alt: 'La pince en gros plan' },
+    { place: 'detail', source: 2, cadre: { x: 0.1, y: 0.1, l: 0.5, h: 0.5 }, detail: 1, legende: '', alt: 'La tête à LED en gros plan' },
+    { place: 'detail', source: 1, cadre: { x: 0, y: 0, l: 0.2, h: 0.2 }, legende: '', alt: 'trop petit' },
+    { place: 'nettoyage', source: 3, legende: '', alt: 'La photo du fournisseur sans son texte' },
+    { place: 'nettoyage', source: 1, legende: '', alt: 'une photo sans texte' },
+    { place: 'affiche', scene: 'A poster with the brand name in big letters on a wall', legende: 'Affiche', alt: 'x' }
+  ]
+};
 function sortieDe(outil, prompt) {
   if (outil === 'noms_fr') return { noms: prompt.split('\n').map((l) => /^(\d+)\. (.+)$/.exec(l)).filter(Boolean).map((m) => ({ n: Number(m[1]), fr: /Pet Gate/.test(m[2]) ? 'barrière de sécurité pour chien.' : 'produit ' + m[1] })) };
   if (outil === 'mots_en') return { en: /cave/.test(prompt) ? 'wine cooler' : 'thing' };
@@ -155,6 +179,20 @@ function sortieDe(outil, prompt) {
     { numero: 2, note: 6, force: 'Net et lisible.', probleme: 'Les minuscules sont trop serrées.', verdict: 'a_corriger', corrections: { approche: 0.03 } },
     { numero: 3, note: 7, force: 'Le sceau est juste.', probleme: 'aucun', verdict: 'retenue' }], meilleure: 1, avis: 'Je retiens la piste 1 : elle dit la lecture du soir sans en faire trop.' };
   if (outil === 'vues_3d') return { possible: true, raison: 'Deux photos nettes du produit seul, de face et de trois-quarts.', vues: [{ image: 0, angle: 'face' }, { image: 1, angle: 'trois_quarts' }, { image: 0, angle: 'dos' }, { image: 9, angle: 'droite' }], matiere: 'plastique mat, col flexible en métal' };
+  if (outil === 'plan_photo') return JSON.parse(JSON.stringify(CLAUDE.planPhoto || PLAN_PHOTO));
+  if (outil === 'controle_photos') {
+    // Salomé : le bandeau a changé le produit la première fois (refait, chez Bria) ; la main est notée 6 (la règle la
+    // renvoie) ; le moment au bureau a une main ratée (écarté) ; le reste est gardé
+    CLAUDE.vuesPhotos = CLAUDE.vuesPhotos || {};
+    return { images: prompt.split('\n').filter((l) => /^Image \d+ : /.test(l)).map((l, k) => {
+      const cle = l.replace(/^Image \d+ : /, ''), vu = (CLAUDE.vuesPhotos[cle] = (CLAUDE.vuesPhotos[cle] || 0) + 1);
+      const v = { numero: k + 1, identique: true, credible: true, texte_ajoute: false, note: 8, verdict: 'garder', ecarts: [], defauts: [], alt: 'Image du studio ' + (k + 1) };
+      if (/^Le bandeau/.test(cle) && vu === 1) return Object.assign(v, { identique: false, note: 5, verdict: 'refaire', ecarts: ['La tête de la lampe est carrée'], correction: 'Keep the round head of the lamp' });
+      if (/^En main/.test(cle) && vu === 1) return Object.assign(v, { note: 6, correction: 'Relax the fingers' });
+      if (/Au bureau/.test(cle)) return Object.assign(v, { verdict: 'ecarter', note: 4, defauts: ['Une main à six doigts'] });
+      return v;
+    }) };
+  }
   if (outil === 'verdict_3d') return CLAUDE.infidele ? { fidele: true, note: 5, ecarts: ['La pince est noire sur les photos, grise sur le modèle'], resume: 'La couleur de la pince ne correspond pas.' } : { fidele: true, note: 8, ecarts: [], resume: 'Forme, couleurs et pince conformes aux photos.' };
   if (outil === 'strategie_seo') return { principal: { mot_cle: 'Lampe de lecture à pince', intention: 'transactionnelle', volume: 'moyen', difficulte: 3, pourquoi: 'Réaliste' }, secondaires: [{ mot_cle: 'lampe pour lire au lit', intention: 'commerciale', volume: 'moyen', difficulte: 2 }], longue_traine: ['lampe lecture sans déranger'], questions: ['Quelle lampe pour lire au lit sans déranger ?'], serp: { resultats: ['Amazon', 'comparatifs'], lecture: 'Des comparatifs : place pour un guide.' }, balises: { title: 'Lampe de lecture à pince rechargeable | Lumo', description: 'Lampe de lecture à pince : une lumière chaude sur la page, 40 h d\'autonomie, sans réveiller votre voisin. Livraison offerte.', h1: 'Lampe de lecture à pince' }, guides: [{ titre: 'Comment lire au lit sans déranger', mot_cle: 'lire au lit sans déranger', angle: 'Le couple', plan: ['La lumière', 'La position'] }, { titre: 'Quelle lampe pour lire le soir', mot_cle: 'lampe pour lire le soir', angle: 'Comparatif', plan: [] }, { titre: 'Lumière chaude ou froide pour lire', mot_cle: 'lumière chaude lecture', angle: 'Les yeux', plan: [] }], sources: [] };
   if (outil === 'guides') { const para = 'Une lampe de lecture bien placée éclaire la page sans inonder la pièce, et votre voisin continue de dormir pendant que vous tournez les pages tranquillement. '; const g = (t) => ({ titre: t, description: 'Nos conseils pour ' + t.toLowerCase() + '.', chapo: 'La réponse courte : une lumière chaude, dirigée vers la page. Voici comment faire.', sections: [1, 2, 3, 4].map((k) => ({ titre: 'Partie ' + k + ' de ' + t, paragraphes: [para.repeat(5), para.repeat(4)], liste: ['Un conseil', 'Un autre'] })), faq: [{ q: 'Combien de lumens ?', r: 'Entre 50 et 100 suffisent.' }], appel: 'Lumo éclaire la page, pas la chambre.' }); return { guides: [g('Comment lire au lit sans déranger'), g('Quelle lampe pour lire le soir'), g('Lumière chaude ou froide pour lire')] }; }
@@ -256,6 +294,9 @@ FAL.forcer(async (url, o) => {
     if (!j) return repJson(404, { detail: 'inconnue' });
     if (m[2]) { j.vu++; return repJson(200, j.vu < 2 ? { status: 'IN_PROGRESS' } : j.corps.camera_trajectory ? { status: 'COMPLETED', error: 'génération ratée' } : { status: 'COMPLETED' }); }
     const f = 'https://v3.fal.media/files/test/';
+    // le studio photo : Nano Banana Pro (la scène), Bria Product Shot (la scène refaite autour des pixels du produit)
+    if (/nano-banana/.test(j.modele)) return repJson(200, { images: [{ url: f + 'scene-' + j.k + '.jpg', width: 1856, height: 2320 }], description: '' });
+    if (/bria\/product-shot/.test(j.modele)) return repJson(200, { images: [{ url: f + 'integre-' + j.k + '.jpg', width: 1344, height: 756 }] });
     if (/bria/.test(j.modele)) return repJson(200, { image: { url: f + 'cadre-' + j.k + '.jpg', width: 1080, height: 1920 }, seed: 1 });
     if (/camera-controls|image-to-video/.test(j.modele)) return repJson(200, { video: { url: f + 'plan-' + j.k + '.mp4' } });
     if (/tts/.test(j.modele)) return repJson(200, { audio: { url: f + 'voix-' + j.k + '.mp3' }, timestamps: j.corps.text.split(/\s+/).map((w, i) => ({ text: w, start: 0.1 + i * 0.35, end: 0.38 + i * 0.35 })) });
@@ -998,7 +1039,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('POST', { op: 'creer', lien: 'https://fr.aliexpress.com/item/1005001.html', notes: 'Vise les lecteurs du soir, prix autour de 30 €.' });
   egal(r.code, 200, 'boutique créée');
   const id = r.d.boutique.id;
-  egal([r.d.boutique.statut, r.d.boutique.etape, r.d.boutique.chaine.length], ['fabrication', 'produit', 26], 'la chaîne commence par Nils (26 missions affichées, dont les bientôt)');
+  egal([r.d.boutique.statut, r.d.boutique.etape, r.d.boutique.chaine.length], ['fabrication', 'produit', 27], 'la chaîne commence par Nils (27 missions affichées, dont les bientôt)');
   const debutAppels = CLAUDE.appels.length;
   // Nils : la page, les photos, la fiche
   r = await api('POST', { op: 'avancer', id });
@@ -1222,6 +1263,16 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(/<figure class="vue vue-3d" data-glb="https:\/\/stockage\.test\/b\/\d+\/3d\/[0-9a-f]{8}-fixe-modele\.glb" data-usdz="https:\/\/stockage\.test\/[^"]+-fixe-modele\.usdz"/.test(r.d.html) && /class="ouvrir-3d"/.test(r.d.html) && /class="vignette vignette-3d"/.test(r.d.html) && /op=mv&v=4\.4\.0/.test(r.d.html), 'l\'aperçu montre le produit en 3D en deuxième vue (modèle chargé au toucher, réalité augmentée sur iPhone)');
   r = await api('GET', { op: 'mv', v: '4.4.0' });
   vrai(r.code === 200 && /customElements\.define\("model-viewer"|model-viewer/.test(r.txt) && /javascript/.test(r.entetes['content-type']) && /immutable/.test(r.entetes['cache-control']), 'la tour sert model-viewer elle-même (aucun autre site)');
+  // Iris, le studio photo, après les textes (il illustre leurs promesses) : sans le réglage automatique, il attend le
+  // clic de Louis, avec son prix ; rien ne part chez fal
+  {
+    const falAvant = FALX.appels.length;
+    r = await api('POST', { op: 'avancer', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const mPh = r.d.boutique.chaine.find((x) => x.id === 'photos');
+    egal([b.etape, mPh.etat, /Le studio photo attend ton feu vert : onglet Photos, environ 3,45 \$/.test(mPh.note), b.studio_photo || null, FALX.appels.length - falAvant, r.d.boutique.studio_photo.devis_defaut, r.d.boutique.studio_photo.auto],
+      ['guides', 'fait', true, null, 0, 3.45, false], 'Iris attend le feu vert de Louis : le prix est dit, aucune image n\'est faite, la chaîne continue');
+  }
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.etape, b.guides.length, b.guides.every((g) => g.mots >= 700 && /^[a-z0-9-]+$/.test(g.slug))], ['audit', 3, true], 'Jeanne : trois guides de plus de 700 mots');
@@ -1267,7 +1318,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('POST', { op: 'avancer', id });
   egal([r.d.boutique.chaine.find((x) => x.id === 'mise_en_ligne').etat, !!r.d.boutique.en_ligne, r.d.boutique.url], ['fait', true, 'https://comptoir-boutiques.vercel.app/b/lumo/'], 'la boutique est en ligne');
   egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'plateforme', 'naming', 'charte', 'pistes_marque', 'critique_marque', 'vues_3d', 'verdict_3d', 'strategie_seo', 'textes', 'guides', 'relecture'], 'dix-huit appels à Claude : un par mission qui écrit ou cherche, deux pour le studio de marque (les pistes, le jugement des planches), deux pour le studio 3D (choisir les photos, contrôler le modèle)');
-  vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.filter((x) => !x.bientot && !x.apres && ['mise_en_ligne', 'audit'].indexOf(x.id) < 0).every((x) => x.cout > 0), 'le coût de chaque mission est noté');
+  vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.filter((x) => !x.bientot && !x.apres && ['mise_en_ligne', 'audit', 'photos'].indexOf(x.id) < 0).every((x) => x.cout > 0) && r.d.boutique.chaine.find((x) => x.id === 'photos').cout === 0, 'le coût de chaque mission est noté (le studio photo, qui attend le clic de Louis, n\'a rien coûté)');
   // la croissance, une fois en ligne : Max (Google Ads), Zoé (Meta et TikTok), Margaux (le rapport)
   egal(r.d.boutique.prochaine, 'pub_google', 'la boutique en ligne passe à la croissance');
   r = await api('POST', { op: 'avancer', id });
@@ -3627,8 +3678,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(VC.deploiements[nAvant].files.some((x) => x.file === 'b/lumo/index.html'), 'pendant ce temps, la boutique reste en ligne (fichiers repris)');
   await PUB.suivre(db);
   vrai(!r.d.boutique.dossier.pub_google && !r.d.boutique.dossier.audit && r.d.boutique.dossier.mots_cles, 'refaire efface le travail des missions d\'après (pas celui d\'avant)');
-  // dix missions : textes, guides, audit, relecture, mise en ligne (et son suivi), Google, Meta et TikTok, vidéos, rapport
-  for (let i = 0; i < 10; i++) await api('POST', { op: 'avancer', id });
+  // onze missions : textes, studio photo (il attend le clic de Louis), guides, audit, relecture, mise en ligne (et son
+  // suivi), Google, Meta et TikTok, vidéos, rapport
+  for (let i = 0; i < 11; i++) await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.statut, b.chaine.mise_en_ligne.etat, b.chaine.pub_google.etat, b.chaine.rapport.etat], ['en_ligne', 'fait', 'fait', 'fait'], 'la nouvelle version est en ligne, la croissance refaite');
   // une mission de croissance se refait seule, la boutique reste en ligne
@@ -3712,6 +3764,129 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal(['2026-12-17T12:00:00', '2026-12-31T22:00:00', '2027-01-01T10:00:00', '2027-02-10T12:00:00', '2027-02-11T12:00:00', '2027-02-14T12:00:00', '2027-03-27T12:00:00', '2027-06-21T12:00:00', '2027-07-14T12:00:00', '2027-10-31T12:00:00', '2027-09-15T12:00:00'].map(id_),
       ['noel', 'nouvel_an', 'nouvel_an', 'carnaval', null, 'saint_valentin', 'paques', 'fete_musique', 'quatorze_juillet', 'halloween', null], 'la ville se décore selon la saison : Noël, nouvel an, carnaval jusqu\'au Mercredi des cendres, Saint-Valentin, Pâques, fête de la musique, 14 juillet, Halloween');
     egal([F.fete(new Date('2027-09-15T12:00:00'), 'noel').id, F.fete(new Date('2026-12-17T12:00:00'), 'aucune')], ['noel', null], 'on peut forcer une fête ou n\'en mettre aucune');
+  }
+
+  /* 8 quinquies bis. Iris, le studio photo : le vrai produit mis en scène à partir de ses vraies photos, chaque image
+     contrôlée contre elles ; le prix est dit et réservé avant ; rien de douteux ne part ; chaque image a sa place */
+  {
+    const RA = require('../lib/comptoir/raster');
+    const PH = require('../lib/comptoir/equipe/photos');
+    const CRx = require('../lib/createurs/index');
+    const b0 = await db.one('hq_boutiques', { eq: { id } });
+    const cL0 = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const sauve = { images: b0.images, studio_photo: b0.studio_photo, version: b0.version };
+    // trois vraies photos lisibles (le recadrage les décode) : deux propres, une couverte du texte du fournisseur
+    const vraie = async (graine, couleur) => IM.ranger(id, await RA.png('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600"><rect width="1600" height="1600" fill="#fff"/><circle cx="800" cy="800" r="420" fill="' + couleur + '"/><text x="60" y="120" font-size="10">' + graine + '</text></svg>', 1600), 'photo ' + graine);
+    const r1 = Object.assign(await vraie('r1', '#222'), { garde: true, role: 'produit', ordre: 0, fond_blanc: true, alt: 'Lumo de face' });
+    const r2 = Object.assign(await vraie('r2', '#444'), { garde: true, role: 'produit', ordre: 1, alt: 'Lumo de côté' });
+    const r3 = Object.assign(await vraie('r3', '#666'), { garde: true, role: 'ambiance', ordre: 2, texte: true });
+    await db.update('hq_boutiques', { images: [r1, r2, r3], studio_photo: null }, { eq: { id } });
+    const jour = (cc) => Number((((cc.couts || {}).jours || {})[CRx.jourDe(cc)]) || 0);
+    r = await api('GET', { op: 'boutique', id });
+    const sp0 = r.d.boutique.studio_photo;
+    egal([sp0.etat, sp0.devis_defaut, sp0.plafond, sp0.auto, sp0.fal, sp0.plans], [null, 3.45, 6, false, true, []], 'avant : le prix au plus (toutes les places), le plafond de la boutique, sur le clic de Louis');
+    // un budget du jour trop court : ni plan ni image, et la raison est dite
+    await db.update('hq_createurs', { reglages: Object.assign({}, cL0.reglages, { budget_jour: 0.5 }) }, { eq: { id: louis.id } });
+    const appelsP = CLAUDE.appels.length, falP = FALX.appels.length;
+    r = await api('POST', { op: 'photos_studio', id });
+    vrai(r.code === 409 && /budget du jour/.test(r.d.erreur) && /environ 3,45 \$/.test(r.d.erreur) && CLAUDE.appels.length === appelsP && FALX.appels.length === falP, 'budget du jour trop court : rien ne part, Louis sait pourquoi et combien il faut');
+    await db.update('hq_createurs', { reglages: Object.assign({}, cL0.reglages, { budget_jour: 50 }) }, { eq: { id: louis.id } });
+    // le lancement : le plan d'Iris relu par le code, les scènes chez fal (prix réservé), les gros plans recadrés ici
+    const d0 = jour(await db.one('hq_createurs', { eq: { id: louis.id } }));
+    r = await api('POST', { op: 'photos_studio', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    let sp = b.studio_photo;
+    const pl = sp.plan.plans, envois = FALX.appels.slice(falP).filter((x) => x.file);
+    const planAppel = CLAUDE.appels.find((x, k) => k >= appelsP && x.outil === 'plan_photo');
+    egal([r.code, sp.etat, pl.map((x) => x.place), pl.filter((x) => x.benefice).map((x) => [x.benefice, x.benefice_titre]), pl.filter((x) => x.detail).map((x) => [x.detail, x.detail_titre]), pl.find((x) => x.place === 'usage').personne, envois.length, envois.every((x) => x.modele === 'fal-ai/nano-banana-pro/edit'), sp.devis],
+      [200, 'prise', ['ouverture', 'pose', 'usage', 'benefice', 'moment', 'moment', 'moment', 'large', 'detail', 'detail', 'nettoyage'], [[1, 'Une lumière sur la page']], [[2, 'Pincée en deux secondes'], [1, 'Une lumière qui ne fatigue pas']], true, 9, true, 2.25],
+      'le plan relu : une place inconnue, un bénéfice en double ou hors liste, un gros plan trop petit, un nettoyage sans texte tombent ; neuf scènes chez fal, deux gros plans recadrés ici');
+    vrai(/Les bénéfices de la page, dans l'ordre : 1\. Une lumière sur la page/.test(planAppel.prompt) && /Les détails de la page, dans l'ordre : 1\. Une lumière qui ne fatigue pas/.test(planAppel.prompt) && (planAppel.prompt.match(/\[image https:\/\/stockage\.test\//g) || []).length === 3, 'Iris voit les trois vraies photos et les promesses de la page');
+    const eOuv = envois[0].corps, eLarge = envois.find((x) => x.corps.aspect_ratio === '16:9'), eNet = envois.find((x) => /Remove every text/.test(x.corps.prompt));
+    vrai(/Reproduce exactly this product/.test(eOuv.prompt) && /black flexible neck; round LED head; black clip/.test(eOuv.prompt) && /Real size: about 30 cm tall/.test(eOuv.prompt) && /No text, letters, logos/.test(eOuv.prompt) && eOuv.aspect_ratio === '4:5' && eOuv.resolution === '2K' && eOuv.image_urls.length === 2 && eOuv.image_urls.every((u) => /^https:\/\/stockage\.test\//.test(u)) && !!eLarge && eNet.corps.image_urls.length === 1 && eNet.corps.aspect_ratio === 'auto',
+      'chaque scène part avec les vraies photos en référence, les traits à garder, la taille réelle, sans texte ; le bandeau en 16:9 ; le nettoyage sur la photo du fournisseur');
+    const crops = pl.filter((x) => x.place === 'detail').map((x) => sp.plans[x.id]);
+    egal(crops.map((x) => [x.etat, x.modele, x.image.largeur, x.image.hauteur, STOCK.has(x.image.chemin)]), [['a_controler', 'recadrage', 640, 640, true], ['a_controler', 'recadrage', 800, 800, true]], 'les gros plans sont recadrés dans les vraies photos, gratuitement, à leur taille réelle');
+    vrai(jour(await db.one('hq_createurs', { eq: { id: louis.id } })) - d0 >= 9 * 0.15 - 1e-9, 'le prix des neuf scènes est réservé sur le budget du jour avant l\'envoi');
+    egal((await api('POST', { op: 'photos_studio', id })).code, 409, 'un seul studio photo à la fois');
+    // la suite avance quand Louis regarde : les images reviennent, Salomé contrôle, une image ratée est refaite une fois
+    const depsP = VC.deploiements.length;
+    for (let k = 0; k < 24 && PH.ACTIFS.indexOf(((await db.one('hq_boutiques', { eq: { id } })).studio_photo || {}).etat) >= 0; k++) await api('POST', { op: 'avancer', id });
+    for (let k = 0; k < 3; k++) await api('POST', { op: 'avancer', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    sp = b.studio_photo;
+    const etats = sp.plan.plans.map((x) => [x.place, sp.plans[x.id].etat]);
+    const st = b.images.filter((i) => i.studio);
+    const appelsS = FALX.appels.slice(falP);
+    const bria = appelsS.filter((x) => /bria\/product-shot/.test(x.modele)), refaites = appelsS.filter((x) => /nano-banana/.test(x.modele) && /Correction from the art director/.test(x.corps.prompt || ''));
+    egal([sp.etat, sp.gardees, sp.ecartees, etats.filter((x) => x[1] !== 'garde'), st.map((i) => i.studio.place).sort(), bria.length, refaites.length],
+      ['fait', 10, 1, [['moment', 'ecarte']], ['benefice', 'detail', 'detail', 'large', 'moment', 'moment', 'nettoyage', 'ouverture', 'pose', 'usage'], 1, 1],
+      'Salomé garde dix images et en écarte une (une main ratée) ; le bandeau qui avait changé le produit est refait chez Bria, la main notée 6 est refaite avec sa correction');
+    vrai(bria[0].corps.placement_type === 'manual_placement' && bria[0].corps.shot_size.join('x') === '1344x756' && /^https:\/\/stockage\.test\//.test(bria[0].corps.image_url) && /Relax the fingers/.test(refaites[0].corps.prompt), 'Bria garde les pixels du produit (placé en bas, au format du bandeau) ; la nouvelle prise porte la correction de Salomé');
+    const ouv = st.find((i) => i.studio.place === 'ouverture'), net = st.find((i) => i.studio.place === 'nettoyage'), ben = st.find((i) => i.studio.place === 'benefice'), dets = st.filter((i) => i.studio.place === 'detail');
+    egal([ouv.genere, ouv.ordre, ouv.alt, net.genere, net.ordre, ben.studio.benefice, ben.studio.benefice_titre, dets.map((i) => [i.genere, i.studio.detail]), dets.every((i) => i.role === 'detail'), st.every((i) => i.garde && !i.texte)],
+      [true, -9.9, 'Image du studio 1', true, 1.99, 1, 'Une lumière sur la page', [[false, 2], [false, 1]], true, true],
+      'chaque image a sa place : l\'ouverture en tête de galerie, la photo nettoyée juste avant celle qu\'elle remplace, le bénéfice qu\'elle montre ; les gros plans viennent des vraies photos (pas générés)');
+    // la boutique en ligne est republiée avec ses nouvelles images, chacune à sa place
+    const ix = fichierDeploye('b/lumo/index.html') || '', fx = fichierDeploye('b/lumo/flux/google.xml') || '', dep = VC.deploiements[VC.deploiements.length - 1];
+    const premiereVue = (ix0) => (/<figure class="vue[^"]*"><img src="([^"]+)"/.exec(ix0) || [])[1] || '';
+    const large = st.find((i) => i.studio.place === 'large');
+    const ouvertureHtml = (/<section class="ouverture">[\s\S]*?<\/section>/.exec(ix) || [''])[0];
+    // (cette boutique s'ouvre plein cadre : l'image large du studio sur ordinateur, l'image d'ouverture sur téléphone ;
+    // la galerie ne la répète pas, et le bandeau non plus)
+    vrai(VC.deploiements.length > depsP && b.da.hero === 'immersif' && ouvertureHtml.indexOf(large.sha) >= 0 && /<picture><source media="\(max-width: 720px\)" srcset="[^"]*/.exec(ouvertureHtml)[0].indexOf(ouv.sha) >= 0 && premiereVue(ix).indexOf(r1.sha) >= 0 && !/<section class="bandeau"/.test(ix) && /class="galerie galerie-portrait"/.test(ix) && /Certaines photos sont des mises en scène créées par IA à partir des photos du vrai produit/.test(ix),
+      'une boutique qui s\'ouvre plein cadre : l\'image large du studio sur ordinateur, son image d\'ouverture sur téléphone ; la galerie (en portrait) ne la répète pas et dit que certaines photos sont des mises en scène créées par IA');
+    vrai(/<section class="section" id="moments">/.test(ix) && (ix.match(/<figure class="moment">/g) || []).length === 2 && /<figcaption>Dans le canapé<\/figcaption>/.test(ix) && /<figcaption>Dans le train<\/figcaption>/.test(ix) && !/Au bureau<\/figcaption>/.test(ix) && /class="gros-plans" style="--n:2"/.test(ix) && /<section class="final-plein" id="commander">/.test(ix),
+      'les deux moments gardés avec leur légende (pas celui écarté), les gros plans en grille, l\'appel final posé sur l\'image d\'ouverture');
+    {
+      // la même boutique, la galerie d'abord : l'ouverture du studio en tête, le bandeau plein écran avec la phrase de la marque
+      const bG = Object.assign({}, b, { da: Object.assign({}, b.da, { hero: 'galerie' }) });
+      const ixG = VT.rendre(bG, PUB.contexteLive(bG, 'comptoir-boutiques.vercel.app', await PUB.vendeurDe(db, await db.one('hq_createurs', { eq: { id: louis.id } })), { cle: 'sk_test_x', mode: 'test' })).find((f) => f.chemin === 'index.html').contenu;
+      const bandeau = (/<section class="bandeau"[\s\S]*?<\/section>/.exec(ixG) || [''])[0];
+      vrai(premiereVue(ixG).indexOf(ouv.sha) >= 0 && !/<section class="ouverture">/.test(ixG) && bandeau.indexOf(large.sha) >= 0 && /La lumière qui lit avec vous/.test(bandeau), 'la galerie d\'abord : elle s\'ouvre sur l\'image d\'ouverture du studio, et le bandeau plein écran porte la phrase de la marque');
+    }
+    const ligneB = (/<section class="section" id="benefices">[\s\S]*?<\/section>/.exec(ix) || [''])[0];
+    vrai(ligneB.indexOf(ben.sha) >= 0 && ligneB.indexOf(ben.sha) < ligneB.indexOf('Une lumière sur la page') && /Mises en scène créées par IA/.test(ligneB), 'le premier bénéfice est illustré par l\'image faite pour lui, et la rubrique le dit');
+    const jsonld = Array.from(ix.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)).map((m) => JSON.parse(m[1])).find((x) => x['@type'] === 'Product') || {};
+    vrai((jsonld.image || [])[0] && jsonld.image[0].indexOf(r1.sha) >= 0 && /<g:image_link>[^<]*/.exec(fx)[0].indexOf(r1.sha) >= 0 && !st.some((i) => i.genere && fx.indexOf(i.sha) >= 0),
+      'Google voit d\'abord la vraie photo (données structurées), et le flux Shopping ne montre que de vraies photos');
+    vrai(st.every((i) => dep.files.some((f) => f.file === 'b/lumo/img/' + i.sha + '.' + i.chemin.split('.').pop())), 'toutes les images posées partent avec la boutique, celles des rubriques comprises (moments, bandeau, gros plans)');
+    // le Comptoir montre le travail d'Iris : chaque image, son état, sa note ; ce que le studio a dépensé
+    r = await api('GET', { op: 'boutique', id });
+    const vu = r.d.boutique.studio_photo;
+    vrai(vu.etat === 'fait' && vu.plans.length === 11 && vu.plans.every((p) => !p.image || r.d.boutique.liens[p.image]) && vu.plans.find((p) => p.etat === 'ecarte').defauts[0] === 'Une main à six doigts' && vu.depense > 1 && r.d.boutique.images.filter((i) => i.studio).length === 10,
+      'l\'onglet Photos lit chaque image d\'Iris, son état, sa note et ses défauts, et ce que le studio a coûté');
+    // les réglages : le plafond par boutique et le mode automatique ; un plafond hors limites est refusé
+    egal((await api('POST', { op: 'photos_reglages', id, plafond: 25 })).code, 400, 'le plafond va de 1 à 20 $');
+    r = await api('POST', { op: 'photos_reglages', id, plafond: 1, auto: false });
+    egal([r.code, r.d.reglages.plafond, r.d.reglages.auto, /Studio photo : sur ton clic, 1 \$ au plus par boutique/.test(JSON.stringify((await db.one('hq_createurs', { eq: { id: louis.id } })).journal))], [200, 1, false, true], 'les réglages du studio sont enregistrés et notés au journal');
+    // refaire au plafond d'un dollar : les images les moins utiles tombent avant l'envoi ; les nouvelles remplacent les
+    // anciennes place par place, les autres restent ; les fichiers des images ratées ou remplacées s'en vont
+    const ecartee = sp.plans[sp.plan.plans.find((x) => x.legende === 'Au bureau').id].image.chemin, ouvAvant = ouv.chemin, poseAvant = st.find((i) => i.studio.place === 'pose').chemin;
+    r = await api('POST', { op: 'photos_studio', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    egal([r.code, b.studio_photo.plan.plans.map((x) => x.place), b.studio_photo.devis, STOCK.has(ecartee)], [200, ['ouverture', 'benefice', 'large', 'detail', 'detail'], 1, false], 'au plafond d\'un dollar : moments, produit posé, en main et nettoyage tombent avant l\'envoi ; l\'image écartée la fois d\'avant est effacée');
+    for (let k = 0; k < 24 && PH.ACTIFS.indexOf(((await db.one('hq_boutiques', { eq: { id } })).studio_photo || {}).etat) >= 0; k++) await api('POST', { op: 'avancer', id });
+    b = await db.one('hq_boutiques', { eq: { id } });
+    const st2 = b.images.filter((i) => i.studio);
+    egal([b.studio_photo.etat, st2.map((i) => i.studio.place).sort(), st2.find((i) => i.studio.place === 'ouverture').chemin !== ouvAvant, STOCK.has(ouvAvant), st2.find((i) => i.studio.place === 'pose').chemin === poseAvant, STOCK.has(poseAvant)],
+      ['fait', ['benefice', 'detail', 'detail', 'large', 'moment', 'moment', 'nettoyage', 'ouverture', 'pose', 'usage'], true, false, true, true], 'les places refaites prennent les nouvelles images (les anciennes et leurs fichiers s\'en vont) ; les autres gardent les leurs');
+    // des textes réécrits depuis : l'image d'un bénéfice ne va pas à côté d'un autre
+    const bT = await db.one('hq_boutiques', { eq: { id } });
+    const autre = JSON.parse(JSON.stringify(bT.contenu));
+    autre.benefices.items[0].titre = 'Une autre promesse';
+    const cx = PUB.contexteLive(Object.assign({}, bT, { contenu: autre }), 'comptoir-boutiques.vercel.app', await PUB.vendeurDe(db, await db.one('hq_createurs', { eq: { id: louis.id } })), { cle: 'sk_test_x', mode: 'test' });
+    const ixT = VT.rendre(Object.assign({}, bT, { contenu: autre }), cx).find((f) => f.chemin === 'index.html').contenu;
+    const benT = st2.find((i) => i.studio.place === 'benefice');
+    vrai(ixT.indexOf(benT.sha) < 0 && /Une autre promesse/.test(ixT), 'un bénéfice réécrit ne reçoit pas l\'image faite pour l\'ancien');
+    // le plan relu, seul : rien que le code ne sache faire
+    const vraiesT = [r1, r2, Object.assign({}, r3, { largeur: 400, hauteur: 400 })];
+    const net2 = PH.planNet({ plans: [{ place: 'detail', source: 3, cadre: { x: 0, y: 0, l: 1, h: 1 } }, { place: 'nettoyage', source: 2 }, { place: 'ouverture', scene: 'court' }, { place: 'benefice', benefice: 1, scene: 'A long enough scene for the benefit' }, { place: 'ouverture', scene: 'A long enough opening scene, with refs that do not exist', refs: [7, 8] }] }, vraiesT, 0, 0);
+    egal(net2.plans.map((x) => [x.place, (x.refs || []).length]), [['ouverture', 2]], 'un gros plan dans une photo à texte, un nettoyage sans texte, une scène trop courte, un bénéfice sans bénéfices tombent ; des références inexistantes deviennent les vraies photos propres');
+    // la boutique d'essai reprend ses images d'avant
+    await db.update('hq_boutiques', { images: sauve.images, studio_photo: sauve.studio_photo, version: sauve.version }, { eq: { id } });
+    await db.update('hq_createurs', { reglages: Object.assign({}, cL0.reglages) }, { eq: { id: louis.id } });
+    for (let k = 0; k < 3; k++) await api('POST', { op: 'avancer', id });
   }
 
   /* 8 sexies. les vraies vidéos du produit : le dépôt, le dérushage à l'usine, le regard de Kenza, les pubs montées avec */
@@ -3962,7 +4137,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await RX.tick(db, Date.now() + 120000, urlDe); await RX.tick(db, Date.now() + 120000, urlDe);
     UPX.refus = null;
     pp = (await etatR()).posts.find((x) => x.id === p2.id);
-    egal([pp.etat, /compte TikTok est privé/.test(pp.erreur), UPX.envois.length, r.d.boutique.chaine.length], ['erreur', true, 2, 26], 'un refus net d\'upload-post : la publication s\'arrête, la raison est dite en clair, rien ne repart tout seul');
+    egal([pp.etat, /compte TikTok est privé/.test(pp.erreur), UPX.envois.length, r.d.boutique.chaine.length], ['erreur', true, 2, 27], 'un refus net d\'upload-post : la publication s\'arrête, la raison est dite en clair, rien ne repart tout seul');
     egal([(await require('../lib/comptoir/ville').etat(db)).agents.find((a) => a.name === 'Yann').status, (await api('GET', { op: 'boutique', id })).d.boutique.chaine.find((x) => x.id === 'reseaux').etat], ['error', 'erreur'], 'la ville et la chaîne montrent la publication ratée');
     // une panne de réseau pendant l'envoi : on ne sait pas si upload-post l'a reçu. La tour vérifie, puis renvoie avec la même pub.
     r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['youtube'] }] });
@@ -4292,7 +4467,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   /* 8 ter. la ville de la tour : le Comptoir a son bâtiment et ses vingt-quatre agents */
   const VI = require('../lib/comptoir/ville');
   const vi = await VI.etat(db);
-  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name)], ['comptoir', 24, []], 'le Comptoir dans la ville : 24 agents, tous au travail (plus aucun fantôme)');
+  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name)], ['comptoir', 25, []], 'le Comptoir dans la ville : 25 agents, tous au travail (plus aucun fantôme)');
   egal([vi.resume.en_ligne, vi.agents.find((a) => a.id === 'cpt_margaux').parent_id, vi.agents.find((a) => a.id === 'cpt_basile').parent_id], [1, 'pdg', 'cpt_sofia'], 'les chiffres réels, la hiérarchie par pôle');
   b = await db.one('hq_boutiques', { eq: { id } });
   b.chaine.pub_social = { etat: 'en_cours', depuis: new Date().toISOString() };

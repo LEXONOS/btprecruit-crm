@@ -24,6 +24,7 @@ const P = require('../lib/comptoir/paiement');
 const PUB = require('../lib/comptoir/publication');
 const CH = require('../lib/comptoir/chaine');
 const MA = require('../lib/comptoir/equipe/marque');
+const PH = require('../lib/comptoir/equipe/photos');
 const CMD = require('../lib/comptoir/commandes');
 const AG = require('../lib/comptoir/agents');
 const LV = require('../lib/comptoir/livrables');
@@ -137,7 +138,7 @@ async function vueFil(db, c, b, racine) {
 async function maBoutique(db, c, id) { return okId(id) ? db.one('hq_boutiques', { eq: { id: Number(id), createur_id: c.id } }) : null; }
 async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
-  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b)), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b), PH.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
@@ -153,7 +154,7 @@ async function vue(db, c, b) {
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
-    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b)
+    verifs: AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c)
   });
   // la ligne d'Alma dans la chaîne : les conversations de cette boutique qui attendent
   const alma = out.chaine.find((x) => x.id === 'sav');
@@ -946,8 +947,12 @@ async function action(req, res, db, e) {
     if (K.prochaine(b) || b.statut === 'fabrication' || ((b.chaine || {}).mise_en_ligne || {}).etat === 'en_cours') {
       const r = await CH.avancer(db, c, b);
       b = r.b || b;
+      // (le studio photo lancé à la main pendant la fabrication avance aussi, quand la chaîne n'a rien eu à faire)
+      if (!r.avance && PH.ACTIFS.indexOf((b.studio_photo || {}).etat) >= 0) await PH.horsChaine(db, c, (await maBoutique(db, c, b.id)) || b).catch(() => null);
       return json(res, 200, { ok: true, avance: !!r.avance, encore: !!r.encore, erreur: r.erreur || null, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
     }
+    // le studio photo d'une boutique déjà en ligne avance aussi quand Louis regarde (sinon au passage régulier)
+    if (PH.ACTIFS.indexOf((b.studio_photo || {}).etat) >= 0) await PH.horsChaine(db, c, b).catch(() => null);
     await PUB.suivre(db).catch(() => null);
     return json(res, 200, { ok: true, avance: false, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
   }
@@ -1072,6 +1077,27 @@ async function action(req, res, db, e) {
     b = Object.assign({}, b, patch);
     const r = await enLigneTouchee(db, b, 'logo');
     return json(res, 200, { ok: true, publication: r ? r.resume : null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+  }
+  // Iris, le studio photo : lancé au prix affiché sur le bouton (le plan, puis les images envoyées chez fal), sous le
+  // verrou de la boutique ; la suite avance au passage régulier et quand Louis regarde
+  if (op === 'photos_studio') {
+    const R = require('../lib/runtime');
+    const jeton = require('crypto').randomBytes(6).toString('hex');
+    if (!(await R.verrouiller(db, 'comptoir:b:' + b.id, 280, jeton))) return json(res, 409, { erreur: 'L\'équipe travaille sur cette boutique en ce moment : réessaie dans une minute.' });
+    try {
+      b = (await maBoutique(db, c, b.id)) || b;
+      const r = await PH.lancer(db, c, b, 'louis');
+      b = r.b || b;
+    } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+    finally { await R.deverrouiller(db, 'comptoir:b:' + b.id, jeton); }
+    return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
+  }
+  if (op === 'photos_reglages') {
+    const r = Object.assign({}, c.reglages || {});
+    if (e.auto != null) r.comptoir_photos_auto = e.auto === true;
+    if (e.plafond != null) { const n = Number(e.plafond); if (!Number.isFinite(n) || n < 1 || n > 20) return json(res, 400, { erreur: 'Le plafond va de 1 à 20 $ par boutique.' }); r.comptoir_photos_max = Math.round(n * 100) / 100; }
+    await db.update('hq_createurs', { reglages: r, journal: C.ligneJournal(c, 'Studio photo : ' + (r.comptoir_photos_auto ? 'automatique' : 'sur ton clic') + ', ' + (r.comptoir_photos_max || PH.reglagesDe({}).plafond) + ' $ au plus par boutique'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, reglages: PH.reglagesDe({ reglages: r }) });
   }
   // refaire la marque seule : trois nouvelles pistes et leurs planches, au prix affiché sur le bouton (la boutique reste
   // telle qu'elle est jusqu'à ce que Louis choisisse une des nouvelles pistes)
