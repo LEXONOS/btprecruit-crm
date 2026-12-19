@@ -46,6 +46,7 @@ const WOOP = require('../lib/comptoir/woopsocial');
 const SAV = require('../lib/comptoir/equipe/sav');
 const AP = require('../lib/comptoir/equipe/appro');
 const REL = require('../lib/comptoir/equipe/relations');
+const TF = require('../lib/comptoir/transfert');
 const PI = require('../lib/comptoir/pilotage');
 const RB = require('../lib/comptoir/remboursement');
 const AV = require('../lib/comptoir/avis');
@@ -159,6 +160,7 @@ async function vue(db, c, b) {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b), relations: K.estMaison(b) ? null : await REL.vueBoutique(db, c, b, vendeur) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
+    import: (b.source || {}).import ? TF.diffDe(b) : null,
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
     verifs: psMaison ? AG.verifierMaison(b, vendeur, psMaison.filter((p) => ['prete', 'en_ligne'].indexOf(p.statut) >= 0)) : AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c)
   });
@@ -399,6 +401,11 @@ async function lecture(req, res, db, q) {
     ctx.avis = await AV.publics(db, b).catch(() => null);
     ctx.alerte_retour = RS.proposee(b);
     return json(res, 200, { html: VT.rendrePage(b, ctx, String(q.page || 'accueil')) });
+  }
+  if (q.op === 'exporter') {
+    const b = await maBoutique(db, c, q.id);
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    try { return json(res, 200, await TF.exporter(db, c, b)); } catch (x) { return json(res, 409, { erreur: court(x && x.message, 300) }); }
   }
   if (q.op === 'dossier') {
     let b = await maBoutique(db, c, q.id);
@@ -947,6 +954,20 @@ async function action(req, res, db, e) {
     cmd = cmd || await db.one('hq_commandes', { eq: { id: Number(e.commande) } });
     return json(res, 200, Object.assign({ ok: true, commande: await vueProDe(db, c, cmd) }, extra));
   }
+  // L'import d'une boutique exportée : la création (nouvelle adresse, pas en ligne, ventes fermées), les liens d'envoi des
+  // fichiers, puis leur vérification par tranches
+  if (op === 'importer') {
+    try { const r = await TF.importer(db, c, e.manifeste); return json(res, 200, Object.assign({ ok: true }, r)); }
+    catch (x) { return json(res, x && x.refus ? 400 : 409, { erreur: court(x && x.message, 300) }); }
+  }
+  if (op === 'importer_fin') {
+    if (!okId(e.id)) return json(res, 400, { erreur: 'boutique inconnue' });
+    try {
+      const r = await TF.terminer(db, c, Number(e.id));
+      if (r.reste) return json(res, 200, { ok: true, reste: r.reste });
+      return json(res, 200, { ok: true, reste: 0, diff: r.diff, boutique: await vue(db, c, await maBoutique(db, c, Number(e.id))) });
+    } catch (x) { return json(res, 409, { erreur: court(x && x.message, 300) }); }
+  }
   // Sami, après la vente : la réclamation chez CJ d'une commande (préparer, ouvrir sur le clic de Louis, suivre le fil,
   // répondre, annuler, marquer lu)
   if (/^reclamation_(preparer|ouvrir|suivre|repondre|annuler|lu)$/.test(op)) {
@@ -1275,6 +1296,13 @@ async function action(req, res, db, e) {
   }
   if (op === 'publier') {
     if (b.statut === 'fabrication') return json(res, 409, { erreur: 'L\'équipe n\'a pas fini : la boutique se publie toute seule à la fin de la chaîne.' });
+    if ((((b.source || {}).import) || {}).etat === 'fichiers') return json(res, 409, { erreur: 'L\'import n\'est pas fini : ses fichiers sont en cours de vérification.' });
+    if (K.estMaison(b) || K.dansMaison(b)) {
+      try {
+        const r = await MS.miseEnLigne(db, c, b, { maj: CH.maj, Bloque: CH.Bloque });
+        return json(res, 200, { ok: true, publication: r.note || null, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
+      } catch (x) { return json(res, 409, { erreur: court(x && x.message, 400) }); }
+    }
     const vendeur = await PUB.vendeurDe(db, c);
     const bloquants = AG.verifier(b, vendeur).filter((x) => x.niveau === 'bloquant');
     if (bloquants.length) return json(res, 409, { erreur: bloquants.map((x) => x.texte).join(' ') });

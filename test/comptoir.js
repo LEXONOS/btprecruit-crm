@@ -5192,6 +5192,89 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, r.d.demandes, (await db.select('hq_boutiques', { eq: { maison_id: mid } })).filter((x) => (x.studio_photo || {}).etat === 'demande').length], [200, 3, 3], 'trois studios demandés, partis un à un au passage régulier');
     for (const x of await db.select('hq_boutiques', { eq: { maison_id: mid } })) await db.update('hq_boutiques', { studio_photo: null }, { eq: { id: x.id } });
 
+    /* 13 ter. L'export et l'import : la maison et ses produits dans un zip (fabriqué et relu dans la page), réimportés
+       sous une nouvelle adresse, chaque fichier vérifié ; ce qui manque est dit et retiré ; puis la mise en ligne */
+    {
+      const zlib = require('zlib');
+      const appz = require('fs').readFileSync(require('path').join(__dirname, '../assets/comptoir/app.js'), 'utf8');
+      const Z = new Function(appz.slice(appz.indexOf('  const CRC = (() =>'), appz.indexOf('  async function sha1Hex(')) + '\nreturn { zipper, dezipper };')();
+      r = await api('GET', { op: 'exporter', id: ps13[1].id });
+      const ex = r.d, man = ex.manifeste;
+      egal([r.code, man.format, man.version, man.racine, man.boutiques.map((x) => x.genre).join(','), man.boutiques.slice(1).map((x) => x.origine).sort().join(','), /^comptoir-.+-\d{4}-\d{2}-\d{2}\.zip$/.test(ex.fichier)],
+        [200, 'comptoir-boutique', 1, mid, 'maison,produit,produit,produit', ps13.map((x) => x.id).sort().join(','), true], 'un produit s\'exporte avec sa maison : la maison d\'abord, puis ses trois produits');
+      const colonnes = new Set();
+      man.boutiques.forEach((x) => Object.keys(x.donnees).forEach((k) => colonnes.add(k)));
+      vrai(['videos', 'modele3d', 'rushes', 'reseaux', 'pilotage', 'visite', 'createur_id'].every((k) => !colonnes.has(k)) && colonnes.has('dossier') && colonnes.has('images') && /Pas dedans : les vidéos/.test(ex.lisezmoi), 'le travail de l\'équipe voyage ; les vidéos, le 3D, les rushes, les réseaux, les chiffres de pub et les visites non (le LISEZMOI le dit)');
+      const tousF = man.boutiques.reduce((t, x) => t.concat(x.fichiers.map((f) => f.chemin)), []);
+      vrai(tousF.length > 0 && tousF.length === ex.liens.length && ex.liens.every((l) => l.zip === 'fichiers/' + l.chemin.slice(2) && /^https:\/\/stockage\.test\//.test(l.url)) && man.boutiques.every((x) => x.fichiers.every((f) => f.chemin.indexOf('b/' + x.origine + '/') === 0)), 'un lien signé par fichier, rangé sous fichiers/<boutique>/ dans le zip');
+      // (la page : chaque fichier lu dans le stockage, son empreinte notée, le zip fabriqué puis relu à l'identique)
+      const parC = new Map();
+      man.boutiques.forEach((x) => x.fichiers.forEach((f) => parC.set(f.chemin, f)));
+      const fz = [];
+      for (const l of ex.liens) { const u8 = new Uint8Array(STOCK.get(l.chemin)); Object.assign(parC.get(l.chemin), { taille: u8.length, sha1: crypto.createHash('sha1').update(u8).digest('hex') }); fz.push({ nom: l.zip, octets: u8 }); }
+      const enc = new TextEncoder();
+      const zip13 = Z.zipper([{ nom: 'boutique.json', octets: enc.encode(JSON.stringify(man)) }, { nom: 'LISEZMOI.txt', octets: enc.encode(ex.lisezmoi) }].concat(fz));
+      const relu = await Z.dezipper(zip13);
+      egal([relu.size, JSON.parse(new TextDecoder().decode(relu.get('boutique.json'))).racine, fz.every((f) => Buffer.compare(Buffer.from(relu.get(f.nom)), Buffer.from(f.octets)) === 0)], [fz.length + 2, mid, true], 'le zip fabriqué dans la page se relit à l\'identique');
+      // un zip recompressé par un autre outil (deflate, dans un dossier) se lit aussi
+      const zDeflate = (() => {
+        const parts = [], cent = [];
+        let off = 0;
+        [['export/boutique.json', Buffer.from(JSON.stringify(man))], ['export/LISEZMOI.txt', Buffer.from(ex.lisezmoi)]].forEach(([nom, brut]) => {
+          const comp = zlib.deflateRawSync(brut), n = Buffer.from(nom), h = Buffer.alloc(30), c = Buffer.alloc(46);
+          h.writeUInt32LE(0x04034b50, 0); h.writeUInt16LE(20, 4); h.writeUInt16LE(8, 8); h.writeUInt32LE(comp.length, 18); h.writeUInt32LE(brut.length, 22); h.writeUInt16LE(n.length, 26);
+          c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(comp.length, 20); c.writeUInt32LE(brut.length, 24); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(off, 42);
+          parts.push(h, n, comp); cent.push(c, n); off += 30 + n.length + comp.length;
+        });
+        const fin = Buffer.alloc(22), tc = Buffer.concat(cent);
+        fin.writeUInt32LE(0x06054b50, 0); fin.writeUInt16LE(2, 8); fin.writeUInt16LE(2, 10); fin.writeUInt32LE(tc.length, 12); fin.writeUInt32LE(off, 16);
+        return new Blob([Buffer.concat(parts.concat([tc, fin]))]);
+      })();
+      const relu2 = await Z.dezipper(zDeflate);
+      egal([Array.from(relu2.keys()).sort(), JSON.parse(new TextDecoder().decode(relu2.get('export/boutique.json'))).racine], [['export/LISEZMOI.txt', 'export/boutique.json'], mid], 'un zip recompressé ailleurs (deflate, rangé dans un dossier) se lit aussi');
+      // l'import : ce qui n'est pas un export du Comptoir est refusé ; un chemin qui sort de sa boutique est ignoré
+      egal([(await api('POST', { op: 'importer', manifeste: Object.assign({}, man, { format: 'autre' }) })).code, (await api('POST', { op: 'importer', manifeste: Object.assign({}, man, { version: 2 }) })).code, (await api('POST', { op: 'importer', manifeste: Object.assign({}, man, { boutiques: man.boutiques.slice(1) }) })).code],
+        [400, 400, 400], 'un autre format, une autre version, des produits sans leur maison : refusés, rien n\'est créé');
+      const nAvant13 = (await db.select('hq_boutiques', { eq: { createur_id: mona0.id } })).length;
+      const piege = JSON.parse(JSON.stringify(man));
+      piege.boutiques[1].fichiers.push({ chemin: 'b/' + piege.boutiques[1].origine + '/../' + mid + '/x.jpg', sha1: 'a'.repeat(40), taille: 10 }, { chemin: 'b/999999/x.jpg', sha1: 'a'.repeat(40), taille: 10 }, { chemin: 'b/' + piege.boutiques[1].origine + '/x.exe', sha1: 'a'.repeat(40), taille: 10 });
+      r = await api('POST', { op: 'importer', manifeste: piege });
+      const imp = r.d, nRac = imp.racine, nIds = imp.boutiques.map((x) => x.id);
+      egal([r.code, imp.envois.length, imp.boutiques.map((x) => x.genre).join(','), (await db.select('hq_boutiques', { eq: { createur_id: mona0.id } })).length - nAvant13, imp.boutiques.every((x, k) => x.slug !== man.boutiques[k].slug), imp.envois.every((e) => /^https:\/\/stockage\.test\/envoi\/b\/\d+\//.test(e.url) && nIds.some((i) => e.chemin.indexOf('b/' + i + '/') === 0))],
+        [200, tousF.length, 'maison,produit,produit,produit', 4, true, true], 'importée : quatre boutiques sous de nouvelles adresses, un lien d\'envoi par fichier dans les nouvelles boutiques (les chemins piégés sont ignorés)');
+      r = await api('POST', { op: 'publier', id: nRac });
+      egal([r.code, /import n'est pas fini/.test(r.d.erreur)], [409, true], 'pas de mise en ligne tant que les fichiers ne sont pas vérifiés');
+      // la page envoie les fichiers : l'un n'arrive pas, un autre arrive abîmé, un logo arrive avec un script
+      const envs = imp.envois, svg = envs.find((e) => /\.svg$/.test(e.chemin));
+      envs.forEach((e, k) => {
+        if (k === 0) return;
+        const brut = Buffer.from(relu.get(e.zip));
+        STOCK.set(e.chemin, k === 1 ? Buffer.concat([brut, Buffer.from('x')]) : e === svg ? Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>') : brut);
+      });
+      let f13 = null;
+      for (let k = 0; k < 10; k++) { f13 = await api('POST', { op: 'importer_fin', id: nRac }); if (!f13.d.reste) break; }
+      const diff13 = f13.d.diff, manq = diff13.reduce((t, x) => t.concat(x.fichiers.manquants.map((y) => y.raison)), []).sort();
+      egal([f13.code, diff13.length, manq, diff13.reduce((t, x) => t + x.fichiers.recus, 0), STOCK.has(envs[1].chemin), diff13[0].statut, diff13[0].genre],
+        [200, 4, ['abîmé en route (empreinte différente)', 'pas reçu'].concat(svg ? ['logo refusé (contenu non sûr)'] : []).sort(), envs.length - 2 - (svg ? 1 : 0), false, 'prete', 'maison'],
+        'chaque fichier relu : celui qui n\'est pas arrivé, celui qui est abîmé, le logo qui porte un script sont dits et écartés (le fichier abîmé est effacé) ; la maison arrive prête');
+      // les nouvelles boutiques : leurs chemins à elles, ventes fermées, mode automatique éteint, la maison sait qui sont ses produits
+      const nm13 = await db.one('hq_boutiques', { eq: { id: nRac } }), np13 = await db.select('hq_boutiques', { eq: { maison_id: nRac }, order: ['rang.asc'] });
+      const vieux = JSON.stringify([nm13].concat(np13).map((x) => ({ images: x.images, identite: x.identite, studio_photo: x.studio_photo, dossier: x.dossier })));
+      egal([np13.length, man.boutiques.some((x) => vieux.indexOf('b/' + x.origine + '/') >= 0), nm13.reglages.ventes, nm13.reglages.email, np13.every((x) => !x.appro || x.appro.auto === false), np13.every((x) => x.maison_id === nRac),
+        ((nm13.dossier.assortiment || {}).boutiques || []).every((x) => np13.some((p) => p.id === x.id)), nm13.source.import.etat, nm13.source.import.de.origine],
+        [3, false, false, '', true, true, true, 'fini', mid], 'les nouvelles boutiques : plus aucun chemin des anciennes, ventes fermées, mode automatique éteint, la maison retrouve ses produits');
+      const manquants13 = new Set(imp.envois.slice(0, 2).map((e) => e.chemin));
+      vrai([nm13].concat(np13).every((x) => (x.images || []).every((i) => !manquants13.has(i.chemin))), 'une image qui n\'est pas arrivée est retirée de la boutique');
+      r = await api('GET', { op: 'boutique', id: nRac });
+      egal([r.d.boutique.import.etat, r.d.boutique.import.de.nom, r.d.boutique.import.fichiers.manquants.length > 0], ['fini', man.boutiques[0].nom, true], 'le Comptoir dit d\'où elle vient et ce qui manque');
+      // la remise en ligne : la maison et ses produits prêts, sous leur nouvelle adresse
+      r = await api('POST', { op: 'publier', id: nRac });
+      const nm13b = await db.one('hq_boutiques', { eq: { id: nRac } });
+      egal([r.code, nm13b.statut, (await db.select('hq_boutiques', { eq: { maison_id: nRac } })).filter((x) => x.statut === 'en_ligne').length], [200, 'en_ligne', np13.filter((x) => x.statut === 'prete').length], 'mise en ligne d\'un clic : la maison et ses produits prêts s\'ouvrent ensemble');
+      await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
+      for (const x of np13.concat([nm13])) await db.remove('hq_boutiques', { eq: { id: x.id } });
+    }
+
     /* 13 bis. Les trois maisons : un petit prix, un classique, un premium, chacun avec les vraies fiches de sa gamme */
     CJX.maison = fiches13.concat([{ id: 'PM0007', nameEn: 'Premium Bioethanol Fireplace Floor Standing', sku: 'CJM7', bigImage: 'https://cf.cjdropshipping.com/m/m7.jpg', sellPrice: '89.00', listedNum: 35, warehouseInventoryNum: 40 }]);
     IMAGES['https://cf.cjdropshipping.com/m/m7.jpg'] = png(1200, 1200, 'maison7');
