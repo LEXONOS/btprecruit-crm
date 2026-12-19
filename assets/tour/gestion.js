@@ -9,12 +9,12 @@ import * as Fiches from './fiches.js';
 const TOUTES = Object.assign({}, SECTIONS, SECTIONS_STUDIO, SECTIONS_PILOTAGE);
 const MENU = [
   { titre: null, ids: ['tableau'] },
-  { titre: 'Novalemo', ids: ['appels', 'ventes', 'reponses', 'emails', 'prospects'] },
+  { titre: 'Novalemo', ids: ['ventes', 'reponses', 'emails', 'prospects'] },
   { titre: 'Studio 3D', ids: ['studio'] },
   { titre: 'Le groupe', ids: ['equipe', 'decisions', 'couts', 'veille'] },
   { titre: 'Pilotage', ids: ['route', 'reglages'] }
 ];
-const BAS = ['tableau', 'appels', 'ventes', 'reponses', 'plus'];
+const BAS = ['tableau', 'ventes', 'reponses', 'equipe', 'plus'];
 
 let racine = null, nav = null, contenu = null, bas = null, courante = null, params = {}, jeton = 0;
 
@@ -91,7 +91,7 @@ function clic(e) {
 }
 // sur téléphone : les sections qui ne tiennent pas dans la barre du bas
 function plus() {
-  const ids = ['studio', 'emails', 'prospects', 'equipe', 'decisions', 'couts', 'veille', 'route', 'reglages'];
+  const ids = ['studio', 'emails', 'prospects', 'decisions', 'couts', 'veille', 'route', 'reglages'];
   let m = $('#menuPlus');
   if (m) { m.remove(); return; }
   m = document.createElement('div'); m.className = 'menu-compte'; m.id = 'menuPlus';

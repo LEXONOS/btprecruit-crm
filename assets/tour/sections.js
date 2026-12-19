@@ -252,101 +252,6 @@ action('mailModifier', (b, d) => {
 action('mailEnregistrer', (b, d) => { if (garde()) occupe(b, async () => { await envoyer({ op: 'email', id: Number(d.id), subject: $('#es' + d.id).value, body: $('#eb' + d.id).value }); toast('Email modifié.', 'ok'); recharger(); }); });
 action('mailRetour', async (b, d) => { if (!garde()) return; const txt = await dialogue({ titre: 'Ton retour sur cet email', texte: 'Il devient une règle que la rédactrice suivra pour les prochains.', saisie: 'Ce qu\'il faut changer', ok: 'Transmettre' }); if (txt) occupe(b, async () => { await envoyer({ op: 'email', id: Number(d.id), retour: txt }); toast('Retour noté.', 'ok'); }); });
 
-/* ── les appels (19 déc. 2026) : la tour prépare, Louis appelle au bon moment ── */
-// Du 4 au 24 nov., la tour n'a écrit qu'à des entreprises qui avaient déjà un site (les seules qui publient un email) :
-// aucune vente. Ici, les entreprises sans site d'abord, ce qu'il faut leur dire, un bouton pour appeler, un pour envoyer
-// l'aperçu sur WhatsApp, et le résultat en un geste (lib/appels.js).
-const VUES_APPELS = [['', 'À appeler'], ['rappels', 'Rappels'], ['en_cours', 'En cours'], ['faits', 'Historique']];
-const RAPPELS = [['2h', 'Dans 2 h'], ['demain_matin', 'Demain matin'], ['demain_aprem', 'Demain après-midi'], ['lundi', 'Lundi'], ['semaine', 'Dans une semaine']];
-const MOTIFS = [['pas besoin', 'Pas besoin'], ['trop cher', 'Trop cher'], ['a déjà quelqu\'un', 'A déjà quelqu\'un'], ['ne fait pas confiance', 'Pas confiance']];
-const NOTES_APPEL = { pas_repondu: 'Noté : pas répondu. Je te le remets demain, à l\'autre moment de la journée.', messagerie: 'Noté : message laissé. Rappel dans deux jours.', rappeler: 'Rappel noté.', interesse: 'Intéressé : on prépare son aperçu.', pas_interesse: 'Noté : pas intéressé. Il sort de la file.', ne_plus_appeler: 'Retiré de tout : plus d\'appel ni d\'email.', deja_site: 'Noté : il a déjà un site.', mauvais_numero: 'Noté : mauvais numéro.' };
-const virgule = (x) => String(x).replace('.', ',');
-function carteAppel(r) {
-  const badges = [];
-  if (r.chaud) badges.push('<span class="pastille alerte">Regarde son site</span>');
-  else if (r.interet >= 2) badges.push('<span class="pastille alerte">A regardé le paiement</span>');
-  else if (r.vues) badges.push('<span class="pastille attention">Aperçu ouvert' + (r.vues > 1 ? ' ' + r.vues + ' fois' : '') + '</span>');
-  if (r.rappel_le) badges.push('<span class="pastille ' + (r.rappel_du ? 'attention' : 'nu') + '">Rappel ' + esc(date(r.rappel_le)) + '</span>');
-  if (r.ouverture) badges.push('<span class="pastille ' + (r.ouverture.ouvert ? 'ok' : 'nu') + '">' + esc(r.ouverture.texte) + '</span>');
-  badges.push('<span class="pastille cobalt">' + esc(r.besoin) + '</span>');
-  const faits = [
-    r.note ? '<span>' + esc(virgule(r.note)) + ' sur 5, ' + esc(pluriel(r.avis, 'avis', 'avis')) + ' Google</span>' : '<span>Pas d\'avis Google</span>',
-    r.maps ? '<a href="' + esc(url(r.maps)) + '" target="_blank" rel="noopener noreferrer">Sa fiche Google</a>' : '',
-    r.site && url(r.site) ? '<a href="' + esc(url(r.site)) + '" target="_blank" rel="noopener noreferrer">Son site actuel</a>' : ''
-  ].filter(Boolean).join('');
-  let actions = r.tel ? '<a class="btn btn-primaire ap-appeler" href="tel:' + esc(r.tel) + '">' + ico('telephone') + 'Appeler le ' + esc(r.tel_lisible) + '</a>' : '';
-  if (r.apercu.url) {
-    if (r.whatsapp) actions += '<a class="btn btn-ok" href="' + esc(r.whatsapp) + '" target="_blank" rel="noopener noreferrer" data-act="appelEnvoye" data-id="' + r.id + '" data-canal="whatsapp">' + ico('message') + 'Envoyer sur WhatsApp</a>';
-    if (r.sms) actions += '<a class="btn btn-second" href="' + esc(r.sms) + '" data-act="appelEnvoye" data-id="' + r.id + '" data-canal="sms">Par SMS</a>';
-    if (r.email) actions += '<a class="btn btn-second" href="mailto:' + esc(r.email) + '?subject=' + encodeURIComponent('Le site de ' + r.nom) + '&body=' + encodeURIComponent(r.message || '') + '" data-act="appelEnvoye" data-id="' + r.id + '" data-canal="email">Par email</a>';
-    actions += '<a class="btn btn-second" href="' + esc(vueTour(r.apercu.url)) + '" target="_blank" rel="noopener noreferrer">' + ico('oeil') + 'Voir son aperçu</a>';
-  } else if (r.apercu.etat === 'fabrication') actions += '<span class="pastille attention">Aperçu en fabrication, quelques minutes</span>';
-  else actions += '<button class="btn btn-second" data-act="appelApercu" data-id="' + r.id + '">' + (r.apercu.etat === 'expire' ? 'Remettre son aperçu en ligne' : 'Préparer son aperçu') + '</button>';
-  const sc = r.script || { lignes: [], objections: [] };
-  const script = '<details class="ap-script"><summary>Quoi lui dire</summary><ol>' + sc.lignes.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ol>' +
-    (sc.objections.length ? '<h4>S\'il répond</h4><dl>' + sc.objections.map((o) => '<dt>' + esc(o.q) + '</dt><dd>' + esc(o.r) + '</dd>').join('') + '</dl>' : '') + '</details>';
-  const fin = ['opposition', 'pas_interesse', 'deja_site', 'mauvais_numero', 'injoignable'].indexOf(r.etat) >= 0 || ['stop', 'perdu', 'ecarte', 'client'].indexOf(r.statut) >= 0;
-  const res = fin ? '' : '<div class="ap-res" role="group" aria-label="Après l\'appel"><span class="ap-res-t">Après l\'appel</span>' +
-    '<button class="btn btn-second btn-petit" data-act="appelNoter" data-id="' + r.id + '" data-r="pas_repondu">Pas répondu</button>' +
-    '<button class="btn btn-second btn-petit" data-act="appelNoter" data-id="' + r.id + '" data-r="messagerie">Message laissé</button>' +
-    '<button class="btn btn-second btn-petit" data-act="appelOuvrir" data-cible="apr' + r.id + '">Rappeler…</button>' +
-    '<button class="btn btn-ok btn-petit" data-act="appelNoter" data-id="' + r.id + '" data-r="interesse">Intéressé</button>' +
-    '<button class="btn btn-second btn-petit" data-act="appelOuvrir" data-cible="apn' + r.id + '">Pas intéressé…</button>' +
-    '<button class="btn btn-discret btn-petit" data-act="appelOuvrir" data-cible="apa' + r.id + '">Autre…</button></div>' +
-    '<div class="ap-choix" id="apr' + r.id + '" hidden>' + RAPPELS.map((x) => '<button class="btn btn-second btn-petit" data-act="appelNoter" data-id="' + r.id + '" data-r="rappeler" data-quand="' + x[0] + '">' + esc(x[1]) + '</button>').join('') + '</div>' +
-    '<div class="ap-choix" id="apn' + r.id + '" hidden>' + MOTIFS.map((x) => '<button class="btn btn-second btn-petit" data-act="appelNoter" data-id="' + r.id + '" data-r="pas_interesse" data-motif="' + esc(x[0]) + '">' + esc(x[1]) + '</button>').join('') +
-    '<button class="btn btn-second btn-petit" data-act="appelNoter" data-id="' + r.id + '" data-r="rappeler" data-quand="mois">Pas maintenant : dans un mois</button></div>' +
-    '<div class="ap-choix" id="apa' + r.id + '" hidden><button class="btn btn-second btn-petit" data-act="appelNoter" data-id="' + r.id + '" data-r="deja_site">Il a déjà un site</button>' +
-    '<button class="btn btn-second btn-petit" data-act="appelNoter" data-id="' + r.id + '" data-r="mauvais_numero">Mauvais numéro</button>' +
-    '<button class="btn btn-danger btn-petit" data-act="appelOpposition" data-id="' + r.id + '">Ne veut plus être appelé</button></div>';
-  const hist = (r.historique || []).length ? '<div class="ap-hist">' + r.historique.map((x) => esc(date(x.le)) + ' : ' + esc(x.r) + (x.m ? ' (' + esc(x.m) + ')' : '')).join(' · ') + '</div>' : '';
-  return '<article class="carte ap-carte' + (r.chaud || r.interet >= 2 ? ' chaud' : '') + '" id="ap' + r.id + '"><div class="ap-tete"><div class="ap-nom"><b>' + esc(r.nom) + '</b><small>' + esc([r.metier, r.commune].filter(Boolean).join(', ')) + '</small></div><div class="ap-badges">' + badges.join('') + '</div></div>' +
-    '<p class="ap-pourquoi">' + esc(r.pourquoi) + '</p><div class="ap-faits">' + faits + '</div><div class="ap-actions">' + actions + '</div>' + script + res + hist + '</article>';
-}
-const appels = {
-  titre: 'Appels', icone: 'appels', vivante: false, chaud: true,
-  compte: () => (k().appels_maintenant || 0),
-  async charger(p) { return demo() ? { rows: [], compteurs: {} } : lireApi('appels', { vue: p.vue || 'a_appeler' }); },
-  rendre(p, d) {
-    const c = (d && d.compteurs) || {};
-    let h = tete('Appels', 'Les entreprises sans site d\'abord. Appelle, envoie l\'aperçu sur WhatsApp, note le résultat en un geste : la tour s\'occupe du reste et te prévient par email dès qu\'un prospect regarde son site.');
-    if (d && d.erreur) return h + vide('La liste ne charge pas', d.erreur);
-    h += '<div class="grille g4 ap-chiffres"><div class="carte">' + chiffre('À appeler', nb(c.a_appeler), c.chauds ? pluriel(c.chauds, 'regarde', 'regardent') + (c.chauds > 1 ? ' leur site' : ' son site') + ' en ce moment' : 'les meilleurs en premier') + '</div><div class="carte">' + chiffre('Rappels', nb(c.rappels), c.rappels_dus ? nb(c.rappels_dus) + ' à faire maintenant' : 'prévus') + '</div><div class="carte">' + chiffre('En cours', nb(c.en_cours), 'intéressés ou aperçu envoyé') + '</div><div class="carte">' + chiffre('Appels aujourd\'hui', nb(c.appels_jour)) + '</div></div>';
-    h += '<div class="ap-alertes">' + (d && d.alertes ? 'Alertes et point du matin envoyés à <b>' + esc(d.alertes) + '</b>' : '<b>Aucune adresse pour les alertes :</b> tu ne sauras pas quand un prospect regarde son site') + ' <button class="btn btn-discret btn-petit" data-act="appelAlertes" data-v="' + esc((d && d.alertes) || '') + '">' + (d && d.alertes ? 'Changer' : 'Ajouter mon email') + '</button></div>';
-    h += filtres(VUES_APPELS, p.vue, 'vue', { '': c.a_appeler, rappels: c.rappels, en_cours: c.en_cours });
-    const rows = (d && d.rows) || [];
-    if (!rows.length) return h + vide({ rappels: 'Aucun rappel prévu', en_cours: 'Personne en cours', faits: 'Aucun appel noté pour l\'instant' }[p.vue] || 'Personne à appeler pour l\'instant', p.vue ? 'Ils arrivent ici au fil des appels.' : 'Les chasseurs trouvent les entreprises sans site, elles arrivent ici.');
-    return h + '<div class="ap-liste">' + rows.map(carteAppel).join('') + '</div>';
-  }
-};
-action('appelOuvrir', (b, d) => { const el = $('#' + d.cible); if (!el) return; const ouvert = el.hidden; el.parentElement.querySelectorAll('.ap-choix').forEach((x) => { x.hidden = true; }); el.hidden = !ouvert; });
-action('appelNoter', (b, d) => { if (garde()) occupe(b, async () => {
-  const r = await envoyer({ op: 'appel_noter', id: Number(d.id), resultat: d.r, quand: d.quand || undefined, motif: d.motif || undefined });
-  if (r.erreur) throw new Error(r.erreur);
-  toast((NOTES_APPEL[d.r] || 'Noté.') + (r.apercu && r.apercu.message ? ' ' + r.apercu.message.charAt(0).toUpperCase() + r.apercu.message.slice(1) + '.' : ''), 'ok');
-  recharger(); rafraichir();
-  if (r.apercu && r.apercu.etat === 'demande') { await lancerCycle(null, 'demo'); recharger(); }
-}); });
-action('appelEnvoye', (b, d) => { if (!garde()) return; envoyer({ op: 'appel_noter', id: Number(d.id), resultat: 'envoye', canal: d.canal }).then((r) => { if (r && r.erreur) throw new Error(r.erreur); toast('Noté : aperçu envoyé (' + d.canal + '). Je te le remets dans deux jours pour avoir son avis.', 'ok'); setTimeout(recharger, 800); }).catch((e) => toast(e.message, 'err')); });
-action('appelApercu', (b, d) => { if (garde()) occupe(b, async () => {
-  const r = await envoyer({ op: 'appel_apercu', id: Number(d.id) });
-  if (r.erreur) throw new Error(r.erreur);
-  toast(r.etat === 'pret' ? 'Son aperçu est déjà prêt.' : (r.message ? r.message.charAt(0).toUpperCase() + r.message.slice(1) + '.' : 'C\'est parti.'), 'ok');
-  recharger();
-  if (r.etat === 'demande') { await lancerCycle(null, 'demo'); recharger(); }
-}); });
-action('appelOpposition', async (b, d) => {
-  if (!garde()) return;
-  if (!(await dialogue({ titre: 'Il ne veut plus être appelé ?', texte: 'Il sort de la file et ne recevra plus rien de Novalemo, ni appel ni email.', ok: 'Le retirer de tout', danger: true }))) return;
-  occupe(b, async () => { const r = await envoyer({ op: 'appel_noter', id: Number(d.id), resultat: 'ne_plus_appeler' }); if (r.erreur) throw new Error(r.erreur); toast(NOTES_APPEL.ne_plus_appeler, 'ok'); recharger(); rafraichir(); });
-});
-action('appelAlertes', async (b, d) => {
-  if (!garde()) return;
-  const e = await dialogue({ titre: 'Où t\'envoyer les alertes ?', texte: 'Un email dès qu\'un prospect regarde son site, et le point des appels chaque matin des jours ouvrés.' + (d.v ? ' Aujourd\'hui : ' + d.v + '.' : ''), saisie: 'Ton adresse email', ok: 'Enregistrer' });
-  if (e === null) return;
-  occupe(b, async () => { const r = await envoyer({ op: 'appel_alertes', email: e }); if (r.erreur) throw new Error(r.erreur); toast('Les alertes partent à ' + r.email + '.', 'ok'); recharger(); });
-});
-
 /* ── les prospects ── */
 const ST_LEADS = [['', 'Tous'], ['a_contacter', LEADS.a_contacter], ['brouillon', LEADS.brouillon], ['contacte', LEADS.contacte], ['relance', LEADS.relance], ['interesse', LEADS.interesse], ['client', LEADS.client], ['a_appeler', LEADS.a_appeler], ['sans_contact', LEADS.sans_contact], ['ecarte', LEADS.ecarte]];
 const prospects = {
@@ -450,4 +355,4 @@ const veille = {
   }
 };
 
-export const SECTIONS = { tableau: tableau, appels: appels, ventes: ventes, reponses: reponses, emails: emails, prospects: prospects, equipe: equipe, decisions: decisionsS, couts: couts, veille: veille };
+export const SECTIONS = { tableau: tableau, ventes: ventes, reponses: reponses, emails: emails, prospects: prospects, equipe: equipe, decisions: decisionsS, couts: couts, veille: veille };

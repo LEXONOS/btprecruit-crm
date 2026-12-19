@@ -7,21 +7,22 @@ Une entreprise entièrement faite d'agents IA, organisée comme une vraie socié
 
 Derrière une porte : le mot de passe de Louis.
 
-## Depuis le 19 décembre 2026 : les appels remplacent les emails (Novalemo)
+## Depuis le 19 décembre 2026 : Novalemo tourne sans humain (mission 1)
 
-Le bilan, du 4 novembre au 18 décembre : 1 267 entreprises trouvées en Martinique, 110 aperçus, 51 entreprises contactées par email (150 emails), 11 aperçus ouverts, 5 réponses humaines toutes négatives, aucune vente, environ 100 $ d'IA. La raison principale : la tour ne prospectait que par email, et une entreprise sans site ne publie presque jamais d'adresse. Les 51 contactées avaient donc toutes déjà un site (45 adresses lues dessus) ; les vraies cibles, 369 entreprises sans site ou avec juste un Facebook, toutes avec un téléphone, attendaient « à appeler ». Et l'alerte « il a ouvert son aperçu, c'est le moment de l'appeler » restait dans la base (une note, ni email ni bulle) : 11 alertes jamais vues. Ce qui change :
+Le bilan, du 4 novembre au 18 décembre : 1 267 entreprises trouvées en Martinique, 110 aperçus, 51 entreprises contactées par email (150 emails), 11 aperçus ouverts, 5 réponses humaines toutes négatives, aucune vente, environ 100 $ d'IA (dont 23 $ pour Miranda sur le modèle le plus cher). La raison principale : une entreprise sans site ne publie presque jamais d'adresse email, donc les 51 contactées avaient toutes déjà un site. Les vraies cibles, les entreprises sans site ou avec juste un Facebook, ont un téléphone, et la plupart un portable.
 
-- **La page Appels** (`lib/appels.js`, Gestion, Appels, dans la barre du bas sur téléphone) : la file classée par le code (le besoin : pas de site, juste les réseaux, site en panne ; la vie de l'entreprise : ses avis Google ; un portable pour WhatsApp ; les métiers qui signent ; la chaleur : aperçu ouvert, paiement regardé). Écartés : les lieux qui ne sont pas des entreprises (un « point de vue » trouvé en cherchant des paysagistes), les sites corrects, les prospects déjà relancés trois fois par email sans rien dire (sauf s'ils ont ouvert leur aperçu), les STOP. Quatre vues : À appeler, Rappels, En cours, Historique.
-- **La fiche d'appel**, écrite par le code (zéro IA) : pourquoi l'appeler, ses horaires du jour (« Fermé, ouvre lundi à 8 h »), quoi dire (son nom, ses avis s'ils sont bons, « je peux vous préparer une page » ou « je vous ai préparé » selon que l'aperçu existe, le prix de la grille), les réponses aux objections, et la phrase qui lui laisse le droit de s'opposer. Boutons : Appeler, Envoyer sur WhatsApp (depuis le téléphone de Louis, après son accord pendant l'appel ; seulement avec un portable et un aperçu prêt), SMS, email, Voir son aperçu (`?tour=1`).
-- **Le résultat en un geste** : pas répondu (rappel le jour ouvré suivant, à l'autre moment de la journée ; injoignable au troisième), message laissé (deux jours ouvrés), rappeler (dans 2 h, demain matin ou après-midi, lundi, dans une semaine, dans un mois), intéressé (l'aperçu se prépare tout de suite), pas intéressé (avec le motif), il a déjà un site, mauvais numéro, ne veut plus être appelé (STOP partout, son adresse ne reçoit plus rien). Aperçu envoyé : rappel deux jours ouvrés plus tard pour avoir son avis. Les emails qui l'attendaient sont annulés.
-- **L'aperçu à la demande** : en ligne, il est là ; expiré, il revient au même lien ; sinon Noé le fabrique au prochain passage (ou tout de suite depuis la page), même fabrication coupée : seulement les aperçus demandés (`lib/runtime.js`, `lib/jobs/demo.js`).
-- **L'alerte** : un prospect regarde son site, regarde le paiement ou demande des retouches, un email part chez Louis (une fois par jour et par geste, noté seulement une fois parti), et sa fiche passe en tête avec « Regarde son site ». L'adresse se règle en haut de la page Appels (`hq_config.appels`, ou `HQ_LOUIS_EMAIL`).
-- **Le point du matin** : les jours ouvrés à partir de 7 h 30, un email avec les appels à passer, les rappels et ceux qui ont regardé leur site.
-- **La prospection par email coupée** (`budget.email_prospection`, migration 22) : Chloé et Yanis n'écrivent plus, les emails qui attendaient sont annulés avec leur raison. Rallumable dans Coûts et budget.
-- **Les rebonds** : « relay access denied » (code 454) compte comme définitif, et un rebond « temporaire » qui revient aussi (un prospect avait reçu trois relances sur une adresse morte).
-- Le cadre : depuis le 11 août 2026, appeler un professionnel reste permis s'il peut s'y opposer (CNIL) ; WhatsApp ne s'écrit qu'avec son accord.
+La règle de Louis : tout est automatique, il n'intervient pas, et l'IA ne coûte pas plus de 30 € par mois. Ce qui change :
 
-Essai : `node test/appels.js`.
+- **La prospection par email coupée** (`budget.email_prospection`, migration 22) : Chloé et Yanis n'écrivent plus, et les emails qui attendaient la validation de Louis sont annulés avec leur raison. Une note le dit dans la tour, sans rien à faire. Rallumable dans Coûts et budget.
+- **La cible** (`lib/cible.js`, zéro IA) : qui peut recevoir un SMS de Novalemo, dans quel ordre, et qui jamais. Gardés : les entreprises de la zone avec un portable publié, sans site, avec juste les réseaux, ou un site en panne, vide ou en construction. En tête : celles qui ont regardé leur aperçu, puis le besoin, les avis Google, la note, les métiers qui signent. Écartés : les fixes, les lieux qui ne sont pas des entreprises, les sites corrects ou seulement datés, les prospects déjà relancés ou qui ont répondu, les STOP, un refus de SMS, un SMS déjà parti. Sur les vrais prospects : 207 entreprises, dont 135 sans aucun site et 43 avec au moins 10 avis.
+- **L'aperçu à la demande** (`cible.demander`) : en ligne, il est là ; expiré, il revient au même lien ; sinon Noé le fabrique au prochain passage, même fabrication coupée, pour les entreprises qu'on va vraiment contacter et personne d'autre (`lib/runtime.js`, `lib/jobs/demo.js`).
+- **Les rebonds** : « relay access denied » (code 454) compte comme définitif, et un rebond « temporaire » qui revient aussi.
+- **Le plafond d'IA** reste celui de la garde (`lib/garde.js`) : 25 $ par mois et 1 $ par jour, comptés appel par appel.
+- Le cadre (CNIL) : un professionnel peut être prospecté par voie électronique s'il en est informé et peut s'y opposer, à propos de son métier ; un particulier doit avoir dit oui avant. D'où : des entreprises seulement, et jamais de nouveau message après un stop.
+
+La suite : des sites fabriqués sans IA (mission 2), puis le canal SMS (mission 3), puis un seul test chiffré avec une règle d'arrêt (mission 4).
+
+Essai : `node test/cible.js`.
 
 ## Depuis le 18 décembre 2026 (fin de nuit) : Apolline, la pilote automatique de la Bourse
 
