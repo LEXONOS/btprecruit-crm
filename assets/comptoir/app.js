@@ -235,7 +235,7 @@
       '<aside class="equipe-carte"><h3>L\'équipe</h3><ol class="equipe-liste">' + S.d.etapes.map((e) => {
         const a = S.d.equipe[e.agent];
         return '<li class="' + (e.bientot ? 'bientot' : '') + '"><span class="avatar" style="--c:' + esc(a.couleur) + '">' + esc(a.prenom[0]) + '</span><span><strong>' + esc(a.prenom) + '</strong> <span class="doux">' + esc(a.metier) + '</span><br><span class="petit">' + esc(e.fait) + '</span></span>' + (e.bientot ? '<span class="pill contour">Mission suivante</span>' : '') + '</li>';
-      }).join('') + '</ol></aside></div>';
+      }).join('') + '</ol></aside>' + blocTrio() + '</div>';
   }
   function vignettesDepot() { return S.photos.map((p, i) => '<span class="vignette-depot"><img src="' + esc(p.url) + '" alt=""><button type="button" data-action="retirer-photo" data-i="' + i + '" aria-label="Retirer cette photo">×</button></span>').join(''); }
   function ajouterFichiers(liste) {
@@ -292,6 +292,43 @@
     } catch (e) { S.creation = false; majDetail(); toast(e.message, 'ko'); }
   }
 
+  /* ── les trois maisons : un petit prix, un classique, un premium, côte à côte ── */
+  const GAMME_NOM = { petit: 'Petit prix', classique: 'Classique', premium: 'Premium' };
+  function blocTrio() {
+    const t = S.trio;
+    if (t === undefined) { chargerTrio(); return '<section class="trio" id="trio"><div class="chargement">Chargement…</div></section>'; }
+    let h = '<section class="trio" id="trio" aria-labelledby="trio-titre"><p class="surtitre">Ou trois maisons pour démarrer</p><h2 id="trio-titre">Un petit prix, un classique, un premium : compare, puis lance.</h2>' +
+      '<p class="doux sous">Margaux choisit trois secteurs qui marchent à leur niveau de prix ; Nils y trouve les vraies fiches du catalogue de ton fournisseur ; la tour les chiffre et les classe. Deux appels à Claude (quelques centimes sur ta clé), rien n\'est acheté.</p>' +
+      '<form data-form="trio" class="trio-form" novalidate><label class="champ"><span>Un thème <em>facultatif</em></span><input name="theme" type="text" maxlength="120" autocomplete="off" placeholder="Ex. la maison, le sport, les animaux, le bureau" value="' + esc((t && t.theme) || '') + '"></label>' +
+      '<label class="champ"><span>Consignes <em>facultatif</em></span><input name="consignes" type="text" maxlength="600" autocomplete="off" placeholder="Ex. rien d\'encombrant, pas de saisonnier" value="' + esc((t && t.consignes) || '') + '"></label>' +
+      '<button class="btn" type="submit"' + (S.trioEnCours ? ' disabled' : '') + '>' + (S.trioEnCours ? 'Margaux et Nils cherchent…' : t ? 'Trois autres maisons' : 'Proposer trois maisons') + '</button></form>';
+    if (S.trioEnCours) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Margaux</strong> choisit les secteurs, <strong>Nils</strong> cherche leurs produits chez le fournisseur : une minute environ.</p></div>';
+    if (t && (t.maisons || []).length) h += '<div class="trio-grille">' + t.maisons.map(carteTrio).join('') + '</div>' +
+      '<p class="petit doux">Proposées le ' + esc(new Date(t.le).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' })) + (t.cout ? ' (' + usd(t.cout) + ')' : '') + '. Les chiffres sont ceux du catalogue, port estimé. Le score sur 100 additionne la marge, la tenue en pub payante, la popularité chez les autres vendeurs et le stock.</p>';
+    return h + '</section>';
+  }
+  function carteTrio(m) {
+    const ch = m.chiffres || {}, ps = m.produits || [];
+    return '<article class="trio-maison"><div class="trio-tete"><span class="pill contour">' + esc(GAMME_NOM[m.gamme] || m.gamme) + '</span><h3>' + esc(m.secteur) + '</h3><p>' + esc(m.angle) + '</p></div>' +
+      (ps.length ? '<dl class="trio-chiffres"><div><dt>Prix moyen</dt><dd>' + eur(ch.prix_moyen) + '</dd></div><div><dt>Marge moyenne</dt><dd>' + eur(ch.marge_moyenne) + '</dd></div><div><dt>Pub payante</dt><dd>' + ch.rentables + ' sur ' + ps.length + '</dd></div></dl>' +
+        '<ul class="trio-produits">' + ps.map((p) => '<li title="' + esc(p.nom) + '"><img src="' + esc(p.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer"><span class="trio-nom">' + esc(p.nom_fr || p.nom) + '</span><span class="trio-prix">' + eur(p.chiffres.prix) + '</span><span class="trio-marge">marge ' + eur(p.chiffres.marge) + '</span><span class="petit doux" title="Marge ' + p.score.marge + ', pub ' + p.score.pub + ', popularité ' + p.score.popularite + ', stock ' + p.score.stock + (p.score.port ? ', port offert ' + p.score.port : '') + '">Score ' + p.score.total + ' sur 100</span></li>').join('') + '</ul>'
+        : '<p class="petit doux">Le catalogue du fournisseur n\'a rien rendu pour ce secteur dans cette gamme.</p>') +
+      '<p class="petit">' + esc(m.pourquoi) + '</p>' + (m.a_eviter ? '<p class="petit rouge-texte">' + esc(m.a_eviter) + '</p>' : '') +
+      (m.maison_id ? '<a class="btn fantome" href="#/b/' + m.maison_id + '">Ouvrir la maison</a>' : ps.length ? '<button type="button" class="btn noir" data-action="trio-lancer" data-gamme="' + esc(m.gamme) + '" data-secteur="' + esc(m.secteur) + '">Lancer cette maison</button>' : '') + '</article>';
+  }
+  async function chargerTrio() {
+    if (S.trioCharge) return;
+    S.trioCharge = true;
+    try { const r = await lire('trio'); S.trio = r.trio || null; } catch (e) { S.trio = null; }
+    const z = $('#trio'); if (z) z.outerHTML = blocTrio();
+  }
+  async function proposerTrio(form) {
+    if (S.trioEnCours) return;
+    S.trioEnCours = true; const z0 = $('#trio'); if (z0) z0.outerHTML = blocTrio();
+    try { const r = await agir('trio_proposer', { theme: form.theme.value.trim(), consignes: form.consignes.value.trim() }); S.trio = r.trio; toast('Trois maisons proposées (' + usd(r.cout) + ')', 'ok'); }
+    catch (e) { toast(e.message, 'ko'); }
+    S.trioEnCours = false; const z = $('#trio'); if (z) z.outerHTML = blocTrio();
+  }
   async function creerMaison(form) {
     if (S.creation) return;
     const secteur = form.secteur.value.trim(), gamme = (form.querySelector('input[name="gamme"]:checked') || {}).value || 'classique', notes = form.notes.value.trim();
@@ -1856,6 +1893,7 @@
       '<div class="prod-corps"><h3 class="prod-nom" data-nom title="' + esc(p.nom) + '">' + esc(nom) + '</h3>' +
       (e ? '<dl class="prod-chiffres"><div><dt>Coût rendu</dt><dd>' + (e.port_estime ? '≈ ' : '') + eur(e.rendu) + '</dd></div><div><dt>À vendre</dt><dd>' + prixCourt(e.prix) + '</dd></div><div class="marge"><dt>Marge</dt><dd>' + eur(e.marge) + '</dd></div></dl>' +
         '<p class="prod-pied"><span class="point ' + v[0] + '" aria-hidden="true"></span><span>' + v[1] + '</span></p>' : '<p class="doux petit">Prix à relire sur la fiche.</p>') +
+      (p.interdit ? '<p class="petit rouge-texte">À éviter : c\'est ' + esc(p.interdit) + '.</p>' : '') +
       (p.listes != null ? '<p class="prod-meta doux" title="Nombre de boutiques qui ont ajouté ce produit chez le fournisseur, et pièces en stock">' + (p.listes > 0 ? nombre(p.listes) + (p.listes > 1 ? ' boutiques' : ' boutique') : 'Pas encore vendu ailleurs') + (p.stock ? ', ' + nombre(p.stock) + ' en stock' : '') + '</p>' : '') + '</div></article>';
   }
   function rendreCatalogue(erreur) {
@@ -2000,6 +2038,7 @@
     }
     if (t === 'creer') return creer(f);
     if (t === 'maison') return creerMaison(f);
+    if (t === 'trio') return proposerTrio(f);
     if (t === 'vendeur') return enregistrerVendeur(f);
     if (t === 'stripe') {
       try { const r = await agir('cle_stripe', { cle: f.cle.value }); S.d.stripe = r.stripe; toast('Stripe branché (' + (r.stripe.mode === 'test' ? 'mode test' : 'mode réel') + ')', 'ok'); majCoquille(); rendreVue(); }
@@ -2259,6 +2298,13 @@
     if (act === 'deconnexion') { try { await agir('deconnexion'); } catch (x) { /* déjà sortie */ } arreterPompe(); S.etat = { connecte: false }; S.d = null; location.hash = ''; rendre(); return; }
     if (act === 'retirer-photo') { const i = Number(a.dataset.i); const p = S.photos.splice(i, 1)[0]; if (p) URL.revokeObjectURL(p.url); $('[data-vignettes]').innerHTML = vignettesDepot(); return; }
     if (act === 'recharger') { S.apercu.signature = null; majApercu(true); return; }
+    if (act === 'trio-lancer') {
+      if (!(await confirmer('Lancer la maison « ' + a.dataset.secteur + ' » ?', 'Nils compose son assortiment en partant de ces produits, puis tu valides ceux que tu gardes. Quelques centimes sur ta clé Claude ; rien n\'est acheté.', 'Lancer'))) return;
+      a.disabled = true;
+      try { const r = await agir('trio_lancer', { gamme: a.dataset.gamme }); S.trio = undefined; S.trioCharge = false; S.onglet = 'maison'; await charger(); majCoquille(); location.hash = '#/b/' + r.boutique.id; }
+      catch (x) { a.disabled = false; toast(x.message, 'ko'); }
+      return;
+    }
     if (act === 'annuler-edition') { S.sale = false; majPanneau(); return; }
     if (act === 'sauver-textes') return enregistrerTextes();
     if (act === 'sauver-produit') return enregistrerProduit();

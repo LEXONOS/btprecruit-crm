@@ -1611,3 +1611,27 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .maison-produit .vignette img { width: 100%; height: 100%; object-fit: cover; }
 .maison-produit .carte-infos { display: grid; gap: 4px; min-width: 0; }
 .maison-produit .carte-pied { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* les trois maisons : un petit prix, un classique, un premium, côte à côte */
+.trio { margin-top: 34px; padding-top: 28px; border-top: 1px solid var(--ligne); display: grid; gap: 12px; }
+.nouvelle > .trio { grid-column: 1 / -1; margin-top: 8px; }
+.trio-prix { font-size: 13px; font-weight: 640; }
+.trio-marge { font-size: 12px; color: var(--vert); }
+.trio h2 { font-size: 22px; font-weight: 660; letter-spacing: -.02em; }
+.trio-form { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 12px; align-items: end; }
+@media (max-width: 760px) { .trio-form { grid-template-columns: 1fr; } }
+.trio-grille { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; align-items: start; }
+@media (max-width: 1100px) { .trio-grille { grid-template-columns: 1fr; } }
+.trio-maison { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--ligne); border-radius: 14px; background: var(--surface); }
+.trio-tete { display: grid; gap: 6px; justify-items: start; }
+.trio-tete h3 { font-size: 16.5px; line-height: 1.3; letter-spacing: -.01em; }
+.trio-tete p { font-size: 13.5px; color: var(--encre-2); }
+.trio-chiffres { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 10px 0; border-block: 1px solid var(--ligne); }
+.trio-chiffres div { display: grid; gap: 2px; }
+.trio-chiffres dt { font-size: 11px; color: var(--doux); }
+.trio-chiffres dd { margin: 0; font-size: 14px; font-weight: 640; }
+.trio-produits { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.trio-produits li { display: grid; gap: 3px; align-content: start; min-width: 0; }
+.trio-produits img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 10px; background: var(--plaque); }
+.trio-nom { font-size: 12.5px; font-weight: 560; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.trio-maison .btn { justify-self: start; }

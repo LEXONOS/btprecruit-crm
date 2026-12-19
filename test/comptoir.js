@@ -164,6 +164,14 @@ function sortieDe(outil, prompt) {
     { pid: 'PM0002', nom_fr: 'Cheminée murale', role: 'premium', famille: 'poeles', potentiel: 71, pourquoi: 'Le haut de gamme de la maison.' },
     { pid: 'PM0004', nom_fr: 'Pare-feu en verre', role: 'nimporte', famille: 'inconnue', potentiel: 150, pourquoi: 'Rassure les parents.' }
   ], ecartes: [{ pid: 'PM0005', raison: 'Contient du combustible.' }, { pid: 'ZZ', raison: 'inconnu' }] };
+  // les trois maisons de Margaux : une par gamme, plus une en double et une gamme inconnue (le code les écarte)
+  if (outil === 'trois_maisons') return { maisons: [
+    { gamme: 'premium', secteur: 'Cheminées au bioéthanol de salon', angle: 'Le feu comme un meuble.', public: 'Les propriétaires d\'appartement.', pourquoi: 'L\'hiver arrive ; pas de conduit à créer.', requetes_en: ['premium bioethanol fireplace', 'x'], a_eviter: 'Colis lourds.' },
+    { gamme: 'petit', secteur: 'Accessoires du coin du feu', angle: 'Les petits objets qui rendent le feu simple.', public: 'Ceux qui ont déjà un feu.', pourquoi: 'Petits prix, gros volumes.', requetes_en: ['fireplace accessory'] },
+    { gamme: 'classique', secteur: 'Poêles de table au bioéthanol', angle: 'La flamme sur la table.', public: 'Les jeunes couples.', pourquoi: 'Très vendu, se montre en vidéo.', requetes_en: ['bioethanol fireplace', 'tabletop fireplace'] },
+    { gamme: 'classique', secteur: 'Doublon', angle: 'x', public: 'x', pourquoi: 'x', requetes_en: ['double'] },
+    { gamme: 'luxe', secteur: 'Inconnue', angle: 'x', public: 'x', pourquoi: 'x', requetes_en: ['x'] }
+  ] };
   if (outil === 'accueil_maison') return { meta_titre: 'Ardenta, le feu sans conduit', meta_description: 'Poêles et cheminées au bioéthanol, choisis un par un.', hero: { titre: 'Le feu, sans conduit ni travaux', texte: 'Des poêles au bioéthanol choisis un par un. Livrés en 30 jours ouvrés.' },
     collections: [{ cle: 'poeles', nom: 'Les poêles', texte: 'Posés sur une table ou au mur.' }, { cle: 'inventee', nom: 'Inventée', texte: 'x' }], histoire: { titre: 'Pourquoi Ardenta', texte: 'Un feu chez soi sans conduit ni travaux.\n\nNous choisissons chaque produit pour sa sûreté.' },
     engagements: [{ titre: 'Livraison suivie', texte: 'Livré en 2 jours partout.' }, { titre: 'Retours', texte: '14 jours pour changer d\'avis.' }, { titre: 'Des produits choisis', texte: 'Chaque produit est testé avant d\'entrer.' }],
@@ -4839,13 +4847,13 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     let m13 = await db.one('hq_boutiques', { eq: { id: mid } });
     const a13 = m13.dossier.assortiment;
     egal([CJX.listes.length, CJX.listes.map((q) => q.keyWord).join('|'), CJX.listes.every((q) => q.startSellPrice === '8' && q.endSellPrice === '35'), a13.candidats],
-      [2, 'bioethanol fireplace|fireplace accessory', true, 5], 'deux recherches chez le fournisseur, dans la gamme ; la fiche à 420 $ n\'entre pas');
+      [2, 'bioethanol fireplace|fireplace accessory', true, 4], 'deux recherches chez le fournisseur, dans la gamme ; la fiche à 420 $ n\'entre pas, le combustible est écarté par le code avant Claude');
     egal([a13.produits.map((x) => x.pid).join(','), a13.produits.map((x) => x.potentiel).join(','), a13.produits[0].role, a13.produits[0].collection, a13.produits.find((x) => x.pid === 'PM0001').risques],
       ['PM0004,PM0001,PM0002,PM0003', '100,88,71,40', 'complement', 'accessoires', 'Verre fragile au transport.'], 'classés par potentiel (borné à 100) ; doublon et fiche inventée écartés ; un rôle inconnu devient un complément, rangé dans la famille où la fiche a été trouvée');
     const e13 = a13.produits.find((x) => x.pid === 'PM0001').chiffres;
     vrai(e13.rendu > 0 && e13.prix > e13.rendu && e13.marge > 0 && e13.port_estime === true && /^(rentable|serre|difficile|perte)$/.test(e13.pub), 'les chiffres de chaque produit viennent du code (coût rendu, prix conseillé, marge, verdict pub)');
-    egal([a13.ecartes.map((x) => x.pid).join(','), a13.collections.map((x) => x.cle).join(','), m13.chaine.assortiment.etat, !!m13.chaine.assortiment.attente_jusqu, r.d.boutique.maison.assortiment.produits.length],
-      ['PM0005', 'poeles,accessoires', 'attente', true, 4], 'les écartés (avec leur raison) ; les collections ; la mission attend la validation de Mona');
+    egal([a13.ecartes.map((x) => x.pid + ':' + x.raison).join(','), a13.collections.map((x) => x.cle).join(','), m13.chaine.assortiment.etat, !!m13.chaine.assortiment.attente_jusqu, r.d.boutique.maison.assortiment.produits.length],
+      ['PM0005:C\'est un combustible.', 'poeles,accessoires', 'attente', true, 4], 'les écartés (avec leur raison) ; les collections ; la mission attend la validation de Mona');
     r = await api('POST', { op: 'avancer', id: mid });
     egal([r.d.avance, CJX.listes.length], [false, 2], 'tant que Mona n\'a pas validé, rien ne se refait');
     // Mona coche trois produits
@@ -4979,6 +4987,34 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     r = await api('POST', { op: 'maison_photos', id: mid });
     egal([r.code, r.d.demandes, (await db.select('hq_boutiques', { eq: { maison_id: mid } })).filter((x) => (x.studio_photo || {}).etat === 'demande').length], [200, 3, 3], 'trois studios demandés, partis un à un au passage régulier');
     for (const x of await db.select('hq_boutiques', { eq: { maison_id: mid } })) await db.update('hq_boutiques', { studio_photo: null }, { eq: { id: x.id } });
+
+    /* 13 bis. Les trois maisons : un petit prix, un classique, un premium, chacun avec les vraies fiches de sa gamme */
+    CJX.maison = fiches13.concat([{ id: 'PM0007', nameEn: 'Premium Bioethanol Fireplace Floor Standing', sku: 'CJM7', bigImage: 'https://cf.cjdropshipping.com/m/m7.jpg', sellPrice: '89.00', listedNum: 35, warehouseInventoryNum: 40 }]);
+    IMAGES['https://cf.cjdropshipping.com/m/m7.jpg'] = png(1200, 1200, 'maison7');
+    r = await api('GET', { op: 'trio' });
+    egal([r.code, r.d.trio, r.d.cj], [200, null, true], 'pas encore de proposition');
+    CJX.listes = [];
+    const avantTrio = CLAUDE.appels.length;
+    r = await api('POST', { op: 'trio_proposer', theme: 'le feu à la maison', consignes: 'rien d\'encombrant' });
+    const t13 = r.d.trio;
+    egal([r.code, t13.maisons.map((x) => x.gamme).join(','), t13.maisons.map((x) => x.secteur).join('|'), CLAUDE.appels.length - avantTrio, /le feu à la maison/.test(CLAUDE.appels[avantTrio].prompt) && /rien d'encombrant/.test(CLAUDE.appels[avantTrio].prompt)],
+      [200, 'petit,classique,premium', 'Accessoires du coin du feu|Poêles de table au bioéthanol|Cheminées au bioéthanol de salon', 2, true], 'trois maisons, une par gamme, dans l\'ordre (le doublon et la gamme inconnue tombent) ; le thème et les consignes vont à Margaux ; un appel pour les noms en français');
+    const [tp, tc, tq] = t13.maisons;
+    egal([tp.produits.map((x) => x.pid).sort().join(','), tc.produits.map((x) => x.pid).sort().join(','), tq.produits.map((x) => x.pid).join(','), CJX.listes.every((q) => ({ 'fireplace accessory': '0.5', 'bioethanol fireplace': '8', 'tabletop fireplace': '8', 'premium bioethanol fireplace': '35' })[q.keyWord] === (q.startSellPrice || '0.5'))],
+      ['', 'PM0001,PM0002', 'PM0007', true], 'chaque maison cherche dans sa gamme de prix : rien sous 8 $ pour le petit prix (l\'allume-feu en coûte 9,50), le poêle à 420 $ n\'entre nulle part');
+    egal(tp.chiffres.prix_moyen, null, 'une maison sans produit n\'a pas de chiffres');
+    const s13 = tc.produits[0].score;
+    egal([s13.total, s13.marge + s13.pub + s13.popularite + s13.stock + s13.port, tc.produits.every((p, k, l) => !k || l[k - 1].score.total >= p.score.total), /^Produit \d+$/.test(tc.produits[0].nom_fr), tc.chiffres.prix_moyen > 0],
+      [s13.total, s13.total, true, true, true], 'le score est la somme de ses points, montrés ; classés par score ; les noms en français ; les chiffres de la maison');
+    r = await api('GET', { op: 'trio' });
+    egal(r.d.trio.maisons.length, 3, 'la proposition est gardée');
+    egal((await api('POST', { op: 'trio_lancer', gamme: 'luxe' })).code, 409, 'une gamme qui n\'est pas proposée ne se lance pas');
+    r = await api('POST', { op: 'trio_lancer', gamme: 'classique' });
+    const mt13 = await db.one('hq_boutiques', { eq: { id: r.d.boutique.id } });
+    egal([r.code, mt13.genre, mt13.source.secteur, mt13.source.gamme, mt13.source.pids.slice().sort().join(','), /La flamme sur la table/.test(mt13.source.notes), /rien d'encombrant/.test(mt13.source.notes)],
+      [200, 'maison', 'Poêles de table au bioéthanol', 'classique', 'PM0001,PM0002', true, true], 'la maison lancée part avec son secteur, sa gamme, son angle et ses produits comme choix de départ');
+    egal([(await api('POST', { op: 'trio_lancer', gamme: 'classique' })).code, (await api('GET', { op: 'trio' })).d.trio.maisons[1].maison_id], [409, mt13.id], 'une maison lancée ne se relance pas ; la proposition le sait');
+    await db.remove('hq_boutiques', { eq: { id: mt13.id } });
     CJX.maison = null;
     COOKIE = cookieAvant;
   }
