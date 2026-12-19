@@ -1058,7 +1058,9 @@ async function action(req, res, db, e) {
     const lg = ((b.identite || {}).logos || []);
     const i = Number(e.index);
     if (!(Number.isInteger(i) && i >= 0 && i < lg.length)) return json(res, 400, { erreur: 'logo inconnu' });
-    const identite = Object.assign({}, b.identite || {}, { choisi: i });
+    // choisi par Louis lui-même : c'est sa validation, le logo peut aller sur la vitrine (un logo que l'équipe a seulement
+    // proposé, lui, n'y va pas : c'est le nom de la marque qui s'affiche)
+    const identite = Object.assign({}, b.identite || {}, { choisi: i, logos: lg.map((l, k) => (k === i ? Object.assign({}, l, { valide: true }) : l)) });
     await db.update('hq_boutiques', { identite, updated_at: iso() }, { eq: { id: b.id } });
     b = Object.assign({}, b, { identite });
     const r = await enLigneTouchee(db, b, 'logo');

@@ -2349,7 +2349,7 @@
       }
       if (act === 'videos-relancer' || act === 'videos-montage') { a.disabled = true; const r = await agir(act === 'videos-relancer' ? 'videos_relancer' : 'videos_montage', { id: b.id }); appliquer(r.boutique); return; }
       if (act === 'voir-page') { S.apercu.page = a.dataset.page; majApercu(); return; }
-      if (act === 'choisir-logo') { const r = await agir('logo_choisir', { id: b.id, index: Number(a.dataset.i) }); S.b = null; appliquer(r.boutique, true); toast('Logo choisi' + (r.publication ? ' · ' + r.publication : ''), 'ok'); demarrerSuivi(); return; }
+      if (act === 'choisir-logo') { const r = await agir('logo_choisir', { id: b.id, index: Number(a.dataset.i) }); S.b = null; appliquer(r.boutique, true); toast('Logo mis sur la boutique' + (r.publication ? ' · ' + r.publication : ''), 'ok'); demarrerSuivi(); return; }
       if (act === 'prendre-nom') {
         if (!(await confirmer('Prendre le nom « ' + a.dataset.nom + ' » ?', (a.dataset.conflit ? 'Attention : Arthur a trouvé une marque proche déjà utilisée. ' : '') + 'Le nom change partout dans la boutique. Le logo garde l\'ancien nom : refais la mission « Le logo » ensuite pour le redessiner.', 'Prendre ce nom', !!a.dataset.conflit))) return;
         await sauver({ marque: { nom: a.dataset.nom } }, 'Nom changé'); return;
@@ -2434,8 +2434,9 @@
           (inverse && L[inverse] ? '<div class="logo-planche" style="background:' + esc(pal.encre || '#111') + '"><img src="' + esc(L[inverse]) + '" alt=""></div>' : '') +
           (f.monogramme && L[f.monogramme] ? '<div class="logo-icones">' + [48, 32, 16].map((c) => '<img src="' + esc(L[f.monogramme]) + '" width="' + c + '" height="' + c + '" alt="">').join('') + '<span class="petit doux">Icône du site et avatar des réseaux</span></div>' : '') +
           '<div class="logo-infos"><strong>' + esc(x.nom) + '</strong><span class="petit doux">' + esc(x.idee || '') + '</span><span class="logo-fichiers">' + Object.keys(VERSIONS).filter((v) => f[v]).concat(Object.keys(f).filter((v) => !VERSIONS[v])).map((v) => '<a href="' + esc(L[f[v]] || '#') + '" download="' + esc((b.slug || 'logo') + '-' + v + '.svg') + '" target="_blank" rel="noopener">' + esc(VERSIONS[v] || v) + '</a>').join(' · ') + '</span>' +
-          (choisi ? '<span class="pill vert">Sur la boutique</span>' : '<button type="button" class="btn petit" data-action="choisir-logo" data-i="' + i + '">Choisir ce logo</button>') + '</div></div>';
-      }).join('') + '</div><p class="petit doux">Les fichiers sont en SVG (vectoriel) : ils s\'agrandissent sans flou, pour l\'impression comme pour les réseaux.</p>';
+          (choisi && x.valide === true ? '<span class="pill vert">Sur la boutique</span>' : '<button type="button" class="btn petit" data-action="choisir-logo" data-i="' + i + '">Mettre ce logo sur la boutique</button>') + '</div></div>';
+      }).join('') + '</div>' + (lg.some((x, i) => i === Number(id.choisi) && x.valide === true) ? '' : '<p class="petit">Aucun logo n\'est sur la boutique : elle affiche le nom de la marque, composé dans sa police. Un logo n\'y va que si tu le choisis toi-même.</p>') +
+        '<p class="petit doux">Les fichiers sont en SVG (vectoriel) : ils s\'agrandissent sans flou, pour l\'impression comme pour les réseaux.</p>';
     }
     if (n) {
       h += '<h3 class="titre-bloc">Le nom</h3><p><strong>' + esc((b.marque || {}).nom || '') + '</strong>' + (n.slogan ? ' · « ' + esc(n.slogan) + ' »' : '') + '</p><div class="table-defile"><table class="table"><thead><tr><th>Nom</th><th>Domaines</th><th></th></tr></thead><tbody>' +

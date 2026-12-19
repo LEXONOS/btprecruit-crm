@@ -274,6 +274,16 @@ La boutique Moufli (France seulement) montrait « Prise : US / EU / UK », la pr
 - **Avant la vente** (`verifier`, `agents.js`) : un produit qui n'existe dans aucune prise des pays de vente bloque la mise en ligne, avec la raison (« Ce produit n'existe qu'en prise US, UK... »).
 - Le code des vitrines a changé : les boutiques en ligne se republient toutes seules au passage suivant.
 
+### Depuis le 19 décembre 2026 : une vitrine de marque, pas un modèle de boutique
+
+La vitrine faisait « site fait par une IA » : fond crème, grosse serif dodue, terre cuite, cartes arrondies identiques, bande qui défile, « manifeste » plein écran, apparitions au défilement, logo clip-art, captures de fiches fournisseur en anglais. Elle est refaite.
+
+- **Les directions** (`lib/comptoir/directions.js`) : fonds blancs ou presque, photos sur des tuiles neutres, une encre franche. Le bouton est à l'encre (`bouton: 'encre'`), l'accent ne sert qu'aux détails, sauf là où la couleur est le genre (sport, pop, brut, nature, douceur). Fraunces, Young Serif et Unbounded ne se choisissent plus : une boutique qui les avait retombe sur les polices de sa direction.
+- **La page** (`lib/comptoir/vitrine/index.js` et `css.js`, réécrite) : le produit d'abord, puis ce qu'il apporte, ses détails en photo, la différence, la mise en route, la fiche technique (visible, plus cachée dans un pli), les avis, les guides, les questions, l'appel final. Une échelle typographique tenue, des filets plutôt que des cartes, rien qui bouge tout seul. L'ouverture plein cadre ne sort qu'avec une vraie photo d'ambiance, grande (1600 px) et sans texte.
+- **Les photos** : une photo marquée « texte incrusté » ne sort pas tant qu'il y a deux photos propres, et jamais dans les détails ni l'appel final. Nils marque désormais tout texte ajouté sur une photo, même en anglais.
+- **Le logo** : la vitrine n'affiche qu'un logo validé, c'est-à-dire choisi par Louis lui-même (« Mettre ce logo sur la boutique »). Sinon, le nom de la marque, composé dans la police de la charte, et une lettre pour l'icône de l'onglet.
+- **Les textes ne contredisent jamais les faits** (`fiable`, `contredit`) : une phrase de l'équipe qui annonce un autre délai de retour (« 14 jours » quand la boutique en donne 30), une livraison plus rapide que la vraie (« livrée en 48h »), ou un choix de prise alors qu'une seule est vendue n'est pas affichée ; une question de la FAQ dans ce cas non plus. Sur Moufli : cinq phrases retirées, aucune autre.
+
 ## Depuis le 14 novembre 2026 : le studio des créatrices (/studio)
 
 Deux amies de Louis font des vidéos TikTok, YouTube Shorts et Instagram Reels, dans plusieurs langues, chacune sur ses sujets. Chacune a son compte sur la tour (`/studio`) et n'y voit que son studio : de l'idée à la vidéo publiée, avec sa propre équipe d'agents, payée par sa propre clé Claude (et sa clé fal pour les images IA).
