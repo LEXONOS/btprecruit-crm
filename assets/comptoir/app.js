@@ -231,7 +231,9 @@
       '<fieldset class="champ gammes-choix"><legend>La gamme</legend><div class="segment">' + [['petit', 'Petit prix'], ['classique', 'Classique'], ['premium', 'Premium'], ['prestige', 'Très haut de gamme']].map(([v, n]) => '<label><input type="radio" name="gamme" value="' + v + '"' + (v === 'classique' ? ' checked' : '') + '><span>' + n + '</span></label>').join('') + '</div></fieldset>' +
       '<label class="champ"><span>Consignes <em>facultatif</em></span><textarea name="notes" rows="2" maxlength="900" placeholder="Ex. un style chaleureux et naturel, pas de produits à moins de 20 €."></textarea></label>' +
       '<button class="btn grand" type="submit"' + (S.creation ? ' disabled' : '') + '>Composer la maison</button>' +
-      '<p class="note doux">Rien n\'est acheté. Nils lit le catalogue (une recherche sur ta clé CJ) et choisit avec Claude, quelques centimes sur ta clé ; tu valides avant que les produits partent en fabrication.</p></form></section></div>' +
+      '<p class="note doux">Rien n\'est acheté. Nils lit le catalogue (une recherche sur ta clé CJ) et choisit avec Claude, quelques centimes sur ta clé ; tu valides avant que les produits partent en fabrication.</p></form></section>' +
+      '<section class="import-nouvelle" aria-labelledby="import-titre"><h2 id="import-titre">Importer une boutique exportée</h2><p class="doux sous">Le .zip que le bouton Exporter d\'une boutique a produit : elle revient avec tout le travail de l\'équipe et ses photos, sous une nouvelle adresse, pas en ligne, ventes fermées. Chaque fichier est vérifié à l\'arrivée.</p>' +
+      '<div class="video-actions"><button type="button" class="btn" data-action="import-choisir">Choisir le fichier .zip</button><input type="file" accept=".zip,application/zip" hidden data-import-zip><span class="petit doux" data-import-etat aria-live="polite"></span></div></section></div>' +
       '<aside class="equipe-carte"><h3>L\'équipe</h3><ol class="equipe-liste">' + S.d.etapes.map((e) => {
         const a = S.d.equipe[e.agent];
         return '<li class="' + (e.bientot ? 'bientot' : '') + '"><span class="avatar" style="--c:' + esc(a.couleur) + '">' + esc(a.prenom[0]) + '</span><span><strong>' + esc(a.prenom) + '</strong> <span class="doux">' + esc(a.metier) + '</span><br><span class="petit">' + esc(e.fait) + '</span></span>' + (e.bientot ? '<span class="pill contour">Mission suivante</span>' : '') + '</li>';
@@ -423,14 +425,152 @@
     z.className = 'tete';
     z.innerHTML = '<div class="tete-titre"><div class="tete-ligne"><h1>' + esc(b.nom || 'Nouvelle boutique') + '</h1><span class="pill ' + (STATUT_CLASSE[b.statut] || '') + '">' + esc(b.statut_nom) + '</span></div>' +
       '<p class="doux">' + esc(b.produit_nom || (b.source.lien ? b.source.lien.replace(/^https?:\/\/(www\.)?/, '').slice(0, 70) : 'Produit en cours de lecture')) + (b.prix ? ' · <span class="mono">' + eur(b.prix) + '</span>' : '') + (b.cout_usd ? ' · IA ' + usd(b.cout_usd) : '') +
-      (b.url ? ' · <a href="' + esc(b.url) + '" target="_blank" rel="noopener">' + esc(b.url.replace(/^https:\/\//, '')) + '</a>' : '') + '</p></div>' +
+      (b.url ? ' · <a href="' + esc(b.url) + '" target="_blank" rel="noopener">' + esc(b.url.replace(/^https:\/\//, '')) + '</a>' : '') + '</p>' +
+      (b.import && b.import.de ? '<p class="petit doux">' + (b.import.etat === 'fichiers' ? '<span class="pill jaune">Import inachevé</span> ' + b.import.fichiers.recus + ' fichier' + (b.import.fichiers.recus > 1 ? 's' : '') + ' vérifié' + (b.import.fichiers.recus > 1 ? 's' : '') + ' sur ' + b.import.fichiers.attendus + ' : termine-le pour que la boutique reparte.' : 'Importée de « ' + esc(b.import.de.nom || b.import.de.slug || '') + ' »' + (b.import.fichiers.manquants.length ? ', ' + b.import.fichiers.manquants.length + ' fichier' + (b.import.fichiers.manquants.length > 1 ? 's' : '') + ' manquant' + (b.import.fichiers.manquants.length > 1 ? 's' : '') : '') + '.') + '</p>' : '') + '</div>' +
       '<div class="tete-actions">' +
       (b.dans_maison ? '<a class="btn fantome" href="#/b/' + b.dans_maison.id + '">Maison ' + esc(b.dans_maison.nom) + '</a>' : '') +
       (b.statut === 'en_ligne' && !b.maison_id ? '<label class="interrupteur" title="' + (b.ventes ? 'Fermer les ventes' : 'Ouvrir les ventes : le bouton Ajouter au panier ouvre le paiement') + '"><input type="checkbox" data-action="ventes"' + (b.ventes ? ' checked' : '') + '><span class="glissiere" aria-hidden="true"></span><span>' + (b.ventes ? 'Ventes ouvertes' : 'Ventes fermées') + '</span></label>' : '') +
       (b.url && b.en_ligne ? '<a class="btn" href="' + esc(b.url) + '" target="_blank" rel="noopener">Voir en ligne <span aria-hidden="true">↗</span></a>' : '') +
       (enLigne ? '<button class="btn fantome" data-action="pause">' + (b.statut === 'pause' ? 'Reprendre' : 'Mettre en pause') + '</button>' : '') +
       (b.statut === 'prete' && !b.maison_id ? '<button class="btn noir" data-action="publier">Mettre en ligne</button>' : '') +
+      (b.import && b.import.etat === 'fichiers' ? '<button class="btn noir" data-action="import-fin">Terminer l\'import</button>' : '') +
+      '<button class="btn fantome" data-action="exporter" title="Un .zip avec tout le travail de l\'équipe et les photos">Exporter</button>' +
       '<button class="btn fantome" data-action="archiver">Archiver</button></div>';
+  }
+
+  /* ── l'export et l'import d'une boutique : le zip se fait et se lit ici (les photos ne passent pas par la tour) ── */
+  // (rangé sans compression : les photos le sont déjà ; à la lecture, un zip recompressé ailleurs se lit aussi)
+  const CRC = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  function crc32(u8) { let c = 0xFFFFFFFF; for (let i = 0; i < u8.length; i++) c = CRC[(c ^ u8[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
+  function zipper(fichiers) {
+    const enc = new TextEncoder(), parts = [], central = [];
+    const d = new Date(), heure = ((d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1)) & 0xFFFF, jour = (((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate()) & 0xFFFF;
+    let off = 0;
+    for (const f of fichiers) {
+      const nom = enc.encode(f.nom), crc = crc32(f.octets), n = f.octets.length;
+      const h = new DataView(new ArrayBuffer(30));
+      h.setUint32(0, 0x04034b50, true); h.setUint16(4, 20, true); h.setUint16(6, 0x0800, true); h.setUint16(10, heure, true); h.setUint16(12, jour, true);
+      h.setUint32(14, crc, true); h.setUint32(18, n, true); h.setUint32(22, n, true); h.setUint16(26, nom.length, true);
+      parts.push(new Uint8Array(h.buffer), nom, f.octets);
+      const c = new DataView(new ArrayBuffer(46));
+      c.setUint32(0, 0x02014b50, true); c.setUint16(4, 20, true); c.setUint16(6, 20, true); c.setUint16(8, 0x0800, true); c.setUint16(12, heure, true); c.setUint16(14, jour, true);
+      c.setUint32(16, crc, true); c.setUint32(20, n, true); c.setUint32(24, n, true); c.setUint16(28, nom.length, true); c.setUint32(42, off, true);
+      central.push(new Uint8Array(c.buffer), nom);
+      off += 30 + nom.length + n;
+    }
+    const taille = central.reduce((t, x) => t + x.length, 0), e = new DataView(new ArrayBuffer(22));
+    e.setUint32(0, 0x06054b50, true); e.setUint16(8, fichiers.length, true); e.setUint16(10, fichiers.length, true); e.setUint32(12, taille, true); e.setUint32(16, off, true);
+    return new Blob(parts.concat(central, [new Uint8Array(e.buffer)]), { type: 'application/zip' });
+  }
+  async function dezipper(blob) {
+    const buf = new Uint8Array(await blob.arrayBuffer()), v = new DataView(buf.buffer, buf.byteOffset, buf.byteLength), dec = new TextDecoder();
+    let e = buf.length - 22;
+    while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
+    if (e < 0) throw new Error('Ce fichier n\'est pas un zip lisible.');
+    const n = v.getUint16(e + 10, true), out = new Map();
+    let p = v.getUint32(e + 16, true);
+    for (let k = 0; k < n; k++) {
+      if (p + 46 > buf.length || v.getUint32(p, true) !== 0x02014b50) throw new Error('Le zip est abîmé.');
+      const methode = v.getUint16(p + 10, true), taille = v.getUint32(p + 20, true), lgNom = v.getUint16(p + 28, true), lgExtra = v.getUint16(p + 30, true), lgCom = v.getUint16(p + 32, true), loc = v.getUint32(p + 42, true);
+      const nom = dec.decode(buf.subarray(p + 46, p + 46 + lgNom));
+      p += 46 + lgNom + lgExtra + lgCom;
+      if (nom.endsWith('/') || /^__MACOSX\//.test(nom)) continue;
+      const debut = loc + 30 + v.getUint16(loc + 26, true) + v.getUint16(loc + 28, true), brut = buf.subarray(debut, debut + taille);
+      if (methode === 0) out.set(nom, brut);
+      else if (methode === 8) out.set(nom, new Uint8Array(await new Response(new Blob([brut]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer()));
+      else throw new Error('Ce zip utilise une compression que le Comptoir ne lit pas.');
+    }
+    return out;
+  }
+  async function sha1Hex(u8) { return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-1', u8))).map((x) => x.toString(16).padStart(2, '0')).join(''); }
+  async function exporterBoutique(id, bouton) {
+    const libelle = bouton.textContent;
+    bouton.disabled = true;
+    try {
+      bouton.textContent = 'Préparation…';
+      const r = await lire('exporter', { id });
+      const man = r.manifeste, parChemin = new Map(), fichiers = [], ratés = [];
+      man.boutiques.forEach((x) => x.fichiers.forEach((f) => parChemin.set(f.chemin, f)));
+      let n = 0;
+      for (const l of r.liens) {
+        bouton.textContent = 'Fichiers ' + (++n) + ' sur ' + r.liens.length + '…';
+        const f = parChemin.get(l.chemin);
+        try {
+          const x = l.url ? await fetch(l.url) : null;
+          if (!x || !x.ok) throw new Error('absent');
+          const u8 = new Uint8Array(await x.arrayBuffer());
+          Object.assign(f, { taille: u8.length, sha1: await sha1Hex(u8) });
+          fichiers.push({ nom: l.zip, octets: u8 });
+        } catch (x) { ratés.push(l.chemin); f.absent = true; }
+      }
+      // (un fichier introuvable dans le stockage ne part pas : l'import ne l'attendra pas)
+      man.boutiques.forEach((x) => { x.fichiers = x.fichiers.filter((f) => !f.absent); });
+      const enc = new TextEncoder();
+      const blob = zipper([{ nom: 'boutique.json', octets: enc.encode(JSON.stringify(man, null, 1)) }, { nom: 'LISEZMOI.txt', octets: enc.encode(r.lisezmoi) }].concat(fichiers));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob); a.download = r.fichier;
+      document.body.appendChild(a); a.click();
+      setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+      toast('Export prêt : ' + r.fichier + ' (' + fichiers.length + ' fichier' + (fichiers.length > 1 ? 's' : '') + ', ' + (blob.size / 1048576).toFixed(1).replace('.', ',') + ' Mo)' + (ratés.length ? ' ; ' + ratés.length + ' introuvable' + (ratés.length > 1 ? 's' : '') + ' dans le stockage' : ''), ratés.length ? 'ko' : 'ok');
+    } catch (x) { toast(x.message, 'ko'); }
+    finally { if (bouton.isConnected) { bouton.disabled = false; bouton.textContent = libelle; } }
+  }
+  async function importerZip(fichier) {
+    if (S.importEnCours) return;
+    const etat = (t) => { const z = $('[data-import-etat]'); if (z) z.textContent = t; };
+    S.importEnCours = true;
+    try {
+      etat('Lecture du zip…');
+      const z = await dezipper(fichier);
+      const cle = Array.from(z.keys()).filter((k) => /(^|\/)boutique\.json$/.test(k)).sort((x, y) => x.length - y.length)[0];
+      if (!cle) throw new Error('boutique.json manque : ce zip ne vient pas d\'un export du Comptoir.');
+      const prefixe = cle.slice(0, -'boutique.json'.length);
+      let man;
+      try { man = JSON.parse(new TextDecoder().decode(z.get(cle))); } catch (x) { throw new Error('boutique.json est illisible.'); }
+      const bs = Array.isArray(man.boutiques) ? man.boutiques : [], racine = bs[0] || {}, nf = bs.reduce((t, x) => t + (x.fichiers || []).length, 0);
+      etat('');
+      if (!(await confirmer('Importer « ' + (racine.nom || racine.slug || 'la boutique') + ' » ?', (racine.genre === 'maison' ? 'Une maison et ' + (bs.length - 1) + ' produit' + (bs.length > 2 ? 's' : '') : 'Une boutique') + ', ' + nf + ' fichier' + (nf > 1 ? 's' : '') + ' (photos, logos). Elle arrive sous une nouvelle adresse, pas en ligne, ventes fermées, mode automatique éteint ; chaque fichier est vérifié à l\'arrivée. Rien n\'est dépensé.', 'Importer'))) return;
+      etat('Création de la boutique…');
+      const r = await agir('importer', { manifeste: man });
+      let n = 0;
+      for (const e of r.envois) {
+        etat('Envoi des fichiers : ' + (++n) + ' sur ' + r.envois.length);
+        const octets = z.get(prefixe + e.zip);
+        if (!octets) continue;
+        try { await fetch(e.url, { method: 'PUT', headers: { 'Content-Type': e.type, 'x-upsert': 'true' }, body: new Blob([octets], { type: e.type }) }); } catch (x) { /* dit à la vérification */ }
+      }
+      const f = await terminerImport(r.racine, etat);
+      await charger(); majCoquille();
+      location.hash = '#/b/' + r.racine;
+      montrerImport(f.diff);
+    } catch (x) { toast(x.message, 'ko'); }
+    finally { S.importEnCours = false; etat(''); const i = $('[data-import-zip]'); if (i) i.value = ''; }
+  }
+  async function terminerImport(id, etat) {
+    let f = null;
+    for (let k = 0; k < 40; k++) {
+      f = await agir('importer_fin', { id });
+      if (!f.reste) return f;
+      if (etat) etat('Vérification : encore ' + f.reste + ' fichier' + (f.reste > 1 ? 's' : '') + '…');
+    }
+    throw new Error('La vérification n\'a pas fini : rouvre la boutique et clique « Terminer l\'import ».');
+  }
+  // le compte rendu : ce qui est arrivé, ce qui manque, l'état où chaque boutique repart
+  function montrerImport(diff) {
+    const m = document.createElement('div');
+    m.className = 'modale';
+    const ligne = (x) => '<li><strong>' + esc(x.nom || x.slug) + '</strong>' + (x.genre === 'maison' ? ' <span class="doux">(maison)</span>' : '') + ' <span class="pill ' + (x.statut === 'prete' ? 'bleu' : 'jaune') + '">' + (x.statut === 'prete' ? 'Prête' : 'En fabrication') + '</span><br><span class="petit">' +
+      x.fichiers.recus + ' fichier' + (x.fichiers.recus > 1 ? 's' : '') + ' sur ' + x.fichiers.attendus + ', ' + x.photos + ' photo' + (x.photos > 1 ? 's' : '') + (x.marque ? ', marque ' + esc(x.marque) : '') + (x.logos ? ', ' + x.logos + ' logo' + (x.logos > 1 ? 's' : '') : '') + ', ' + x.missions.faites + ' mission' + (x.missions.faites > 1 ? 's' : '') + ' sur ' + x.missions.total + (x.guides ? ', ' + x.guides + ' guide' + (x.guides > 1 ? 's' : '') : '') + '</span>' +
+      (x.fichiers.manquants.length ? '<br><span class="petit rouge-texte">Manquant' + (x.fichiers.manquants.length > 1 ? 's' : '') + ' : ' + esc(x.fichiers.manquants.slice(0, 6).map((y) => y.fichier + ' (' + y.raison + ')').join(', ')) + (x.fichiers.manquants.length > 6 ? '…' : '') + '</span>' : '') + '</li>';
+    m.innerHTML = '<div class="modale-carte large" role="dialog" aria-modal="true" aria-labelledby="import-fait"><h3 id="import-fait">Import terminé</h3><ul class="import-diff">' + (diff || []).map(ligne).join('') + '</ul>' +
+      '<p class="petit doux">' + ((diff || [])[0] && diff[0].statut === 'prete' ? 'Elle est prête : « Mettre en ligne » quand tu veux (nouvelle adresse, ventes fermées). ' : '') + ((diff || []).some((x) => x.statut === 'fabrication') ? 'Ce qui était en fabrication reprend là où il en était, sur ta clé et ton budget. ' : '') + 'Ne viennent pas : ' + esc(((diff || [])[0] || {}).sans || '') + '.</p>' +
+      '<div class="modale-actions"><button class="btn noir" data-r="ok">Compris</button></div></div>';
+    document.body.appendChild(m);
+    const fin = () => { m.remove(); document.removeEventListener('keydown', clavier); };
+    const clavier = (e) => { if (e.key === 'Escape') fin(); };
+    m.addEventListener('click', (e) => { if (e.target === m || e.target.closest('[data-r]')) fin(); });
+    document.addEventListener('keydown', clavier);
+    const bt = $('[data-r="ok"]', m); if (bt) bt.focus();
   }
 
   /* ── la chaîne : l'équipe au travail ── */
@@ -2335,6 +2475,7 @@
   }
   document.addEventListener('change', async (e) => {
     if (e.target.matches('[data-assort]')) { compterAssort(); return; }
+    if (e.target.matches('[data-import-zip]')) { const f = e.target.files && e.target.files[0]; if (f) importerZip(f); return; }
     if (e.target.matches('[data-rec-change]')) { majBrouillonRec(e.target.form); return; }
     // la personne responsable dans l'Union ne se demande que pour un fabricant établi ailleurs
     if (e.target.matches('input[name="sec_hors_ue"]')) { const z = $('[data-sec-resp]'); if (z) z.hidden = !e.target.checked; }
@@ -2522,6 +2663,13 @@
       return;
     }
     if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
+    if (act === 'exporter') return exporterBoutique(S.b.id, a);
+    if (act === 'import-choisir') { if (S.importEnCours) return toast('Un import est déjà en cours.', 'ko'); const i = $('[data-import-zip]'); if (i) i.click(); return; }
+    if (act === 'import-fin') {
+      a.disabled = true;
+      try { const f = await terminerImport(S.b.id, null); appliquer(f.boutique, true); montrerImport(f.diff); } catch (x) { toast(x.message, 'ko'); a.disabled = false; }
+      return;
+    }
     if (act === 'rec-preparer') {
       const id = Number(a.dataset.id);
       a.disabled = true; a.textContent = 'Sami lit la commande chez CJ…';
