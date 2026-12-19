@@ -10,6 +10,7 @@
     "test": "node test/sim.js && node test/studio.js && node test/garde.js && node test/offre.js && node test/relances.js && node test/createurs.js && node test/comptoir.js && node test/bourse.js"
   },
   "dependencies": {
+    "@resvg/resvg-wasm": "^2.6.2",
     "@sparticuz/chromium": "153.0.0",
     "an-array-of-english-words": "^2.0.0",
     "an-array-of-french-words": "^2.0.0",

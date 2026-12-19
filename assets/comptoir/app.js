@@ -340,7 +340,7 @@
   }
 
   /* ── la chaîne : l'équipe au travail ── */
-  const ETAT_NOM = { attente: 'En attente', en_cours: 'En cours', fait: 'Fait', erreur: 'Arrêtée', bloque: 'Bloquée', bientot: 'Mission suivante' };
+  const ETAT_NOM = { attente: 'En attente', en_cours: 'En cours', fait: 'Fait', creuse: 'Vide', erreur: 'Arrêtée', bloque: 'Bloquée', bientot: 'Mission suivante' };
   function majChaine() {
     const b = S.b, z = $('#b-chaine');
     if (!z) return;
@@ -356,11 +356,12 @@
     const carte = ([e, k]) => {
       const a = S.d.equipe[e.agent] || { prenom: '?', couleur: '#999' };
       const courante = e.id === actuelle || (e.id === 'mise_en_ligne' && e.etat === 'en_cours');
-      const etat = e.etat === 'attente' && courante && (S.pompe || b.statut === 'fabrication') ? 'attente' : e.etat;
+      // une mission « faite » dont le livrable est vide ne porte pas la coche : elle le dit
+      const etat = e.vide ? 'creuse' : e.etat === 'attente' && courante && (S.pompe || b.statut === 'fabrication') ? 'attente' : e.etat;
       const refaire = e.etat === 'fait' && !e.bientot && !e.service && e.id !== 'mise_en_ligne' && (e.apres || b.statut !== 'fabrication');
       return '<li class="etape ' + esc(etat) + (courante ? ' courante' : '') + '" style="--c:' + esc(a.couleur) + '"' + (courante ? ' data-courante' : '') + '>' +
-        '<span class="avatar" aria-hidden="true">' + (e.etat === 'fait' ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>' : esc(a.prenom[0])) + '</span>' +
-        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ((ETAT_SERVICE[e.id] || ETAT_SERVICE.reseaux)[e.etat] || e.etat) : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
+        '<span class="avatar" aria-hidden="true">' + (e.etat === 'fait' && !e.vide ? '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5l3 3 6-7"/></svg>' : esc(a.prenom[0])) + '</span>' +
+        '<span class="etape-texte"><span class="etape-nom">' + (k + 1) + '. ' + esc(e.nom) + '</span><span class="etape-agent">' + esc(a.prenom) + ' · ' + esc(e.service ? ((ETAT_SERVICE[e.id] || ETAT_SERVICE.reseaux)[e.etat] || e.etat) : e.vide ? ETAT_NOM.creuse : e.etat === 'attente' && courante ? 'Au travail' : ETAT_NOM[e.etat] || e.etat) + (e.cout ? ' · ' + usd(e.cout) : '') + '</span>' +
         (e.note ? '<span class="etape-note" title="' + esc(e.note) + '">' + esc(e.note) + '</span>' : (e.bientot || e.service ? '<span class="etape-note">' + esc(e.fait) + '</span>' : '')) + '</span>' +
         (refaire ? '<button class="mini" data-action="refaire" data-etape="' + esc(e.id) + '" title="Refaire cette mission et les suivantes">Refaire</button>' : '') +
         (e.service ? (e.id === 'sav' ? '<a class="mini" href="#/messages" title="Ouvrir les messages des clients">Ouvrir</a>' : '<button class="mini" data-onglet="' + esc(e.id === 'approvisionnement' ? 'fournisseur' : e.id === 'visite' ? 'reglages' : e.id) + '" title="Ouvrir son onglet">Ouvrir</button>') : '') + '</li>';
@@ -386,6 +387,13 @@
     }
     const enAttente = b.prochaine && b.chaine.find((x) => x.id === b.prochaine && x.etat === 'attente' && x.erreur);
     if (enAttente) { z.innerHTML = '<div class="bandeau jaune"><p>' + esc(enAttente.erreur) + '</p></div>'; return; }
+    // des missions « faites » dont le travail est vide : elles se reprennent seules, au prix dit sur le bouton
+    if (b.reprise && b.reprise.missions.length) {
+      const noms = b.reprise.missions.map((id) => (b.chaine.find((x) => x.id === id) || {}).nom).filter(Boolean).map((x) => x.replace(/^./, (m) => m.toLowerCase()));
+      const n = noms.length;
+      z.innerHTML = '<div class="bandeau jaune"><div><strong>' + (n > 1 ? n + ' missions ont rendu un travail vide' : 'Une mission a rendu un travail vide') + '</strong><p>À refaire : ' + esc(noms.join(', ')) + '. L\'équipe les reprend seules, sans toucher au reste' + (b.statut === 'en_ligne' ? ' : la boutique reste en ligne.' : '.') + '</p></div><div class="bandeau-actions"><button class="btn noir" data-action="reprendre">Reprendre (environ ' + usd(b.reprise.devis) + ')</button></div></div>';
+      return;
+    }
     if (b.prochaine && b.statut !== 'fabrication') {
       const x = b.chaine.find((y) => y.id === b.prochaine) || {};
       const a = S.d.equipe[x.agent] || { prenom: 'L\'équipe' };
@@ -423,7 +431,8 @@
   function aSuivre(b) {
     if (!b) return false;
     const ml = b.chaine.find((x) => x.id === 'mise_en_ligne');
-    return b.statut === 'fabrication' || !!b.prochaine || !!(ml && ml.etat === 'en_cours') || !!(b.publication && b.publication.en_cours);
+    const sp = b.studio_photo || {};
+    return b.statut === 'fabrication' || !!b.prochaine || !!(ml && ml.etat === 'en_cours') || !!(b.publication && b.publication.en_cours) || sp.etat === 'prise' || sp.etat === 'controle';
   }
   function demarrerSuivi() {
     const b = S.b;
@@ -726,10 +735,49 @@
 
   // Photos : l'ordre, celles qu'on garde, leur rôle
   const ROLES = { produit: 'Produit', ambiance: 'Ambiance', detail: 'Détail', schema: 'Schéma', taille: 'Taille', ecarte: 'Écartée' };
+  // Iris, le studio photo : le vrai produit mis en scène, chaque image contrôlée contre les vraies photos
+  const PLACE_STUDIO = { ouverture: 'Ouverture', pose: 'Posé', usage: 'En main', benefice: 'Bénéfice', moment: 'Moment', large: 'Bandeau', detail: 'Gros plan', nettoyage: 'Sans texte' };
+  const ETAT_PLAN = { a_envoyer: ['gris', 'À faire'], attente: ['gris', 'Chez fal'], a_controler: ['bleu', 'À contrôler'], garde: ['vert', 'Gardée'], ecarte: ['rouge', 'Écartée'], echec: ['rouge', 'Ratée'] };
+  const prixStudio = (s) => Math.min(Number(s.plafond) || 6, Number(s.devis_defaut) || 3.45);
+  function blocStudioPhoto(b) {
+    const s = b.studio_photo || {}, L = b.liens || {}, plans = s.plans || [];
+    const actif = s.etat === 'prise' || s.etat === 'controle';
+    let h = '<div class="rx-bloc studio-photo"><h3 class="titre-bloc">Le studio photo</h3>' +
+      '<p class="petit doux">Iris met le vrai produit en scène à partir de ses photos : l\'ouverture de la galerie, le produit posé dans les couleurs de la marque, en main, une image pour chaque bénéfice promis, trois moments du quotidien, un bandeau, des gros plans recadrés dans les vraies photos. Salomé compare chaque image aux vraies photos : un produit qui a changé, un texte ajouté ou une image moyenne ne part pas. La boutique dit à ses clients quelles photos sont des mises en scène créées par IA.</p>';
+    if (actif) {
+      const revenues = plans.filter((p) => ['a_controler', 'garde', 'ecarte', 'echec'].indexOf(p.etat) >= 0).length;
+      h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Iris</strong> ' + (s.etat === 'prise' ? 'fait les photos : ' + revenues + ' sur ' + plans.length + ' revenues.' : 'a fini la prise de vue, Salomé contrôle les images.') + ' Dépensé jusqu\'ici : ' + dollars(s.depense) + '.</p></div>';
+    } else if (s.etat === 'fait' && !s.gardees) {
+      h += '<div class="bandeau jaune"><p><strong>Aucune image n\'a passé le contrôle</strong> : la boutique garde ses photos. Dépensé : ' + dollars(s.depense) + '.</p></div>';
+    } else if (s.etat === 'fait') {
+      h += '<div class="bandeau vert"><p><strong>' + s.gardees + ' image' + (s.gardees > 1 ? 's' : '') + ' du studio sur la boutique.</strong>' + (s.ecartees ? ' ' + s.ecartees + ' écartée' + (s.ecartees > 1 ? 's' : '') + ' au contrôle.' : '') + ' Dépensé : ' + dollars(s.depense) + '.</p></div>';
+    } else if (s.etat === 'erreur') {
+      h += '<div class="bandeau rouge"><p>' + esc(s.erreur || 'Le studio photo s\'est arrêté.') + ' La boutique garde ses photos.</p></div>';
+    }
+    if (s.direction) h += '<p class="petit"><strong>La direction photo :</strong> ' + esc(s.direction) + '</p>';
+    if (plans.length) {
+      h += '<div class="studio-plans">' + plans.map((p) => {
+        const e = ETAT_PLAN[p.etat] || ETAT_PLAN.a_envoyer, img = p.image && L[p.image] ? '<img src="' + esc(L[p.image]) + '" alt="" loading="lazy">' : '<span class="studio-vide doux petit">' + esc(PLACE_STUDIO[p.place] || p.place_nom) + '</span>';
+        const soucis = (p.ecarts || []).concat(p.defauts || []);
+        return '<figure class="studio-plan ' + esc(p.etat) + '"><div class="studio-img">' + img + '</div><figcaption><span class="studio-ligne"><span class="pill ' + e[0] + '">' + e[1] + (p.note ? ' · ' + p.note + '/10' : '') + '</span><strong>' + esc(PLACE_STUDIO[p.place] || p.place_nom) + (p.benefice ? ' ' + p.benefice : '') + '</strong></span>' +
+          (p.legende ? '<span class="doux petit">' + esc(p.legende) + '</span>' : '') + (p.etat !== 'garde' && soucis.length ? '<span class="petit rouge-texte">' + esc(soucis.slice(0, 2).join(' ; ')) + '</span>' : '') + '</figcaption></figure>';
+      }).join('') + '</div>';
+    }
+    if (!actif) {
+      const prix = prixStudio(s), refaire = s.etat === 'fait';
+      h += '<div class="devis-videos"><div><p class="surtitre">' + (refaire ? 'Refaire les photos' : 'Faire les photos') + '</p><p class="petit doux">Environ ' + dollars(prix) + ' au plus, sur ton budget IA du jour : fal pour les images (0,15 $ l\'image, une ratée refaite une fois), Claude pour le plan et le contrôle.' + (refaire ? ' Les nouvelles images remplacent celles du studio, place par place.' : '') + '</p></div>' +
+        (!s.fal ? '<p class="petit rouge-texte">Il faut la clé fal (studio, Réglages, Connexions).</p>' : '<div class="video-actions"><button type="button" class="btn" data-action="photos-studio">' + (refaire ? 'Refaire' : 'Faire') + ' les photos (environ ' + dollars(prix) + ')</button></div>') + '</div>';
+    }
+    h += '<details class="studio-reglages"><summary class="petit">Réglages du studio photo</summary><div class="studio-reglages-corps">' +
+      '<label class="case petit"><input type="checkbox" data-photos-auto' + (s.auto ? ' checked' : '') + '> Faire les photos pendant la fabrication des prochaines boutiques, sans attendre mon clic</label>' +
+      '<label class="champ"><span>Au plus, par boutique</span><div class="avec-unite"><input type="number" min="1" max="20" step="0.5" value="' + esc(s.plafond || 6) + '" data-photos-plafond><span>$</span></div><small>Au-dessus, Iris laisse tomber les images les moins utiles (photos nettoyées, moments, produit posé) avant de lancer.</small></label>' +
+      '<div class="video-actions"><button type="button" class="btn" data-action="photos-reglages">Enregistrer</button></div></div></details>';
+    return h + '</div>';
+  }
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
-    return '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
-      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
+    return blocStudioPhoto(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
+      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
         '<span class="photo-ordre"><button type="button" class="mini" data-action="photo-haut" aria-label="Monter"' + (k === 0 ? ' disabled' : '') + '>↑</button><button type="button" class="mini" data-action="photo-bas" aria-label="Descendre"' + (k === imgs.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
@@ -2333,6 +2381,22 @@
         const r = await agir('rushes_relancer', { id: b.id });
         appliquer(r.boutique); toast('C\'est reparti', 'ok'); suivreRushes(); return;
       }
+      if (act === 'photos-studio') {
+        const s = b.studio_photo || {}, prix = prixStudio(s);
+        if (!(await confirmer((s.etat === 'fait' ? 'Refaire' : 'Faire') + ' les photos du studio ?', 'Iris prépare le plan avec les vraies photos, fal fait les images (Nano Banana Pro, 0,15 $ l\'image) et Salomé les contrôle contre les vraies photos. Environ ' + dollars(prix) + ' au plus, sur ton budget IA du jour (plafond de la boutique : ' + dollars(s.plafond || 6) + '). Les images gardées entrent dans la boutique' + (b.statut === 'en_ligne' ? ', republiée à la fin' : '') + ' ; les autres sont écartées.', 'Lancer, environ ' + dollars(prix)))) return;
+        a.disabled = true;
+        const r = await agir('photos_studio', { id: b.id });
+        appliquer(r.boutique); demarrerSuivi(); toast('Iris prépare la prise de vue', 'ok'); return;
+      }
+      if (act === 'photos-reglages') {
+        const z = a.closest('.studio-reglages'), s = b.studio_photo || {};
+        const auto = $('[data-photos-auto]', z).checked, plafond = Number($('[data-photos-plafond]', z).value);
+        if (auto && !s.auto && !(await confirmer('Laisser Iris faire les photos seule ?', 'Pendant la fabrication de chaque nouvelle boutique, le studio photo se lancera sans attendre ton clic : environ ' + dollars(Math.min(plafond || 6, Number(s.devis_defaut) || 3.45)) + ' au plus par boutique, sur ton budget IA du jour. Les boutiques déjà faites ne bougent pas.', 'Allumer'))) return;
+        a.disabled = true;
+        await agir('photos_reglages', { id: b.id, auto, plafond });
+        const r = await lire('boutique', { id: b.id });
+        appliquer(r.boutique); toast('Réglages du studio photo enregistrés', 'ok'); return;
+      }
       if (act === 'modele3d-refaire') {
         if (!(await confirmer('Refaire le modèle 3D ?', 'Une nouvelle reconstruction à partir des photos gardées : environ ' + dollars(((b.modele3d || {}).prix) || 1.2) + ' chez fal sur ton budget IA du jour, puis les rendus à l\'usine (gratuit). L\'ancien modèle et ses rendus sont effacés.', 'Refaire'))) return;
         a.disabled = true;
@@ -2341,12 +2405,21 @@
       }
       if (act === 'videos-relancer' || act === 'videos-montage') { a.disabled = true; const r = await agir(act === 'videos-relancer' ? 'videos_relancer' : 'videos_montage', { id: b.id }); appliquer(r.boutique); return; }
       if (act === 'voir-page') { S.apercu.page = a.dataset.page; majApercu(); return; }
-      if (act === 'choisir-logo') { const r = await agir('logo_choisir', { id: b.id, index: Number(a.dataset.i) }); S.b = null; appliquer(r.boutique, true); toast('Logo choisi' + (r.publication ? ' · ' + r.publication : ''), 'ok'); demarrerSuivi(); return; }
+      if (act === 'choisir-logo') {
+        const v2 = Number((b.identite || {}).version) === 2;
+        if (v2 && !(await confirmer('Mettre la piste « ' + a.dataset.nom + ' » sur la boutique ?', 'Son logo, son icône, ses couleurs et ses polices remplacent ceux de la boutique' + (b.statut === 'en_ligne' ? ', en ligne dès la prochaine publication.' : '.'), 'Choisir cette piste'))) return;
+        const r = await agir('logo_choisir', { id: b.id, index: Number(a.dataset.i) }); S.b = null; appliquer(r.boutique, true); toast((v2 ? 'Piste mise sur la boutique' : 'Logo mis sur la boutique') + (r.publication ? ' · ' + r.publication : ''), 'ok'); demarrerSuivi(); return;
+      }
+      if (act === 'refaire-marque') {
+        if (!(await confirmer('Refaire la marque ?', 'Clémence compose trois nouvelles pistes, Salomé les juge sur planche. Environ ' + usd(Number(a.dataset.devis)) + ' sur ta clé Claude. La boutique ne change pas tant que tu ne choisis pas une piste.', 'Refaire la marque'))) return;
+        const r = await agir('marque_refaire', { id: b.id }); S.b = null; appliquer(r.boutique, true); toast('Clémence s\'y met', 'ok'); demarrerSuivi(); return;
+      }
       if (act === 'prendre-nom') {
         if (!(await confirmer('Prendre le nom « ' + a.dataset.nom + ' » ?', (a.dataset.conflit ? 'Attention : Arthur a trouvé une marque proche déjà utilisée. ' : '') + 'Le nom change partout dans la boutique. Le logo garde l\'ancien nom : refais la mission « Le logo » ensuite pour le redessiner.', 'Prendre ce nom', !!a.dataset.conflit))) return;
         await sauver({ marque: { nom: a.dataset.nom } }, 'Nom changé'); return;
       }
       if (act === 'relancer') { const r = await agir('relancer', { id: b.id }); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); return; }
+      if (act === 'reprendre') { const r = await agir('reprendre', { id: b.id }); S.b = null; appliquer(r.boutique, true); toast('L\'équipe reprend ces missions', 'ok'); demarrerSuivi(); return; }
       if (act === 'refaire') {
         const etape = a.dataset.etape, e2 = b.chaine.find((x) => x.id === etape), ag = S.d.equipe[e2.agent];
         if (!(await confirmer('Refaire « ' + e2.nom + ' » ?', ag.prenom + ' recommence, puis toutes les étapes suivantes.' + (b.publie_le ? ' La boutique reste en ligne telle quelle et se met à jour à la fin.' : '') + ' Tes retouches à la main sur ces étapes seront remplacées.', 'Refaire'))) return;
@@ -2409,13 +2482,42 @@
   function fermerDossier() { const v = $('.dossier-voile'); if (v) v.remove(); }
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fermerDossier(); });
 
+  /* ── le studio de marque : trois pistes complètes, chacune sur sa planche, jugées par Salomé ── */
+  function pistesMarque(b) {
+    const id = b.identite || {}, lg = id.logos || [], L = b.liens || {};
+    const surBoutique = lg.findIndex((x, i) => i === Number(id.choisi) && x.valide === true);
+    const FICHIERS = [['mot', 'Logo'], ['mot_inverse', 'Logo inversé'], ['mot_accent', 'Logo sur l\'accent'], ['monogramme', 'Icône'], ['sceau', 'Sceau'], ['sceau_inverse', 'Sceau inversé'], ['planche', 'Planche (SVG)'], ['planche_png', 'Planche (PNG)']];
+    let h = '<h3 class="titre-bloc">La marque</h3>';
+    if (id.avis) h += '<p class="avis-da"><strong>Salomé, directrice artistique :</strong> ' + esc(id.avis) + '</p>';
+    h += '<div class="pistes-grille">' + lg.map((x, i) => {
+      const f = x.fichiers || {}, png = L[f.planche_png], retenue = i === Number(id.retenue != null ? id.retenue : id.choisi) && x.note, enLigne = i === surBoutique;
+      const avis = [x.force ? esc(x.force) : '', x.probleme && !/^aucun/i.test(x.probleme) ? 'À reprendre : ' + esc(x.probleme) : ''].filter(Boolean).join(' ');
+      return '<article class="piste-carte' + (enLigne ? ' choisi' : '') + '">' +
+        (png ? '<a class="piste-planche" href="' + esc(png) + '" target="_blank" rel="noopener" title="Ouvrir la planche en grand"><img src="' + esc(png) + '" alt="Planche de la piste ' + (i + 1) + ', ' + esc(x.nom) + '" loading="lazy"></a>' : '') +
+        '<div class="piste-infos"><div class="piste-tete"><strong>' + esc(x.nom) + '</strong>' + (x.note ? '<span class="pill">' + x.note + '/10</span>' : '') + (retenue ? '<span class="pill">Retenue par Salomé</span>' : '') + (enLigne ? '<span class="pill vert">Sur la boutique</span>' : '') + '</div>' +
+        '<p class="petit">' + esc(x.idee || '') + '</p>' + (avis ? '<p class="petit doux">' + avis + '</p>' : '') + (x.corrigee ? '<p class="petit doux">Retouchée par Salomé avant de t\'être montrée.</p>' : '') +
+        '<div class="piste-actions">' + (enLigne ? '<span class="petit doux">Son logo, son icône, ses couleurs et ses polices sont sur la boutique.</span>' : '<button type="button" class="btn petit' + (retenue ? ' noir' : '') + '" data-action="choisir-logo" data-i="' + i + '" data-nom="' + esc(x.nom) + '">Choisir cette piste</button>') +
+        '</div><details class="piste-fichiers"><summary>Les fichiers</summary><p class="logo-fichiers">' + FICHIERS.filter(([k]) => f[k] && L[f[k]]).map(([k, nom]) => '<a href="' + esc(L[f[k]]) + '" download="' + esc((b.slug || 'marque') + '-' + k.replace('_', '-') + (k === 'planche_png' ? '.png' : '.svg')) + '" target="_blank" rel="noopener">' + esc(nom) + '</a>').join(' · ') + '</p></details></div></article>';
+    }).join('') + '</div>';
+    if (surBoutique < 0) h += '<p class="petit">Aucune piste n\'est encore sur la boutique : elle affiche le nom de la marque dans sa police. Choisir une piste y met son logo, son icône, ses couleurs et ses polices, telles que la planche les montre.</p>';
+    return h + refaireMarque(b);
+  }
+  // refaire la marque (le studio : trois pistes sur planche), au prix affiché ; ou, pendant qu'elle se refait, où on en est
+  function refaireMarque(b) {
+    const ch = (b.chaine || []).find((x) => x.id === 'logo') || {};
+    if (ch.etat && ch.etat !== 'fait') return '<p class="petit piste-attente"><span class="pulse" aria-hidden="true"></span>Clémence compose trois nouvelles pistes ; Salomé les jugera sur planche avant qu\'elles arrivent ici.</p>';
+    if (b.refaire_marque && b.refaire_marque.possible) return '<div class="piste-refaire"><button type="button" class="btn petit" data-action="refaire-marque" data-devis="' + esc(String(b.refaire_marque.devis)) + '">' + (Number((b.identite || {}).version) === 2 ? 'Refaire la marque' : 'Passer au studio de marque') + ' (environ ' + usd(b.refaire_marque.devis) + ')</button><span class="petit doux">Trois pistes complètes (logo, icône, sceau, couleurs, polices) sur leurs planches, jugées par Salomé. La boutique ne change pas tant que tu n\'en choisis pas une.</span></div>';
+    return '';
+  }
+
   /* ── la marque : le logo choisi, le nom, la plateforme, la palette ── */
   function panneauMarque(b) {
     const d = b.dossier || {}, id = b.identite || {}, lg = id.logos || [], n = d.naming, p = d.plateforme, ch = d.charte, L = b.liens || {};
     if (!p && !n && !lg.length) return attenteEquipe('Léna, Arthur, Salomé, Clémence et Élise construisent la marque après les études et l\'offre.');
     let h = '<div class="formulaire">';
     if (p) h += '<div class="plateforme"><p class="surtitre">La niche</p><p class="grand-texte">' + esc((p.niche || {}).nom || '') + '</p><p>' + esc(p.promesse || '') + '</p><p class="petit doux">Contre : ' + esc((p.niche || {}).ennemi || '') + ' · Archétype : ' + esc(p.archetype || '') + ' · ' + esc((p.personnalite || []).join(', ')) + '</p></div>';
-    if (lg.length) {
+    if (lg.length && Number(id.version) === 2) h += pistesMarque(b);
+    else if (lg.length) {
       const pal = (b.da || {}).palette || {};
       const VERSIONS = { horizontal: 'horizontal', vertical: 'vertical', mot: 'mot', symbole: 'symbole', monogramme: 'icône', horizontal_inverse: 'horizontal inversé', mot_inverse: 'mot inversé', symbole_inverse: 'symbole inversé' };
       h += '<h3 class="titre-bloc">Le logo</h3><div class="logos-grille">' + lg.map((x, i) => {
@@ -2425,8 +2527,9 @@
           (inverse && L[inverse] ? '<div class="logo-planche" style="background:' + esc(pal.encre || '#111') + '"><img src="' + esc(L[inverse]) + '" alt=""></div>' : '') +
           (f.monogramme && L[f.monogramme] ? '<div class="logo-icones">' + [48, 32, 16].map((c) => '<img src="' + esc(L[f.monogramme]) + '" width="' + c + '" height="' + c + '" alt="">').join('') + '<span class="petit doux">Icône du site et avatar des réseaux</span></div>' : '') +
           '<div class="logo-infos"><strong>' + esc(x.nom) + '</strong><span class="petit doux">' + esc(x.idee || '') + '</span><span class="logo-fichiers">' + Object.keys(VERSIONS).filter((v) => f[v]).concat(Object.keys(f).filter((v) => !VERSIONS[v])).map((v) => '<a href="' + esc(L[f[v]] || '#') + '" download="' + esc((b.slug || 'logo') + '-' + v + '.svg') + '" target="_blank" rel="noopener">' + esc(VERSIONS[v] || v) + '</a>').join(' · ') + '</span>' +
-          (choisi ? '<span class="pill vert">Sur la boutique</span>' : '<button type="button" class="btn petit" data-action="choisir-logo" data-i="' + i + '">Choisir ce logo</button>') + '</div></div>';
-      }).join('') + '</div><p class="petit doux">Les fichiers sont en SVG (vectoriel) : ils s\'agrandissent sans flou, pour l\'impression comme pour les réseaux.</p>';
+          (choisi && x.valide === true ? '<span class="pill vert">Sur la boutique</span>' : '<button type="button" class="btn petit" data-action="choisir-logo" data-i="' + i + '">Mettre ce logo sur la boutique</button>') + '</div></div>';
+      }).join('') + '</div>' + (lg.some((x, i) => i === Number(id.choisi) && x.valide === true) ? '' : '<p class="petit">Aucun logo n\'est sur la boutique : elle affiche le nom de la marque, composé dans sa police. Un logo n\'y va que si tu le choisis toi-même.</p>') +
+        '<p class="petit doux">Les fichiers sont en SVG (vectoriel) : ils s\'agrandissent sans flou, pour l\'impression comme pour les réseaux.</p>' + refaireMarque(b);
     }
     if (n) {
       h += '<h3 class="titre-bloc">Le nom</h3><p><strong>' + esc((b.marque || {}).nom || '') + '</strong>' + (n.slogan ? ' · « ' + esc(n.slogan) + ' »' : '') + '</p><div class="table-defile"><table class="table"><thead><tr><th>Nom</th><th>Domaines</th><th></th></tr></thead><tbody>' +

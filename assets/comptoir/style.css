@@ -200,6 +200,11 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .etape.courante .avatar, .etape.en_cours .avatar { background: color-mix(in oklab, var(--c) 16%, var(--surface)); color: color-mix(in oklab, var(--c) 80%, var(--encre)); box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--c) 45%, transparent); animation: travail 1.6s ease-in-out infinite; }
 .etape.erreur, .etape.bloque { border-color: color-mix(in oklab, var(--rouge) 50%, transparent); background: var(--rouge-pale); }
 .etape.erreur .avatar, .etape.bloque .avatar { background: var(--rouge); color: #fff; box-shadow: none; }
+/* une mission « faite » dont le livrable est vide : ni la coche ni le rouge d'une panne, le jaune d'un travail à reprendre.
+   (L'état s'appelle « creuse » : « .vide » est déjà le style des écrans vides, ses marges agrandissaient la carte.) */
+.etape.creuse { border-color: color-mix(in oklab, var(--jaune) 45%, transparent); background: var(--jaune-pale); }
+.etape.creuse .avatar { background: var(--jaune); color: #fff; box-shadow: none; }
+.etape.creuse .etape-agent { color: var(--jaune); }
 .etape.bientot { background: transparent; border-style: dashed; border-color: var(--ligne-2); }
 .etape.bientot .avatar { opacity: .55; }
 .etape.bientot .etape-texte { opacity: .7; }
@@ -444,6 +449,24 @@ input[readonly] { background: var(--surface-2); color: var(--doux); }
 .logo-infos { display: grid; gap: 6px; justify-items: start; padding: 12px; }
 .logo-fichiers { font-size: 12px; }
 .logo-fichiers a { color: var(--bleu); }
+/* le studio de marque : trois planches, la plus grande possible, le jugement de Salomé dessous */
+.avis-da { margin: 0 0 12px; max-width: 72ch; }
+.pistes-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 14px; }
+.piste-carte { display: grid; align-content: start; border: 1px solid var(--ligne); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.piste-carte.choisi { border-color: var(--vert); box-shadow: 0 0 0 3px var(--vert-pale); }
+.piste-planche { display: block; background: #ECEAE5; border-bottom: 1px solid var(--ligne); }
+.piste-planche img { display: block; width: 100%; height: auto; aspect-ratio: 4 / 5; }
+.piste-planche:focus-visible { outline: 2px solid var(--bleu); outline-offset: -2px; }
+.piste-infos { display: grid; gap: 6px; padding: 12px 14px 14px; }
+.piste-tete { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; }
+.piste-tete strong { margin-right: auto; }
+.piste-infos p { margin: 0; }
+.piste-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 4px; }
+.piste-refaire { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 12px; }
+.piste-fichiers summary { cursor: pointer; font-size: 13px; color: var(--doux); width: max-content; }
+.piste-fichiers summary:focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; border-radius: 4px; }
+.piste-fichiers p { margin: 6px 0 0; }
+.piste-attente { display: flex; align-items: center; gap: 10px; }
 .palette-mini { display: flex; flex-wrap: wrap; gap: 10px; }
 .palette-mini span { display: grid; gap: 2px; width: 96px; }
 .palette-mini i { display: block; height: 44px; border-radius: 8px; box-shadow: inset 0 0 0 1px var(--ligne); }
@@ -796,6 +819,8 @@ a.mini { display: inline-flex; align-items: center; color: inherit; text-decorat
 .interrupteur input:checked + .glissiere { background: var(--accent); }
 :root[data-theme="nuit"] .avatar { color: color-mix(in oklab, var(--c) 45%, #fff); background: color-mix(in oklab, var(--c) 26%, var(--surface)); }
 :root[data-theme="nuit"] .etape.fait .avatar, :root[data-theme="nuit"] .etape.erreur .avatar, :root[data-theme="nuit"] .etape.bloque .avatar { color: #fff; }
+/* de nuit le jaune est clair : la pastille de la mission vide prend une encre sombre */
+:root[data-theme="nuit"] .etape.creuse .avatar { background: var(--jaune); color: #1F1603; }
 :root[data-theme="nuit"] .pilotage { --pi-marge: #2DB586; --pi-couts: #8190AE; }
 :root[data-theme="nuit"] .logo-planche, :root[data-theme="nuit"] .modale-extrait { background: var(--surface-2); }
 
@@ -1533,3 +1558,19 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .rx-service { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .rx-reseau.sans { align-items: center; justify-content: space-between; cursor: default; border-style: dashed; }
 .rx-reseau.sans .video-actions { flex: none; }
+
+/* ── le studio photo (onglet Photos) : les images d'Iris, leur contrôle, le prix avant de lancer ── */
+.studio-photo { display: grid; gap: 14px; margin-bottom: 26px; }
+.studio-photo > p { margin: 0; }
+.studio-plans { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 12px; }
+.studio-plan { margin: 0; display: grid; gap: 8px; align-content: start; min-width: 0; }
+.studio-img { aspect-ratio: 4 / 5; border-radius: 10px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; }
+.studio-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.studio-plan.ecarte .studio-img img, .studio-plan.echec .studio-img img { opacity: .45; filter: grayscale(.6); }
+.studio-vide { padding: 8px; text-align: center; }
+.studio-plan figcaption { display: grid; gap: 4px; font-size: 13px; }
+.studio-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.studio-ligne .pill { height: 20px; font-size: 11px; }
+.studio-reglages summary { cursor: pointer; color: var(--doux); width: max-content; }
+.studio-reglages summary:focus-visible { outline: 2px solid var(--bleu); outline-offset: 2px; border-radius: 4px; }
+.studio-reglages-corps { display: grid; gap: 12px; margin-top: 12px; max-width: 460px; }

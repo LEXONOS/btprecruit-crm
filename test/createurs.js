@@ -75,18 +75,28 @@ function enFlux(d) {
   const u = d.usage || {};
   const ev = [{ type: 'message_start', message: { id: 'msg_f', type: 'message', role: 'assistant', model: d.model, content: [], stop_reason: null, usage: { input_tokens: u.input_tokens || 0, output_tokens: 1 } } }];
   (d.content || []).forEach((b, i) => {
-    if (b.type === 'tool_use') {
-      ev.push({ type: 'content_block_start', index: i, content_block: { type: 'tool_use', id: b.id, name: b.name, input: {} } });
-      const j = JSON.stringify(b.input || {});
+    if (b.type === 'tool_use' || b.type === 'server_tool_use') {
+      // (b.json : le texte brut de l'entrée, pour un outil coupé en plein milieu)
+      ev.push({ type: 'content_block_start', index: i, content_block: { type: b.type, id: b.id, name: b.name, input: {} } });
+      const j = b.json != null ? b.json : JSON.stringify(b.input || {});
       for (let k = 0; k < j.length; k += 37) ev.push({ type: 'content_block_delta', index: i, delta: { type: 'input_json_delta', partial_json: j.slice(k, k + 37) } });
+    } else if (b.type === 'thinking') {
+      // la réflexion n'est pas rendue (display « omitted ») : un bloc vide, puis sa signature
+      ev.push({ type: 'content_block_start', index: i, content_block: { type: 'thinking', thinking: '', signature: '' } });
+      if (b.signature) ev.push({ type: 'content_block_delta', index: i, delta: { type: 'signature_delta', signature: b.signature } });
+    } else if (b.type === 'web_search_tool_result') {
+      ev.push({ type: 'content_block_start', index: i, content_block: b });
     } else {
       ev.push({ type: 'content_block_start', index: i, content_block: { type: 'text', text: '' } });
       ev.push({ type: 'content_block_delta', index: i, delta: { type: 'text_delta', text: b.text || '' } });
     }
-    ev.push({ type: 'content_block_stop', index: i });
+    if (!b.ouvert) ev.push({ type: 'content_block_stop', index: i });
   });
-  ev.push({ type: 'message_delta', delta: { stop_reason: d.stop_reason }, usage: { output_tokens: u.output_tokens || 0 } });
-  ev.push({ type: 'message_stop' });
+  // (d.interrompu : la connexion tombe avant la fin, ni raison d'arrêt ni fin de message)
+  if (!d.interrompu) {
+    ev.push({ type: 'message_delta', delta: { stop_reason: d.stop_reason }, usage: Object.assign({ output_tokens: u.output_tokens || 0 }, u.server_tool_use ? { server_tool_use: u.server_tool_use } : {}) });
+    ev.push({ type: 'message_stop' });
+  }
   const octets = new TextEncoder().encode(ev.map((e) => 'event: ' + e.type + '\ndata: ' + JSON.stringify(e) + '\n\n').join(''));
   let pos = 0;
   return { ok: true, status: 200, body: new ReadableStream({ pull(c) { if (pos >= octets.length) { c.close(); return; } c.enqueue(octets.slice(pos, pos + 53)); pos += 53; } }) };
@@ -130,7 +140,13 @@ CL.forcer(async (url, o) => {
   CLAUDE.corps = body;
   const outil = body.tools[0].name;
   const prompt = texteDe(body.messages[0].content);
-  CLAUDE.appels.push({ outil, model: body.model, max_tokens: body.max_tokens, prompt, enClair, flux: !!body.stream });
+  CLAUDE.appels.push({ outil, model: body.model, max_tokens: body.max_tokens, prompt, enClair, flux: !!body.stream, corps: body });
+  // des réponses écrites d'avance, une par appel (une fonction reçoit la demande ; null laisse passer la réponse normale)
+  if (CLAUDE.suite && CLAUDE.suite.length) {
+    const x = CLAUDE.suite.shift(), d = typeof x === 'function' ? await x(body, outil) : x;
+    if (d && d.refus) return repJson(d.refus, { type: 'error', error: { type: 'invalid_request_error', message: d.message } });
+    if (d) return reponse(body, Object.assign({ model: body.model, stop_reason: 'tool_use', usage: { input_tokens: 3000, output_tokens: 900 } }, d));
+  }
   // un tour où le modèle parle sans remplir l'outil, une réponse coupée par la longueur en plein outil
   if (CLAUDE.texteSeul) { CLAUDE.texteSeul = false; return reponse(body, { model: body.model, content: [{ type: 'text', text: 'Je réfléchis à tes idées.' }], stop_reason: 'end_turn', usage: { input_tokens: 3000, output_tokens: 40 } }); }
   if (CLAUDE.coupe) { CLAUDE.coupe = false; return reponse(body, { model: body.model, content: [{ type: 'tool_use', id: 'tu_coupe', name: outil, input: {} }], stop_reason: 'max_tokens', usage: { input_tokens: 3000, output_tokens: body.max_tokens } }); }
@@ -884,12 +900,160 @@ async function jusqua(id, statuts, n) {
   sortieT = await CL.appeler(db, milaC, demande());
   assert.strictEqual(CLAUDE.appels.length, n1 + 2, 'un tour de texte, puis l\'outil');
   assert.ok(/Appelle maintenant l'outil proposer_idees/.test(texteDe(CLAUDE.corps.messages[2].content)) && sortieT.sortie.idees.length === 5);
-  // une réponse coupée par la longueur en plein outil : refaite avec plus de place
-  CLAUDE.coupe = true;
+  // 26 bis. La réponse coupée ou vide n'est JAMAIS un travail rendu (boutique Moufli, 18 déc. : une stratégie SEO et un
+  //     plan Google Ads vides, gardés et payés). Sonnet 5.5 réfléchit d'office et cette réflexion compte dans max_tokens :
+  //     le plafond envoyé est la taille de la réponse plus la place de la réflexion.
+  assert.strictEqual(CLAUDE.appels[CLAUDE.appels.length - 1].max_tokens, 3500 + CL.MARGE_REFLEXION, 'la place de la réflexion s\'ajoute à celle de la réponse');
+  const depenseDe = async () => C.depense(await db.one('hq_createurs', { eq: { id: mila.id } })).jour;
+  // (ces essais dépensent exprès : la dépense du jour est remise où elle était à la fin, pour la suite)
+  const coutsAvant = (await db.one('hq_createurs', { eq: { id: mila.id } })).couts;
+  const IDEES = { idees: [1, 2, 3, 4, 5].map((i) => ({ titre: 'Idée ' + i })) };
+  const coupee = (body, outil) => ({ content: [{ type: 'tool_use', id: 'tu_coupe', name: outil, json: '{"idees":[{"titre":"Idée 1"},{"tit' }], stop_reason: 'max_tokens', usage: { input_tokens: 3000, output_tokens: body.max_tokens } });
+  // une réponse coupée par la longueur en plein outil : refaite une fois, avec le plafond le plus haut, la même demande
+  CLAUDE.suite = [coupee];
   n1 = CLAUDE.appels.length;
   sortieT = await CL.appeler(db, milaC, demande());
-  assert.strictEqual(CLAUDE.appels.length, n1 + 2); assert.strictEqual(CLAUDE.appels[n1 + 1].max_tokens, 7000, 'relancée avec deux fois plus de place');
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2); assert.strictEqual(CLAUDE.appels[n1 + 1].max_tokens, CL.JETONS_MAX, 'relancée avec le plafond le plus haut');
+  assert.strictEqual(CLAUDE.appels[n1 + 1].corps.messages.length, 1, 'sans recherche à garder, la même demande repart telle quelle');
   assert.strictEqual(sortieT.sortie.idees.length, 5);
+  const NORMALE = (4000 * 2 + 1500 * 10) / 1e6;   // une réponse ordinaire du faux Claude, au prix de Sonnet 5.5
+  assert.ok(Math.abs(sortieT.cout - ((3000 * 2 + 13500 * 10) / 1e6 + NORMALE)) < 1e-9, 'la réponse coupée est payée et comptée : ' + sortieT.cout);
+  // coupée deux fois : une erreur, jamais un travail vide ; les deux réponses sont comptées dans la dépense du jour
+  CLAUDE.suite = [coupee, coupee];
+  n1 = CLAUDE.appels.length;
+  let avantJ = await depenseDe();
+  const compteur = { total: 0 };
+  await assert.rejects(CL.avecDepense(compteur, () => CL.appeler(db, milaC, demande())), (e) => e.code === 'claude' && /coupée par sa longueur/.test(e.message), 'coupée deux fois : une erreur');
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2, 'deux réponses au plus, pas une de plus');
+  const deuxCoupes = ((3000 * 2 + 13500 * 10) + (3000 * 2 + CL.JETONS_MAX * 10)) / 1e6;
+  assert.ok(Math.abs((await depenseDe()) - avantJ - deuxCoupes) < 1e-6, 'les deux réponses coupées restent comptées dans la dépense du jour');
+  assert.ok(Math.abs(compteur.total - deuxCoupes) < 1e-6, 'et dans le compteur de la mission, qui les garde malgré l\'échec : ' + compteur.total);
+  // un outil dont le JSON ne se relit pas, même sans « max_tokens » : traité comme coupé, jamais pris pour une entrée vide
+  CLAUDE.suite = [(body, outil) => ({ content: [{ type: 'tool_use', id: 'tu_x', name: outil, json: '{"idees":[{"titre":"Idée' }], stop_reason: 'tool_use' })];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2); assert.strictEqual(sortieT.sortie.idees.length, 5, 'un JSON illisible est redemandé');
+  // la connexion tombe au milieu de la réponse (ni raison d'arrêt ni fin de message) : une coupure, pas une réponse
+  CLAUDE.suite = [(body, outil) => ({ content: [{ type: 'tool_use', id: 'tu_i', name: outil, json: '{"idees":[', ouvert: true }], interrompu: true })];
+  n1 = CLAUDE.appels.length;
+  await assert.rejects(CL.appeler(db, milaC, demande()), (e) => e.code === 'surcharge' && /coupée en route/.test(e.message), 'un flux interrompu est une coupure');
+  assert.strictEqual(CLAUDE.appels.length, n1 + 1);
+  // l'outil appelé avec une entrée vide : redemandé une fois, dans la conversation (sa réponse d'outil, en erreur)
+  CLAUDE.suite = [(body, outil) => ({ content: [{ type: 'thinking', signature: 'sig-1' }, { type: 'tool_use', id: 'tu_vide', name: outil, input: {} }] })];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2); assert.strictEqual(sortieT.sortie.idees.length, 5, 'un travail vide est redemandé');
+  let suiteM = CLAUDE.appels[n1 + 1].corps.messages;
+  assert.strictEqual(suiteM.length, 3);
+  assert.deepStrictEqual(suiteM[1].content.map((x) => x.type), ['thinking', 'tool_use'], 'la réponse repart entière, sa réflexion comprise');
+  assert.strictEqual(suiteM[1].content[0].signature, 'sig-1', 'la réflexion repart avec sa signature, telle quelle');
+  let retour = suiteM[2].content.find((x) => x.type === 'tool_result');
+  assert.ok(retour && retour.tool_use_id === 'tu_vide' && retour.is_error === true && /il manque idees/.test(retour.content), 'l\'outil vide reçoit sa réponse, en erreur : ' + JSON.stringify(suiteM[2].content));
+  // vide deux fois : une erreur
+  const vide = (body, outil) => ({ content: [{ type: 'tool_use', id: 'tu_v' + CLAUDE.appels.length, name: outil, input: {} }] });
+  CLAUDE.suite = [vide, vide];
+  n1 = CLAUDE.appels.length;
+  await assert.rejects(CL.appeler(db, milaC, demande()), (e) => e.code === 'claude' && /travail vide \(idees absents\)/.test(e.message), 'vide deux fois : une erreur');
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2);
+  // le travail emballé dans une clé de plus (objet, ou texte JSON) : déballé, sans nouvelle demande
+  for (const emballe of [{ resultat: IDEES }, { reponse: JSON.stringify(IDEES) }]) {
+    CLAUDE.suite = [(body, outil) => ({ content: [{ type: 'tool_use', id: 'tu_e', name: outil, input: emballe }] })];
+    n1 = CLAUDE.appels.length;
+    sortieT = await CL.appeler(db, milaC, demande());
+    assert.strictEqual(CLAUDE.appels.length, n1 + 1); assert.strictEqual(sortieT.sortie.idees.length, 5, 'déballé : ' + JSON.stringify(Object.keys(emballe)));
+  }
+  // un outil à plusieurs champs obligatoires : plus de la moitié absents, il est redemandé ; une liste vide ou un zéro
+  // sont des réponses (« aucun »), pas des absences
+  const OUTIL_P = { name: 'plan', description: 'Un plan', input_schema: { type: 'object', required: ['resume', 'groupes', 'budget'], properties: { resume: { type: 'string' }, groupes: { type: 'array', items: { type: 'string' } }, budget: { type: 'number' } } } };
+  CLAUDE.suite = [(body, outil) => ({ content: [{ type: 'tool_use', id: 'tu_p1', name: outil, input: { resume: 'Un plan.' } }] }), (body, outil) => ({ content: [{ type: 'tool_use', id: 'tu_p2', name: outil, input: { resume: 'Un plan.', groupes: [], budget: 0 } }] })];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande({ outil: OUTIL_P }));
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2, 'deux champs obligatoires sur trois absents : redemandé');
+  assert.deepStrictEqual(sortieT.sortie, { resume: 'Un plan.', groupes: [], budget: 0 }, 'une liste vide et un zéro sont des réponses');
+  CLAUDE.suite = [(body, outil) => ({ content: [{ type: 'tool_use', id: 'tu_p3', name: outil, input: { resume: 'Un plan.', groupes: ['a'] } }] })];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande({ outil: OUTIL_P }));
+  assert.strictEqual(CLAUDE.appels.length, n1 + 1, 'un champ sur trois absent : gardé tel quel');
+  // coupée après des recherches déjà payées : les recherches et leurs résultats repartent tels qu'ils sont arrivés, la
+  // réflexion signée aussi ; l'outil à moitié écrit, la recherche sans résultat et la réflexion sans signature tombent
+  const RESULTAT = { type: 'web_search_tool_result', tool_use_id: 'srv_1', content: [{ type: 'web_search_result', url: 'https://exemple.fr/flamants', title: 'Les flamants', encrypted_content: 'CHIFFRE-1', page_age: '3 jours' }] };
+  CLAUDE.suite = [(body, outil) => ({ content: [
+    { type: 'thinking', signature: 'sig-a' }, { type: 'server_tool_use', id: 'srv_1', name: 'web_search', input: { query: 'flamants roses' } }, RESULTAT,
+    { type: 'text', text: 'Je prépare les idées.' }, { type: 'server_tool_use', id: 'srv_2', name: 'web_search', input: { query: 'sans réponse' } }, { type: 'thinking', signature: 'sig-b' }, { type: 'thinking' },
+    { type: 'tool_use', id: 'tu_c', name: outil, json: '{"idees":[{"titre":"Id' }], stop_reason: 'max_tokens', usage: { input_tokens: 40000, output_tokens: body.max_tokens, server_tool_use: { web_search_requests: 2 } } })];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande({ recherches: 2 }));
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2); assert.strictEqual(sortieT.sortie.idees.length, 5);
+  suiteM = CLAUDE.appels[n1 + 1].corps.messages;
+  assert.strictEqual(suiteM.length, 3, 'la demande, ce qui est entier de la réponse, la consigne');
+  assert.deepStrictEqual(suiteM[1].content.map((x) => x.type + (x.id ? ':' + x.id : '')), ['thinking', 'server_tool_use:srv_1', 'web_search_tool_result', 'text'], 'gardé : ' + JSON.stringify(suiteM[1].content.map((x) => x.type)));
+  assert.deepStrictEqual(suiteM[1].content[2], RESULTAT, 'le résultat de recherche repart exactement comme il est arrivé (son contenu chiffré compris)');
+  assert.deepStrictEqual(suiteM[1].content[1].input, { query: 'flamants roses' });
+  assert.ok(/coupée par sa longueur/.test(texteDe(suiteM[2].content)) && /aucune nouvelle recherche/.test(texteDe(suiteM[2].content)), 'la consigne : l\'outil seul, sans nouvelle recherche');
+  assert.strictEqual(CLAUDE.appels[n1 + 1].corps.tools.length, 2, 'les mêmes outils que la demande qui a fait les recherches');
+  assert.strictEqual(CLAUDE.appels[n1 + 1].max_tokens, CL.JETONS_MAX);
+  assert.ok(Math.abs(sortieT.cout - ((40000 * 2 + 13500 * 10) / 1e6 + 2 * 0.01 + NORMALE)) < 1e-9, 'les recherches sont payées une seule fois : ' + sortieT.cout);
+  // Claude refuse la suite qu'on lui renvoie (un bloc qu'il n'accepte pas) : la demande d'origine repart seule, avec la
+  // place agrandie ; ce refus ne coûte rien, et la mission n'échoue pas pour autant
+  const coupeeApresRecherche = (body, outil) => ({ content: [{ type: 'server_tool_use', id: 'srv_9', name: 'web_search', input: { query: 'flamants' } }, Object.assign({}, RESULTAT, { tool_use_id: 'srv_9' }), { type: 'tool_use', id: 'tu_c9', name: outil, json: '{"idees":[' }], stop_reason: 'max_tokens', usage: { input_tokens: 40000, output_tokens: body.max_tokens, server_tool_use: { web_search_requests: 1 } } });
+  CLAUDE.suite = [coupeeApresRecherche, { refus: 400, message: 'messages.1.content.0: unexpected block in assistant turn' }];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande({ recherches: 2 }));
+  assert.deepStrictEqual(CLAUDE.appels.slice(n1).map((x) => [x.corps.messages.length, x.max_tokens]), [[1, 13500], [3, CL.JETONS_MAX], [1, CL.JETONS_MAX]], 'la suite refusée : la demande d\'origine repart seule, au plafond agrandi');
+  assert.strictEqual(sortieT.sortie.idees.length, 5);
+  assert.ok(Math.abs(sortieT.cout - ((40000 * 2 + 13500 * 10) / 1e6 + 0.01 + NORMALE)) < 1e-9, 'le refus ne coûte rien : ' + sortieT.cout);
+  // la même chose après un outil rendu vide dont la suite est refusée
+  CLAUDE.suite = [vide, { refus: 400, message: 'messages.2.content.0.tool_result: unexpected' }];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.deepStrictEqual(CLAUDE.appels.slice(n1).map((x) => x.corps.messages.length), [1, 3, 1]); assert.strictEqual(sortieT.sortie.idees.length, 5);
+  // un plafond de sortie que le modèle refuse (un modèle plus petit) : repris à sa mesure, le refus ne coûte rien ; et
+  // coupé à ce plafond-là, il n'y a pas plus de place à donner : une erreur
+  CLAUDE.suite = [{ refus: 400, message: 'max_tokens: 13500 > 8192, which is the maximum allowed number of output tokens for ce-modele' }];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2); assert.strictEqual(CLAUDE.appels[n1 + 1].max_tokens, 8192, 'repris au plafond que le modèle annonce');
+  assert.strictEqual(sortieT.sortie.idees.length, 5);
+  CLAUDE.suite = [{ refus: 400, message: 'max_tokens: 13500 > 8192, which is the maximum allowed number of output tokens for ce-modele' }, coupee];
+  n1 = CLAUDE.appels.length;
+  await assert.rejects(CL.appeler(db, milaC, demande()), (e) => e.code === 'claude' && /coupée par sa longueur \(8192 jetons\)/.test(e.message));
+  assert.strictEqual(CLAUDE.appels.length, n1 + 2);
+  assert.deepStrictEqual(CLAUDE.suite, [], 'toutes les réponses écrites d\'avance ont servi');
+  // le temps qu'il faut devant soi suit la taille de la réponse attendue : une minute ne suffit pas à une longue réponse
+  // (rien n'est demandé, rien n'est payé), elle suffit à une courte
+  assert.deepStrictEqual([500, 3500, 8000, 20000].map(CL.tempsPour), [32000, 59000, 95000, 95000]);
+  n1 = CLAUDE.appels.length;
+  await assert.rejects(CL.avecEcheance(Date.now() + 60000, () => CL.appeler(db, milaC, demande({ maxTokens: 8000 }))), (e) => e.code === 'temps');
+  assert.strictEqual(CLAUDE.appels.length, n1, 'une longue réponse n\'est pas lancée à une minute de la coupure');
+  sortieT = await CL.avecEcheance(Date.now() + 60000, () => CL.appeler(db, milaC, demande({ maxTokens: 500 })));
+  assert.strictEqual(CLAUDE.appels.length, n1 + 1, 'une courte, si');
+  // coupée, et plus le temps de la redemander dans ce passage : un essai compté (pas une simple attente), pour qu'une
+  // mission ne repaie pas sa première réponse à chaque passage sans jamais s'arrêter
+  CLAUDE.suite = [async (body, outil) => { await dormir(700); return coupee(body, outil); }];
+  n1 = CLAUDE.appels.length;
+  await assert.rejects(CL.avecEcheance(Date.now() + CL.tempsPour(3500) + 300, () => CL.appeler(db, milaC, demande())), (e) => e.code === 'claude' && /le temps manquait/.test(e.message), 'après une réponse payée, le temps qui manque est un essai compté');
+  assert.strictEqual(CLAUDE.appels.length, n1 + 1);
+  // le budget du jour ne couvre pas la réservation avec la place de la réflexion : la demande part avec la seule place
+  // de la réponse (comme avant) plutôt que de ne pas partir ; s'il ne couvre même pas cela, elle ne part pas
+  const budgetA = async (reste) => { const cx = await db.one('hq_createurs', { eq: { id: mila.id } }); const j = C.jourDe(cx); await db.update('hq_createurs', { couts: Object.assign({}, cx.couts, { jours: Object.assign({}, (cx.couts || {}).jours, { [j]: 5 - reste }) }) }, { eq: { id: mila.id } }); return db.one('hq_createurs', { eq: { id: mila.id } }); };
+  milaC = await budgetA(0.12);
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.strictEqual(CLAUDE.appels.length, n1 + 1); assert.strictEqual(CLAUDE.appels[n1].max_tokens, 3500, 'budget serré : la demande part avec la place de la réponse seule');
+  assert.strictEqual(sortieT.sortie.idees.length, 5);
+  assert.ok((await depenseDe()) <= 5 + 1e-9, 'le budget du jour n\'est jamais dépassé');
+  // coupée avec un budget qui ne couvre pas le plafond le plus haut : la reprise part au double de ce qui a été coupé
+  milaC = await budgetA(0.45);
+  CLAUDE.suite = [coupee];
+  n1 = CLAUDE.appels.length;
+  sortieT = await CL.appeler(db, milaC, demande());
+  assert.deepStrictEqual(CLAUDE.appels.slice(n1).map((x) => x.max_tokens), [13500, 27000], 'la reprise au double quand le budget ne couvre pas 32 000 jetons');
+  milaC = await budgetA(0.02);
+  n1 = CLAUDE.appels.length;
+  await assert.rejects(CL.appeler(db, milaC, demande()), (e) => e.code === 'budget');
+  assert.strictEqual(CLAUDE.appels.length, n1, 'budget épuisé : rien n\'est demandé');
+  await db.update('hq_createurs', { couts: coutsAvant }, { eq: { id: mila.id } });
+  milaC = await db.one('hq_createurs', { eq: { id: mila.id } });
   // un compte où le modèle moyen n'est pas ouvert : le plus récent de la même famille que sa clé propose, compté au prix prudent
   const cleFermee = 'sk-ant-api03-compte-ferme-' + 'Rr5_'.repeat(20) + 'kAA';
   r = await api('POST', { op: 'cle_claude', cle: cleFermee });

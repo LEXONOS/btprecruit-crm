@@ -5,11 +5,11 @@
   "functions": {
     "api/tick.js": {
       "maxDuration": 300,
-      "includeFiles": "{lib/sites/polices/**,lib/comptoir/vitrine/model-viewer.min.js}"
+      "includeFiles": "{lib/sites/polices/**,lib/comptoir/vitrine/model-viewer.min.js,node_modules/@resvg/resvg-wasm/index_bg.wasm}"
     },
     "api/hq.js": {
       "maxDuration": 60,
-      "includeFiles": "{lib/sites/polices/**,lib/comptoir/vitrine/model-viewer.min.js}"
+      "includeFiles": "{lib/sites/polices/**,lib/comptoir/vitrine/model-viewer.min.js,node_modules/@resvg/resvg-wasm/index_bg.wasm}"
     },
     "api/acces.js": {
       "maxDuration": 60
@@ -32,7 +32,7 @@
     },
     "api/comptoir.js": {
       "maxDuration": 300,
-      "includeFiles": "{lib/sites/polices/**,lib/comptoir/vitrine/model-viewer.min.js}"
+      "includeFiles": "{lib/sites/polices/**,lib/comptoir/vitrine/model-viewer.min.js,node_modules/@resvg/resvg-wasm/index_bg.wasm}"
     },
     "api/bourse.js": {
       "maxDuration": 120

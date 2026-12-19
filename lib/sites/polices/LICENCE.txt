@@ -21,6 +21,20 @@ schibsted.woff2 (Schibsted Grotesk) : Copyright 2023 The Schibsted-Grotesk Proje
 sourceserif.woff2 (Source Serif 4) : © 2014 - 2021 Adobe Systems Incorporated (http://www.adobe.com/), with Reserved Font Name 'Source'.
 unbounded.woff2 (Unbounded) : Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
 youngserif.woff2 (Young Serif) : Copyright 2023 The Young Serif Project Authors (https://github.com/noirblancrouge/YoungSerif)
+instrument.woff2 (Instrument Serif) : Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
+marcellus.woff2 (Marcellus) : Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI), with Reserved Font Name "Marcellus"
+tenor.woff2 (Tenor Sans) : Copyright (c) 2010, 2011, Denis Masharov
+gloock.woff2 (Gloock) : Copyright 2022 The Gloock Project Authors (https://github.com/duartp/gloock)
+dmserif.woff2 (DM Serif Display) : Copyright 2014 - 2017 Adobe Systems Incorporated, with Reserved Font Name 'Source'. Copyright 2019 Google LLC.
+cormorant-600.woff2 (Cormorant Garamond) : Copyright 2015 The Cormorant Project Authors (github.com/CatharsisFonts/Cormorant)
+manrope.woff2 (Manrope) : Copyright 2019 The Manrope Project Authors (https://github.com/googlefonts/manrope)
+sora.woff2 (Sora) : Copyright 2019 The Sora Project Authors (https://github.com/sora-xor/sora-font)
+outfit.woff2 (Outfit) : Copyright 2021 The Outfit Project Authors (https://github.com/Outfitio/Outfit-Fonts)
+syne.woff2 (Syne) : Copyright 2019 The Syne Project Authors (https://gitlab.com/bonjour-monde/fonderie/syne-typeface)
+familjen.woff2 (Familjen Grotesk) : Copyright 2021 The Familjen Grotesk Project Authors (https://github.com/Familjen-Sthlm/Familjen-Grotesk)
+fredoka.woff2 (Fredoka) : Copyright 2016 The Fredoka Project Authors (https://github.com/hafontia/Fredoka-One)
+josefin.woff2 (Josefin Sans) : Copyright 2010 The Josefin Sans Project Authors (https://github.com/ThomasJockin/JosefinSansFont-master), with Reserved Font Name "Josefin Sans"
+bitter.woff2 (Bitter) : Copyright 2011 The Bitter Project Authors (https://github.com/solmatas/BitterPro)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:
