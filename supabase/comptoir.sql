@@ -316,3 +316,25 @@ do $$ begin
   end if;
 end $$;
 create index if not exists hq_boutiques_maison on public.hq_boutiques (maison_id) where maison_id is not null;
+
+-- Les fournisseurs, après la vente (19 décembre 2026) : la réclamation ouverte chez CJ sur une commande (un produit
+-- abîmé, manquant, faux, jamais arrivé : la raison, ce qui est demandé, le fil du support de CJ, sa décision), et les
+-- échantillons que Louis se fait livrer (la commande chez CJ, payée sur son clic, et son suivi).
+alter table public.hq_commandes add column if not exists reclamation jsonb;
+create table if not exists public.hq_comptoir_echantillons (
+  id bigint generated always as identity primary key,
+  createur_id bigint not null references public.hq_createurs (id) on delete cascade,
+  boutique_id bigint references public.hq_boutiques (id) on delete set null,
+  etat text not null default 'creation' check (etat in ('creation', 'a_payer', 'paiement', 'payee', 'expediee', 'livree', 'annulee', 'erreur')),
+  adresse jsonb not null,                           -- où le livrer (celle du vendeur, ou une autre que Louis tape)
+  lignes jsonb not null default '[]'::jsonb,        -- [{ vid, nom, quantite }]
+  devis jsonb,                                      -- le prix vu par Louis avant de commander (produit, port, total)
+  cj jsonb not null default '{}'::jsonb,            -- la commande chez CJ : numéro, code, envoi, paiement, montant, suivi
+  erreur text,
+  journal jsonb not null default '[]'::jsonb,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists hq_comptoir_echantillons_compte on public.hq_comptoir_echantillons (createur_id, id desc);
+create index if not exists hq_comptoir_echantillons_boutique on public.hq_comptoir_echantillons (boutique_id, id desc);
+alter table public.hq_comptoir_echantillons enable row level security;

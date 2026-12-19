@@ -440,7 +440,7 @@ const fauxWoop = async (url, o) => {
 WOOP.forcer(fauxWoop, 2);
 
 // CJ Dropshipping : un jeton, une recherche, une variante en stock en Allemagne, le port depuis la Chine et l'Allemagne
-const CJX = { listes: [], catalogue: false, appels: [], commandes: new Map(), creations: [], paiements: [], paiementsGeneres: 0, solde: 50, panne: {}, deux: false, hausse: 0 };
+const CJX = { listes: [], catalogue: false, appels: [], commandes: new Map(), creations: [], paiements: [], paiementsGeneres: 0, solde: 50, panne: {}, deux: false, hausse: 0, litiges: [], creationsLitige: [], fichiersLitige: [] };
 CJ.forcer(async (url, o) => {
   const u = new URL(url), p = u.pathname.replace('/api2.0/v1', '');
   CJX.appels.push(p);
@@ -542,6 +542,52 @@ CJ.forcer(async (url, o) => {
     if (p.endsWith('/simulatePay')) { x.statut = 'UNSHIPPED'; return ok(true); }
     if (p.endsWith('/updateStatus')) { x.statut = { 400: 'UNSHIPPED', 500: 'SHIPPED', 600: 'DELIVERED', 700: 'CANCELLED' }[corps.targetStatus] || x.statut; return ok(true); }
     if (p.endsWith('/updateTrackNumber')) { if (x.statut === 'UNPAID' || x.statut === 'CREATED') return refus(819, 'Order is unpaid'); x.suivi = corps.trackNumber; return ok(true); }
+  }
+  // les réclamations (« disputes ») : seulement sur une commande payée ; une ligne déjà en réclamation ne se choisit plus ;
+  // le support répond dans le fil, puis tranche (remboursement, renvoi, refus)
+  if (p.startsWith('/disputes/')) {
+    const ouverte = (d) => [600, 700, 800].indexOf(d.status) < 0;
+    const vue = (d) => ({ status: d.status, disputeId: d.disputeId, disputeReason: d.reason, replacementAmount: d.replacementAmount || 0, resendOrderCode: d.resendOrderCode || null, refundMoney: d.refundMoney || 0, finallyDeal: d.finallyDeal || null, createDate: d.createDate, updateDate: d.createDate, productInfoList: [] });
+    const RAISONS = [{ disputeReasonId: 1, reasonName: 'Unfortunately, the product was damaged' }, { disputeReasonId: 4, reasonName: 'Missing items' }, { disputeReasonId: 7, reasonName: 'The parcel was not delivered' }];
+    if (p === '/disputes/disputeProducts') {
+      const x = trouver(u.searchParams.get('orderId'));
+      if (!x) return refus(1600100, 'Param error');
+      if (['UNSHIPPED', 'SHIPPED', 'DELIVERED'].indexOf(x.statut) < 0) return refus(1607017, 'The order status does not support disputes');
+      const prise = CJX.litiges.some((d) => d.orderId === x.orderId && ouverte(d));
+      return ok({ orderId: x.orderId, orderNumber: x.orderNumber, productInfoList: x.corps.products.map((l, k) => ({ lineItemId: 'L' + x.orderId + '-' + k, cjProductId: 'P1001', cjVariantId: l.vid, canChoose: !prise, price: l.vid === 'V1002' ? 4.5 : 4.0, quantity: l.quantity, cjProductName: 'Clip Book Light Rechargeable', cjImage: 'https://cf.cjdropshipping.com/p1.jpg', sku: 'CJLA1', supplierName: 'Lumo Factory' })) });
+    }
+    if (p === '/disputes/disputeConfirmInfo') {
+      const x = trouver(corps.orderId);
+      if (!x) return refus(1600100, 'Param error');
+      const prod = Math.round(corps.productInfoList.reduce((t2, l) => t2 + l.price * l.quantity, 0) * 100) / 100;
+      return ok({ orderId: x.orderId, productInfoList: [], expectResultOptionList: ['1', '2'], maxProductPrice: prod, maxPostage: x.port, maxIossTaxAmount: 0, maxIossHandTaxAmount: 0, maxAmount: Math.round((prod + x.port) * 100) / 100, disputeReasonList: RAISONS });
+    }
+    if (p === '/disputes/uploadFile') { CJX.fichiersLitige.push(corps.fileUrl); return ok({ url: 'https://cc-west-usa.oss-us-west-1.aliyuncs.com/dispute/' + CJX.fichiersLitige.length + '.jpg', fileType: 'IMAGE', size: 2048 }); }
+    if (p === '/disputes/create') {
+      CJX.creationsLitige.push(corps);
+      const x = trouver(corps.orderId);
+      if (!x) return refus(1600100, 'Param error');
+      if (!(corps.messageText && corps.messageText.length <= 500)) return refus(1600100, 'messageText');
+      if (CJX.litiges.some((d) => d.orderId === x.orderId && ouverte(d))) return refus(1607020, 'Dispute already exists');
+      const r9 = RAISONS.find((y) => y.disputeReasonId === corps.disputeReasonId);
+      if (!r9) return refus(1607018, 'Dispute reason not found');
+      const d = { disputeId: 'D' + (CJX.litiges.length + 1), orderId: x.orderId, status: 100, reason: r9.reasonName, createDate: Date.now(), messages: [{ messageId: 'M' + Date.now() + 'a', userType: 1, createDate: Date.now(), message: corps.messageText, imageUrl: corps.imageUrl || [], videoUrl: [] }] };
+      CJX.litiges.push(d);
+      if (CJX.panne.litige === 'perdu_apres') { CJX.panne.litige = null; throw new Error('ETIMEDOUT'); }
+      return ok(true);
+    }
+    if (p === '/disputes/getDisputeList') { const x = trouver(u.searchParams.get('orderId')); return ok({ pageNum: 1, pageSize: 10, total: 1, list: CJX.litiges.filter((d) => x && d.orderId === x.orderId).map(vue) }); }
+    if (p === '/disputes/getDisputeMessages') { const d = CJX.litiges.find((y) => y.disputeId === corps.disputeId); return d ? ok({ pageNum: 1, pageSize: 50, total: d.messages.length, list: d.messages }) : refus(1607021, 'Dispute not found'); }
+    if (p === '/disputes/reply') {
+      const d = CJX.litiges.find((y) => y.disputeId === corps.disputeId);
+      if (!d) return refus(1607021, 'Dispute not found');
+      if ([100, 200, 300, 400, 510, 530, 600].indexOf(d.status) < 0) return refus(9063, 'The dispute cannot be replied to');
+      if (CJX.panne.reponse === 'perdu_avant') { CJX.panne.reponse = null; throw new Error('ETIMEDOUT'); }
+      d.messages.push({ messageId: 'M' + d.messages.length + 'r', userType: 1, createDate: Date.now(), message: corps.messageText, imageUrl: corps.imageUrl || [], videoUrl: [] });
+      if (CJX.panne.reponse === 'perdu_apres') { CJX.panne.reponse = null; throw new Error('ETIMEDOUT'); }
+      return ok(true);
+    }
+    if (p === '/disputes/cancel') { const d = CJX.litiges.find((y) => y.disputeId === corps.disputeId); if (!d || !ouverte(d)) return refus(1607022, 'Dispute cannot be cancelled'); d.status = 700; return ok(true); }
   }
   if (p === '/logistic/freightCalculate') { const b = JSON.parse(o.body); if (b.endCountryCode === 'GP') return ok([]); return ok(b.startCountryCode === 'DE' ? [{ logisticName: 'DHL DE', logisticPrice: 4.2, logisticAging: '3-6' }] : [{ logisticName: 'CJPacket', logisticPrice: 3.5, logisticAging: '8-15' }, { logisticName: 'Express', logisticPrice: 12, logisticAging: '5-8' }]); }
   return repJson(404, { code: 404, result: false, message: 'non simulé ' + p });
@@ -2203,6 +2249,164 @@ async function compte(identifiant, prenom, mdp, avecCle) {
         await AP.veiller(db, cV, await bV());
         await db.remove(T, { eq: { boutique_id: id } });
       }
+    }
+    // ── Sami, après la vente (19 décembre 2026) : la réclamation chez CJ, les messages au fournisseur, l'échantillon ──
+    {
+      const REL = require('../lib/comptoir/equipe/relations');
+      const liste = async () => (await api('GET', { op: 'commandes' })).d.commandes;
+      const vieillirRec = async (cid) => { const x = await cmdDe(cid); await db.update('hq_commandes', { reclamation: Object.assign({}, x.reclamation, { vu_le: new Date(Date.now() - 3 * 3600000).toISOString() }) }, { eq: { id: cid } }); };
+      let v2 = (await liste()).find((x) => x.id === c2.id);
+      const v3 = (await liste()).find((x) => x.id === c3.id);
+      egal([v2.reclamation, v2.reclamation_non, typeof v3.reclamation_non], [null, null, 'string'], 'une réclamation s\'ouvre sur une commande payée chez CJ, pas sur une commande que CJ a annulée');
+      egal((await api('POST', { op: 'reclamation_preparer', commande: c3.id })).code, 409, 'rien à réclamer sur une commande que CJ n\'a pas encaissée');
+      r = await api('POST', { op: 'reclamation_preparer', commande: c2.id });
+      const op2 = r.d.options, num2 = 'CPT' + id + '-' + c2.numero;
+      egal([r.code, op2.deja, op2.produits.length, op2.produits[0].quantite, op2.produits[0].prix_usd, op2.raisons.map((x) => x.id), op2.issues, op2.max.total, op2.problemes.length],
+        [200, undefined, 1, 2, 4, [1, 4, 7], ['remboursement', 'renvoi'], 12.2, 6], 'CJ dit ce qu\'il accepte : la ligne en cause, ses raisons, remboursement ou renvoi, le plafond');
+      const br2 = op2.problemes.find((x) => x.id === 'abime').brouillons;
+      vrai(br2.remboursement.en.indexOf(num2) >= 0 && /refund/.test(br2.remboursement.en) && /reissue/.test(br2.renvoi.en) && br2.remboursement.en.length <= 500 && /abîmé/.test(br2.remboursement.fr), 'le brouillon en anglais porte le numéro de la commande chez CJ et ce qui est demandé, avec sa traduction');
+      // ce qui ne part pas
+      const base2 = { commande: c2.id, probleme: 'abime', lignes: [{ ligne: op2.produits[0].ligne, quantite: 1 }], raison: 1, issue: 'remboursement', vers: 'solde', message: br2.remboursement.en };
+      const essai = (x) => api('POST', Object.assign({ op: 'reclamation_ouvrir' }, base2, x));
+      egal([(await essai({ message: 'court' })).code, (await essai({ message: 'x'.repeat(501) })).code, (await essai({ raison: 99 })).code, (await essai({ lignes: [{ ligne: 'L-inconnue', quantite: 1 }] })).code, CJX.creationsLitige.length],
+        [409, 409, 409, 409, 0], 'un message trop court ou trop long, une raison que CJ ne propose pas, un article hors de la commande : rien ne part');
+      // Louis envoie : la photo du client passe par un lien signé et CJ la copie ; la réclamation est retrouvée dans la liste
+      const photo2 = 'b/' + id + '/envoi-0123456789abcdef.jpg';
+      r = await essai({ photos: [photo2, 'b/99999/envoi-0123456789abcdef.jpg', '../secret.jpg', photo2] });
+      const rc2 = r.d.commande.reclamation, cl2 = CJX.creationsLitige[0];
+      egal([r.code, rc2.etat, rc2.issue, rc2.raison.nom, rc2.lignes[0].quantite, rc2.cj.id, rc2.cj.statut, CJX.fichiersLitige, cl2.businessDisputeId, cl2.orderId, cl2.disputeReasonId, cl2.expectType, cl2.refundType, cl2.imageUrl, cl2.productInfoList, typeof r.d.commande.reclamation_non],
+        [200, 'ouverte', 'remboursement', 'Unfortunately, the product was damaged', 1, 'D1', 100, ['https://stockage.test/' + photo2], 'CPT' + c2.id + '-R1', CJX.commandes.get(num2).orderId, 1, 1, 1, ['https://cc-west-usa.oss-us-west-1.aliyuncs.com/dispute/1.jpg'], [{ lineItemId: op2.produits[0].ligne, quantity: 1, price: 4 }], 'string'],
+        'la réclamation part : une ligne, la raison choisie, un remboursement sur le solde, la photo de la boutique (une seule fois ; les chemins d\'ailleurs sont ignorés) ; une seconde ne s\'ouvre pas');
+      egal([(await essai({})).code, CJX.creationsLitige.length], [409, 1], 'déjà ouverte : pas de doublon');
+      vrai(/Réclamation ouverte chez CJ \(Unfortunately, the product was damaged, remboursement demandé\)/.test((await cmdDe(c2.id)).journal[0].quoi), 'le journal de la commande le dit');
+      v2 = (await liste()).find((x) => x.id === c2.id);
+      egal([v2.reclamation.etat, v2.reclamation.non_lus, v2.reclamation.cj.statut_nom], ['ouverte', 0, 'En attente de traitement'], 'la liste la montre');
+      // le passage régulier : relue toutes les deux heures ; le support répond, Louis le reçoit par email
+      const D1 = CJX.litiges.find((x) => x.disputeId === 'D1');
+      D1.messages.push({ messageId: 'M2cj', userType: 2, createDate: Date.now(), message: 'Dear customer, could you please provide a video of the item?', imageUrl: [], videoUrl: [] }); D1.status = 400;
+      let tr = await REL.tick(db, Date.now() + 200000);
+      egal(tr.reclamations, 0, 'vue il y a moins de deux heures : pas relue');
+      await vieillirRec(c2.id);
+      let nMr = MAILS.length;
+      tr = await REL.tick(db, Date.now() + 200000);
+      let rec2 = (await cmdDe(c2.id)).reclamation;
+      const mailR = MAILS.slice(nMr).find((m) => /CJ a répondu/.test(m.o.subject));
+      egal([tr.reclamations, tr.nouvelles, rec2.cj.statut, rec2.fil.map((m) => m.de), !!mailR, !!mailR && /provide a video/.test(mailR.o.text) && mailR.o.subject.indexOf(c2.numero) >= 0],
+        [1, 1, 400, ['moi', 'cj'], true, true], 'le support de CJ répond : le fil est relu, Louis reçoit sa réponse par email');
+      v2 = (await liste()).find((x) => x.id === c2.id);
+      egal([v2.reclamation.non_lus, v2.reclamation.cj.statut_nom, v2.reclamation.fil.length], [1, 'En suspens', 2], 'une réponse non lue se voit');
+      egal((await api('POST', { op: 'reclamation_lu', commande: c2.id })).d.commande.reclamation.non_lus, 0, 'lue');
+      // Louis répond dans le fil ; une réponse dont l'accusé se perd n'est pas renvoyée si elle est arrivée
+      r = await api('POST', { op: 'reclamation_repondre', commande: c2.id, message: 'Here is the video link from the customer.' });
+      egal([r.code, r.d.commande.reclamation.fil.map((m) => m.de), D1.messages.length], [200, ['moi', 'cj', 'moi'], 3], 'la réponse part dans le fil');
+      CJX.panne.reponse = 'perdu_apres';
+      r = await api('POST', { op: 'reclamation_repondre', commande: c2.id, message: 'Any update please?' });
+      egal([r.code, D1.messages.length], [200, 4], 'l\'accusé se perd après l\'envoi : le fil relu montre qu\'elle est arrivée, rien n\'est renvoyé');
+      CJX.panne.reponse = 'perdu_avant';
+      r = await api('POST', { op: 'reclamation_repondre', commande: c2.id, message: 'Second try please' });
+      egal([r.code, /pas partie/.test(r.d.erreur), D1.messages.length], [409, true, 4], 'perdue avant l\'arrivée : Louis le sait, il réessaie');
+      // CJ tranche : remboursé sur le solde ; le message au client est prêt
+      D1.status = 600; D1.finallyDeal = 1; D1.refundMoney = 4;
+      await vieillirRec(c2.id);
+      nMr = MAILS.length;
+      tr = await REL.tick(db, Date.now() + 200000);
+      v2 = (await liste()).find((x) => x.id === c2.id);
+      const mailT = MAILS.slice(nMr).find((m) => /réclamation tranchée/.test(m.o.subject));
+      egal([v2.reclamation.etat, v2.reclamation.cj.issue, v2.reclamation.cj.rembourse_usd, !!mailT, !!mailT && /remboursement de 4,00 \$ sur ton solde CJ/.test(mailT.o.text), /^Bonjour Bruno,/.test(v2.reclamation.client || ''), (v2.reclamation.client || '').indexOf(c2.numero) >= 0, v2.reclamation_non, /Réclamation CJ terminée : remboursé 4,00 \$/.test((await cmdDe(c2.id)).journal[0].quoi)],
+        ['terminee', 'remboursement', 4, true, true, true, true, null, true], 'CJ tranche : la réclamation est close, Louis est prévenu, le message au client est prêt ; une autre pourrait s\'ouvrir');
+      await vieillirRec(c2.id);
+      egal((await REL.tick(db, Date.now() + 200000)).reclamations, 0, 'une réclamation close n\'est plus relue');
+      // l'accusé de CJ se perd à l'ouverture : la réclamation partie est retrouvée, pas envoyée deux fois ; puis Louis l'annule
+      const c4v = await cmdDe(c4.id);
+      if (['payee', 'expediee', 'livree'].indexOf((c4v.appro || {}).etat) >= 0) {
+        const o4 = (await api('POST', { op: 'reclamation_preparer', commande: c4.id })).d.options;
+        CJX.panne.litige = 'perdu_apres';
+        r = await api('POST', { op: 'reclamation_ouvrir', commande: c4.id, probleme: 'jamais', lignes: [{ ligne: o4.produits[0].ligne, quantite: 2 }], raison: 7, issue: 'renvoi', message: o4.problemes.find((x) => x.id === 'jamais').brouillons.renvoi.en });
+        egal([r.code, r.d.commande.reclamation.etat, r.d.commande.reclamation.cj.id, r.d.commande.reclamation.issue, CJX.creationsLitige.length], [200, 'ouverte', 'D2', 'renvoi', 2], 'l\'accusé de CJ se perd : la réclamation est retrouvée dans la liste, une seule part');
+        r = await api('POST', { op: 'reclamation_annuler', commande: c4.id });
+        egal([r.code, r.d.commande.reclamation.etat, CJX.litiges.find((x) => x.disputeId === 'D2').status], [200, 'annulee', 700], 'Louis annule : CJ la ferme');
+        // une réclamation ouverte à la main dans Mon CJ : la tour la propose au suivi, sans en envoyer une seconde
+        CJX.litiges.push({ disputeId: 'D3', orderId: CJX.commandes.get('CPT' + id + '-' + c4.numero).orderId, status: 200, reason: 'Missing items', createDate: Date.now(), messages: [{ messageId: 'M3', userType: 1, createDate: Date.now(), message: 'Opened in My CJ', imageUrl: [], videoUrl: [] }] });
+        r = await api('POST', { op: 'reclamation_preparer', commande: c4.id });
+        egal([r.code, r.d.options.deja.id, r.d.options.produits], [200, 'D3', undefined], 'déjà ouverte dans Mon CJ : proposée au suivi');
+        r = await api('POST', { op: 'reclamation_ouvrir', commande: c4.id, adopter: true });
+        egal([r.code, r.d.commande.reclamation.etat, r.d.commande.reclamation.adoptee, r.d.commande.reclamation.cj.id, r.d.commande.reclamation.fil.length, !!r.d.note, CJX.creationsLitige.length], [200, 'ouverte', true, 'D3', 1, true, 2], 'suivie dans la tour, son fil relu ; rien n\'est envoyé');
+        CJX.litiges.find((x) => x.disputeId === 'D3').status = 700;
+        await vieillirRec(c4.id);
+        await REL.tick(db, Date.now() + 200000);
+        egal((await cmdDe(c4.id)).reclamation.etat, 'annulee', 'annulée chez CJ : la tour le voit');
+      }
+
+      // ── les messages au fournisseur : écrits avec les chiffres de la boutique, copiés par Louis ──
+      let rel = (await vueB()).appro.relations;
+      egal([rel.messages.relie, rel.messages.messages.map((m) => m.id), rel.echantillons, !!rel.adresse, rel.problemes.length], [true, ['volume', 'emballage', 'europe', 'photos', 'qualite'], [], true, 6], 'l\'onglet Fournisseur : cinq messages prêts, pas encore d\'échantillon, une adresse proposée');
+      vrai(/\(CJ product P1001\)/.test(rel.messages.messages[0].en) && /about \d+ orders per month/.test(rel.messages.messages[0].en) && /^Bonjour/.test(rel.messages.messages[0].fr) && rel.messages.messages.every((m) => m.en.length < 700 && !/[—–]/.test(m.en + m.fr)), 'les messages nomment la fiche chez CJ et le volume de la boutique, en anglais avec leur traduction');
+      egal(REL.messages({ appro: { fournisseur: 'cj', pid: 'PX1', nom: 'Gate', variantes: [{ vid: 'A', prix_usd: 3 }] } }, { commandes30: 40 }).messages[0].en.indexOf('about 60 orders per month') >= 0, true, 'le volume demandé : une fois et demie les ventes du mois, arrondi');
+
+      // ── l'échantillon : le prix d'abord (gratuit), la commande chez CJ sur le clic de Louis, le paiement au montant vu ──
+      const adr = { nom: 'Test Vendeur', ligne1: '1 rue de l\'Essai', cp: '69003', ville: 'Lyon', pays: 'FR', telephone: '+33600000001' };
+      egal([(await api('POST', { op: 'echantillon_devis', id, vid: 'V1001', quantite: 1, adresse: Object.assign({}, adr, { telephone: '' }) })).d.erreur.indexOf('le téléphone') >= 0,
+        /ne livre pas/.test((await api('POST', { op: 'echantillon_devis', id, vid: 'V1001', quantite: 1, adresse: Object.assign({}, adr, { pays: 'GP', cp: '97170', ville: 'Petit-Bourg' }) })).d.erreur),
+        (await api('POST', { op: 'echantillon_devis', id, vid: 'V7777', quantite: 1, adresse: adr })).code], [true, true, 409], 'il manque le téléphone ; un pays que CJ ne dessert pas pour ce produit ; une variante inconnue : dit clairement');
+      const ap0 = (await vueB()).appro, vNoir = ap0.variantes.find((v) => v.vid === 'V1001');
+      const creationsAvant = CJX.creations.length, paiementsAvant = CJX.paiements.length;
+      r = await api('POST', { op: 'echantillon_devis', id, vid: 'V1001', quantite: 2, adresse: adr });
+      const dv = r.d.devis;
+      egal([r.code, dv.quantite, dv.produits_usd, dv.depuis, dv.total_usd, Math.round((dv.produits_usd + dv.port_usd) * 100) / 100, dv.total_eur > 0, CJX.creations.length - creationsAvant],
+        [200, 2, Math.round(vNoir.prix_usd * 2 * 100) / 100, ap0.depuis, dv.total_usd, dv.total_usd, true, 0], 'le prix : le produit au prix de CJ et le port le moins cher depuis l\'entrepôt de la boutique ; rien n\'est créé chez CJ');
+      r = await api('POST', { op: 'echantillon_commander', id, vid: 'V1001', quantite: 2, adresse: adr, total_usd: dv.total_usd + 1 });
+      egal([r.code, /Le prix a changé/.test(r.d.erreur), CJX.creations.length - creationsAvant], [409, true, 0], 'un autre total que celui que Louis a vu : rien n\'est créé');
+      r = await api('POST', { op: 'echantillon_commander', id, vid: 'V1001', quantite: 2, adresse: adr, total_usd: dv.total_usd });
+      let e1 = r.d.boutique.appro.relations.echantillons[0];
+      const ce = CJX.creations[CJX.creations.length - 1];
+      egal([r.code, e1.etat, e1.cj.montant_usd > 0, CJX.creations.length - creationsAvant, ce.orderNumber, ce.shippingCustomerName, ce.shippingCity, ce.shippingPhone, ce.products, ce.payType, CJX.paiements.length - paiementsAvant],
+        [200, 'a_payer', true, 1, 'ECH' + id + '-' + e1.id, 'Test Vendeur', 'Lyon', '+33600000001', [{ vid: 'V1001', quantity: 2 }], 3, 0], 'la commande de l\'échantillon est créée chez CJ, au panier, confirmée : le montant exact, rien n\'est débité');
+      vrai(!/PAY\d|"envoi"|"paiement"/.test(JSON.stringify(r.d.boutique.appro.relations)), 'les identifiants de paiement ne sortent pas de la tour');
+      egal([(await api('POST', { op: 'echantillon_payer', id, echantillon: e1.id, montant_usd: e1.cj.montant_usd - 1 })).code, (await api('POST', { op: 'echantillon_payer', id, echantillon: e1.id })).code, CJX.paiements.length - paiementsAvant], [409, 409, 0], 'un autre montant, ou pas de montant : rien ne part');
+      const soldeAvant = CJX.solde;
+      CJX.solde = 1;
+      r = await api('POST', { op: 'echantillon_payer', id, echantillon: e1.id, montant_usd: e1.cj.montant_usd });
+      egal([r.code, /Solde CJ insuffisant/.test(r.d.erreur), CJX.paiements.length - paiementsAvant], [409, true, 0], 'solde insuffisant : dit avant de payer');
+      CJX.solde = 100; CJX.panne.payer = 'perdu_apres';
+      r = await api('POST', { op: 'echantillon_payer', id, echantillon: e1.id, montant_usd: e1.cj.montant_usd });
+      e1 = r.d.boutique.appro.relations.echantillons[0];
+      egal([r.code, e1.etat, CJX.paiements.length - paiementsAvant, /confirmé après relecture/.test(e1.journal[0].quoi)], [200, 'payee', 1, true], 'l\'accusé de CJ se perd après le débit : la commande relue est payée, rien n\'est repayé');
+      egal([(await api('POST', { op: 'echantillon_payer', id, echantillon: e1.id, montant_usd: e1.cj.montant_usd })).code, (await api('POST', { op: 'echantillon_annuler', id, echantillon: e1.id })).code, CJX.paiements.length - paiementsAvant], [409, 409, 1], 'payé : ni repayé, ni annulé d\'ici');
+      // un deuxième : le paiement n'est pas passé (rien de débité), il reste à payer ; puis Louis l'annule
+      r = await api('POST', { op: 'echantillon_devis', id, vid: 'V1001', quantite: 1, adresse: adr });
+      r = await api('POST', { op: 'echantillon_commander', id, vid: 'V1001', quantite: 1, adresse: adr, total_usd: r.d.devis.total_usd });
+      let e2 = r.d.boutique.appro.relations.echantillons[0];
+      CJX.panne.payer = 'perdu_avant';
+      r = await api('POST', { op: 'echantillon_payer', id, echantillon: e2.id, montant_usd: e2.cj.montant_usd });
+      e2 = r.d.boutique.appro.relations.echantillons[0];
+      egal([r.code, /rien n'a été débité/.test(r.d.erreur), e2.etat, CJX.paiements.length - paiementsAvant], [409, true, 'a_payer', 1], 'l\'accusé se perd avant le débit : relu impayé, Louis peut repayer');
+      r = await api('POST', { op: 'echantillon_annuler', id, echantillon: e2.id });
+      egal([r.code, r.d.boutique.appro.relations.echantillons[0].etat, CJX.paiements.length - paiementsAvant], [200, 'annulee', 1], 'annulé avant paiement : rien n\'est débité');
+      // un troisième : le débit part, l'accusé ET la relecture se perdent ; le passage régulier lève le doute sans repayer
+      r = await api('POST', { op: 'echantillon_devis', id, vid: 'V1001', quantite: 1, adresse: adr });
+      r = await api('POST', { op: 'echantillon_commander', id, vid: 'V1001', quantite: 1, adresse: adr, total_usd: r.d.devis.total_usd });
+      let e3 = r.d.boutique.appro.relations.echantillons[0];
+      CJX.panne.payer = 'perdu_apres'; CJX.panne.detail = true;
+      r = await api('POST', { op: 'echantillon_payer', id, echantillon: e3.id, montant_usd: e3.cj.montant_usd });
+      e3 = (await vueB()).appro.relations.echantillons[0];
+      egal([r.code, r.d.code, e3.etat, CJX.paiements.length - paiementsAvant], [409, 'incertain', 'paiement', 2], 'l\'accusé et la relecture se perdent : « en vérification », rien n\'est rejoué');
+      tr = await REL.tick(db, Date.now() + 200000);
+      e3 = (await vueB()).appro.relations.echantillons[0];
+      egal([e3.etat, CJX.paiements.length - paiementsAvant, /confirmé après relecture/.test(e3.journal[0].quoi)], ['payee', 2, true], 'le passage régulier relit la commande : payée, rien n\'est repayé');
+      // le suivi : CJ expédie, puis livre
+      const cjE1 = CJX.commandes.get('ECH' + id + '-' + e1.id);
+      cjE1.statut = 'SHIPPED'; cjE1.suivi = 'LX000111222FR';
+      const vieillirEch = async (eid) => { const x = await db.one('hq_comptoir_echantillons', { eq: { id: eid } }); await db.update('hq_comptoir_echantillons', { cj: Object.assign({}, x.cj, { vu_le: new Date(Date.now() - 50 * 60000).toISOString() }) }, { eq: { id: eid } }); };
+      await vieillirEch(e1.id);
+      tr = await REL.tick(db, Date.now() + 200000);
+      e1 = (await vueB()).appro.relations.echantillons.find((x) => x.id === e1.id);
+      egal([e1.etat, e1.cj.suivi, /laposte\.fr/.test(e1.cj.suivi_url)], ['expediee', 'LX000111222FR', true], 'CJ expédie : le numéro de colis et son lien');
+      cjE1.statut = 'DELIVERED';
+      await vieillirEch(e1.id);
+      await REL.tick(db, Date.now() + 200000);
+      egal((await vueB()).appro.relations.echantillons.find((x) => x.id === e1.id).etat, 'livree', 'livré : Louis peut le juger et le filmer');
+      CJX.solde = soldeAvant;
+      await db.remove('hq_comptoir_echantillons', { eq: { boutique_id: id } });
     }
     // on range : les commandes de ce chapitre sont fermées (les chapitres suivants regardent LUM-1001)
     for (const x of await db.select('hq_commandes', { eq: { boutique_id: id } })) if (x.numero !== 'LUM-1001' && ['payee', 'preparation', 'expediee'].indexOf(x.statut) >= 0 && x.id >= c2.id) await db.update('hq_commandes', { statut: 'livree' }, { eq: { id: x.id } });

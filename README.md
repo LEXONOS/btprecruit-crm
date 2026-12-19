@@ -274,6 +274,15 @@ La boutique Moufli (France seulement) montrait « Prise : US / EU / UK », la pr
 - **Avant la vente** (`verifier`, `agents.js`) : un produit qui n'existe dans aucune prise des pays de vente bloque la mise en ligne, avec la raison (« Ce produit n'existe qu'en prise US, UK... »).
 - Le code des vitrines a changé : les boutiques en ligne se republient toutes seules au passage suivant.
 
+### Depuis le 19 décembre 2026 (soir) : les fournisseurs après la vente (réclamations, messages, échantillons)
+
+Le dropshipping ne s'arrête pas au paiement de la commande chez CJ (`lib/comptoir/equipe/relations.js`) :
+
+- **La réclamation** : un colis abîmé, incomplet, faux, en panne ou jamais arrivé. Dans la commande, « Signaler un problème au fournisseur » : Sami lit chez CJ ce qu'il accepte (les lignes en cause, ses raisons, remboursement ou renvoi, les plafonds) et prépare le message en anglais avec sa traduction ; Louis ajoute les photos du client (quatre au plus, copiées par CJ depuis un lien signé) et l'envoie d'un clic. Sami relit le fil toutes les deux heures, écrit à Louis quand le support répond ou tranche, et prépare le message pour le client (Louis l'envoie). Une réclamation déjà ouverte chez CJ (dans Mon CJ, ou un envoi dont l'accusé s'est perdu) est suivie, jamais envoyée deux fois ; une réponse dans le fil n'est rejouée qu'après avoir relu le fil. Rien n'est réclamé sur une commande d'essai ou impayée.
+- **Écrire au fournisseur** (onglet Fournisseur) : cinq messages prêts, en anglais avec leur traduction, écrits avec les chiffres de la boutique (un meilleur prix au volume d'après les ventes des 30 derniers jours, l'emballage neutre puis à la marque, du stock en Europe, de vraies photos et vidéos, les délais et le contrôle qualité). CJ n'a pas d'API pour son chat : Louis les copie et les envoie lui-même.
+- **Recevoir un échantillon** (onglet Fournisseur) : la variante, la quantité (trois au plus), l'adresse (celle du vendeur proposée ; les départements d'outre-mer passent sous leur propre code) ; le prix d'abord, gratuit (produit et port le moins cher) ; la commande créée chez CJ sans rien payer ; le paiement sur le clic de Louis, au montant exact que CJ demande, avec le solde vérifié avant. Un accusé de paiement perdu ne fait jamais repayer : la tour relit la commande. Puis le suivi du colis jusqu'à la livraison.
+- Base : `hq_commandes.reclamation`, table `hq_comptoir_echantillons` (`supabase/comptoir.sql`, appliqué).
+
 ### Depuis le 19 décembre 2026 (soir) : les trois maisons (un petit prix, un classique, un premium, côte à côte)
 
 Pour démarrer, ou se lancer sur un thème : écran Nouvelle boutique, « Trois maisons pour démarrer » (`lib/comptoir/trio.js`).

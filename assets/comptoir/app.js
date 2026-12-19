@@ -992,6 +992,7 @@
     const ret = c.retractation ? (S.retractations || []).find((x) => x.id === c.retractation.id) : null;
     S.tiroirCmd = id;
     t.hidden = false;
+    if (c.reclamation && c.reclamation.non_lus && !(S.recLu || {})[id]) { S.recLu = Object.assign({}, S.recLu, { [id]: true }); agir('reclamation_lu', { commande: id }).catch(() => null); }
     t.innerHTML = '<div class="tiroir-tete"><div><p class="surtitre">' + esc(c.boutique) + '</p><h2 class="mono">' + esc(c.numero) + '</h2></div><button class="btn fantome icone" data-action="fermer-tiroir" aria-label="Fermer">×</button></div>' +
       '<div class="tiroir-corps">' + (ret ? '<ul class="retractations">' + carteRetractation(ret, true) + '</ul>' : '') + '<div class="fiche"><div class="fiche-ligne"><span class="doux">Payée le</span><span>' + esc(quand(c.created_at)) + (c.test ? ' (test)' : '') + '</span></div><div class="fiche-ligne"><span class="doux">Montant</span><strong class="mono">' + eur(c.montant) + '</strong></div><div class="fiche-ligne"><span class="doux">dont livraison</span><span class="mono">' + eur(c.livraison) + '</span></div>' +
       ((c.pieces || []).length ? c.pieces.map((p) => '<div class="fiche-ligne"><span class="doux">' + (p.type === 'avoir' ? 'Avoir' : 'Facture') + '</span><span><a class="lien mono" href="' + esc(p.lien) + '" download>' + esc(p.numero) + '</a> <span class="doux petit">' + esc(p.type === 'avoir' ? eur(p.montant) + ' · émis le ' : 'émise le ') + esc(quand(p.emise_le)) + '</span></span></div>').join('') : c.test ? '' : '<div class="fiche-ligne"><span class="doux">Facture</span><span class="doux petit">pas encore émise</span></div>') +
@@ -999,7 +1000,7 @@
       (c.promis && c.promis.retard ? '<div class="retard-bloc">' + (c.retard_prevenu ? '<p class="petit doux">Le client a été prévenu du retard' + (c.retard_prevenu_le ? ' le ' + esc(quand(c.retard_prevenu_le)) : '') + '. S\'il te fixe un nouveau délai pour être livré et que le colis n\'arrive pas, il peut annuler la vente : le remboursement est alors dû sous 14 jours.</p>' : '<p class="petit">La date promise est dépassée. Préviens le client avant qu\'il n\'écrive.</p><button type="button" class="btn petit noir" data-action="retard-prevenir" data-id="' + c.id + '">Prévenir le client</button>') + '</div>' : '') +
       '<h3 class="titre-bloc">Articles</h3><ul class="articles">' + (c.lignes || []).map((l) => '<li><span>' + esc(l.produit) + (l.detail ? '<br><span class="doux petit">' + esc(l.detail) + '</span>' : '') + '</span><span class="mono">× ' + l.quantite + '</span><span class="mono">' + eur(l.total) + '</span></li>').join('') + '</ul>' +
       '<h3 class="titre-bloc">Livrer à</h3><p class="adresse">' + esc((c.client || {}).nom || '') + '<br>' + esc(a.ligne1 || '') + (a.ligne2 ? '<br>' + esc(a.ligne2) : '') + '<br>' + esc((a.cp || '') + ' ' + (a.ville || '')) + '<br>' + esc(a.pays || '') + '</p><p class="petit"><a href="mailto:' + esc((c.client || {}).email || '') + '">' + esc((c.client || {}).email || '') + '</a>' + ((c.client || {}).telephone ? ' · ' + esc(c.client.telephone) : '') + '</p>' +
-      blocPaiement(c) + blocAppro(c) + blocRemboursement(c) +
+      blocPaiement(c) + blocAppro(c) + blocReclamation(c) + blocRemboursement(c) +
       '<form data-form="commande" data-id="' + c.id + '" class="formulaire"><label class="champ"><span>Statut</span><select name="statut">' + Object.keys(S.d.statuts_commande).map((k) => '<option value="' + k + '"' + (c.statut === k ? ' selected' : '') + '>' + esc(S.d.statuts_commande[k]) + '</option>').join('') + '</select></label>' +
       '<div class="grille-2"><label class="champ"><span>Numéro de suivi</span><input name="numero" value="' + esc(sv.numero || '') + '"></label><label class="champ"><span>Transporteur</span><input name="transporteur" value="' + esc(sv.transporteur || '') + '" placeholder="La Poste, Colissimo, Cainiao…"></label></div>' +
       '<label class="champ"><span>Lien de suivi</span><input name="url" type="url" value="' + esc(sv.url || '') + '" placeholder="https://…"></label>' +
@@ -1042,7 +1043,13 @@
   const paysFr = (code) => { try { return new Intl.DisplayNames(['fr'], { type: 'region', fallback: 'none' }).of(String(code || '').toUpperCase()) || code; } catch (e) { return code; } };
   const ouverteCmd = (c) => ['payee', 'preparation'].indexOf(c.statut) >= 0;
   // la pastille de la liste : seulement ce qui demande un geste, ou ce qui est en route
+  // (une réclamation ouverte chez CJ se voit dans la liste, et plus encore quand le support a répondu)
   function pillAppro(c) {
+    const r = c.reclamation;
+    const rec = r && r.etat === 'ouverte' ? ' <span class="pill ' + (r.non_lus ? 'rouge' : 'jaune') + '" title="Réclamation chez le fournisseur">' + (r.non_lus ? 'CJ a répondu' : 'Réclamation en cours') + '</span>' : '';
+    return rec + pillAppro0(c);
+  }
+  function pillAppro0(c) {
     const ap = c.appro;
     if (!ap) return ouverteCmd(c) && c.statut === 'payee' ? ' <span class="pill contour" title="Pas encore passée au fournisseur">Fournisseur : à commander</span>' : '';
     if (['livree', 'expediee'].indexOf(ap.etat) >= 0 || !ouverteCmd(c) && ap.etat !== 'annulee_fournisseur') return '';
@@ -1092,6 +1099,86 @@
     return h + (ap.etat !== 'livree' ? '<div class="ap-actions">' + bouton('appro_suivre', 'Relire chez CJ') + (ap.bac_a_sable && ap.etat === 'payee' ? bouton('appro_simuler', 'Simuler l\'expédition', '', ' data-quoi="expediee"') : '') + (ap.bac_a_sable && ap.etat === 'expediee' ? bouton('appro_simuler', 'Simuler la livraison', '', ' data-quoi="livree"') : '') + '</div>' : '');
   }
   // une action sur la commande fournisseur : la réponse (même refusée) porte l'état à jour
+  /* ── Sami, après la vente : la réclamation chez CJ (abîmé, manquant, faux, en panne, jamais arrivé) ── */
+  const REC_CLASSE = { ouverte: 'jaune', terminee: 'vert', annulee: 'gris' };
+  const REC_ETAT = { ouverte: 'Ouverte', terminee: 'Terminée', annulee: 'Annulée' };
+  const ISSUE_NOM = { remboursement: 'Remboursement', renvoi: 'Renvoi d\'un nouveau colis', refus: 'Refusée' };
+  function blocReclamation(c) {
+    const r = c.reclamation;
+    const prep = S.recPrep && S.recPrep.commande === c.id ? S.recPrep.options : null;
+    const signaler = (texte) => '<div class="ap-actions"><button type="button" class="btn" data-action="rec-preparer" data-id="' + c.id + '">' + texte + '</button></div>';
+    if (!r) {
+      if (c.reclamation_non || !S.cj) return '';
+      if (prep) return formReclamation(c, prep);
+      return '<h3 class="titre-bloc">Un problème avec le colis ?</h3><p class="petit doux">Abîmé, incomplet, faux, en panne ou jamais arrivé : Sami prépare la réclamation chez CJ, tu l\'envoies d\'un clic et il suit la réponse.</p>' + signaler('Signaler un problème au fournisseur');
+    }
+    const cj = r.cj || {};
+    const ligne = (a, b2) => '<div class="fiche-ligne"><span class="doux">' + a + '</span><span>' + b2 + '</span></div>';
+    const pill = ' <span class="pill ' + (REC_CLASSE[r.etat] || 'gris') + '">' + esc(REC_ETAT[r.etat] || r.etat) + '</span>' + (r.non_lus ? ' <span class="pill rouge">' + r.non_lus + ' réponse' + (r.non_lus > 1 ? 's' : '') + ' de CJ</span>' : '');
+    const decision = cj.issue === 'remboursement' ? '<strong class="mono">' + usd2(cj.rembourse_usd) + '</strong> remboursés' + (r.vers === 'plateforme' ? '' : ' sur ton solde CJ') : cj.issue === 'renvoi' ? 'Un nouveau colis part' + (cj.renvoi_commande ? ' <span class="mono petit">' + esc(cj.renvoi_commande) + '</span>' : '') : cj.issue === 'refus' ? '<span class="rouge-texte">Refusée par CJ</span>' : 'Close';
+    let h = '<h3 class="titre-bloc">Réclamation au fournisseur' + pill + '</h3><div class="fiche">' +
+      ligne('Le problème', esc(r.probleme_nom) + (r.raison ? '<br><span class="doux petit">chez CJ : ' + esc(r.raison.nom) + '</span>' : '')) +
+      ligne('Demandé', esc(ISSUE_NOM[r.issue] || r.issue || '') + (r.issue === 'remboursement' ? '<br><span class="doux petit">' + (r.vers === 'plateforme' ? 'sur le moyen de paiement d\'origine' : 'sur ton solde CJ') + '</span>' : '')) +
+      ((r.lignes || []).length ? ligne('Articles', (r.lignes || []).map((l) => l.quantite + ' × ' + esc(l.nom || 'article')).join(', ')) : '') +
+      ligne('Chez CJ', cj.statut_nom ? esc(cj.statut_nom) : '<span class="doux">pas encore visible chez CJ, relue dans les deux heures</span>') +
+      (r.etat === 'terminee' ? ligne('Décision', decision) : '') + ligne(r.etat === 'ouverte' ? 'Ouverte' : 'Ouverte le', esc(quand(r.ouverte_le))) + '</div>';
+    if (r.adoptee) h += '<p class="petit doux">Cette réclamation était déjà ouverte chez CJ (dans Mon CJ, ou par un premier envoi) : Sami la suit.</p>';
+    if (r.message) h += '<details class="groupe"><summary>Ton message à CJ' + ((r.images || []).length ? ' et ' + r.images.length + ' photo' + (r.images.length > 1 ? 's' : '') : '') + '</summary><p class="petit">' + esc(r.message) + '</p></details>';
+    if ((r.fil || []).length) h += '<ol class="rec-fil">' + r.fil.map((m) => '<li class="' + (m.de === 'cj' ? 'de-cj' : 'de-moi') + '"><span class="doux petit">' + (m.de === 'cj' ? 'Support CJ' : 'Toi') + (m.le ? ', ' + esc(quand(m.le)) : '') + '</span><p>' + esc(m.texte) + '</p>' + (m.images || []).map((u, k) => '<a class="petit" href="' + esc(u) + '" target="_blank" rel="noopener noreferrer">photo ' + (k + 1) + '</a>').join(' ') + '</li>').join('') + '</ol>';
+    if (r.etat === 'ouverte') {
+      if (cj.id) h += '<form data-form="rec-repondre" data-id="' + c.id + '" class="formulaire rec-form"><label class="champ"><span>Répondre au support <span class="doux">en anglais</span></span><textarea name="message" rows="3" maxlength="500" required></textarea><span class="compteur doux petit">0/500</span></label><button class="btn" type="submit">Envoyer la réponse</button></form>';
+      h += '<p class="petit doux">Le support de CJ répond en général sous un à trois jours ouvrés. Sami relit le fil toutes les deux heures et t\'écrit dès qu\'il bouge.</p><div class="ap-actions"><button type="button" class="btn" data-action="appro" data-op="reclamation_suivre" data-id="' + c.id + '">Relire chez CJ</button>' + (cj.id ? '<button type="button" class="btn" data-action="rec-annuler" data-id="' + c.id + '">Annuler la réclamation</button>' : '') + '</div>';
+    }
+    if (r.client) h += '<details class="groupe" open><summary>Le message pour le client</summary><p class="petit doux">À lui envoyer depuis ta boîte, ou en répondant à son message dans le service client.</p><pre class="modale-extrait" id="rec-client-' + c.id + '">' + esc(r.client) + '</pre><div class="video-actions"><button type="button" class="btn" data-action="copier-bloc" data-cible="rec-client-' + c.id + '">Copier le message</button></div></details>';
+    if (r.etat !== 'ouverte' && !c.reclamation_non) h += prep ? formReclamation(c, prep, true) : signaler('Signaler un autre problème');
+    return h;
+  }
+  function formReclamation(c, p, suite) {
+    if (p.deja) return (suite ? '' : '<h3 class="titre-bloc">Réclamation au fournisseur</h3>') + '<p class="petit">Une réclamation est déjà ouverte chez CJ sur cette commande' + (p.deja.statut_nom ? ' (' + esc(p.deja.statut_nom.toLowerCase()) + ')' : '') + ', ouverte dans Mon CJ ou par un premier envoi. Sami peut la suivre ici, sans en ouvrir une seconde.</p><div class="ap-actions"><button type="button" class="btn noir" data-action="rec-adopter" data-id="' + c.id + '">La suivre dans la tour</button><button type="button" class="btn" data-action="rec-fermer" data-id="' + c.id + '">Plus tard</button></div>';
+    const issues = p.issues.length ? p.issues : ['remboursement', 'renvoi'];
+    const issue0 = issues.indexOf('remboursement') >= 0 ? 'remboursement' : issues[0], br = p.problemes[0].brouillons[issue0];
+    const max = p.max || {};
+    return (suite ? '' : '<h3 class="titre-bloc">Réclamation au fournisseur</h3>') + '<form data-form="reclamation" data-id="' + c.id + '" class="formulaire rec-form">' +
+      '<label class="champ"><span>Le problème</span><select name="probleme" data-rec-change>' + p.problemes.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.nom) + '</option>').join('') + '</select></label>' +
+      '<fieldset class="champ rec-lignes"><legend>Les articles en cause</legend>' + p.produits.map((l) => '<label class="case"><input type="checkbox" name="ligne" value="' + esc(l.ligne) + '" checked> <span>' + esc(l.nom || l.sku || 'Article') + (l.prix_usd != null ? ' <span class="doux petit mono">' + usd2(l.prix_usd) + '</span>' : '') + '</span>' + (l.quantite > 1 ? ' <select name="q_' + esc(l.ligne) + '" aria-label="Combien sont en cause">' + Array.from({ length: Math.min(l.quantite, 20) }, (_, k) => '<option value="' + (k + 1) + '"' + (k + 1 === l.quantite ? ' selected' : '') + '>' + (k + 1) + ' sur ' + l.quantite + '</option>').join('') + '</select>' : '') + '</label>').join('') + '</fieldset>' +
+      '<label class="champ"><span>La raison, dans la liste de CJ</span><select name="raison" required><option value="">À choisir</option>' + p.raisons.map((x) => '<option value="' + x.id + '">' + esc(x.nom) + '</option>').join('') + '</select></label>' +
+      '<fieldset class="champ"><legend>Ce que tu demandes</legend>' + issues.map((x) => '<label class="case"><input type="radio" name="issue" value="' + esc(x) + '" data-rec-change' + (x === issue0 ? ' checked' : '') + '> ' + esc(ISSUE_NOM[x] || x) + '</label>').join('') + '</fieldset>' +
+      '<fieldset class="champ" data-rec-vers' + (issue0 === 'renvoi' ? ' hidden' : '') + '><legend>Le remboursement</legend><label class="case"><input type="radio" name="vers" value="solde" checked> Sur mon solde CJ <span class="doux">(le plus rapide)</span></label><label class="case"><input type="radio" name="vers" value="plateforme"> Sur le moyen de paiement d\'origine</label></fieldset>' +
+      '<label class="champ"><span>Le message à CJ <span class="doux">en anglais, lu par leur support</span></span><textarea name="message" rows="5" maxlength="500" required>' + esc(br.en) + '</textarea><span class="compteur doux petit">' + br.en.length + '/500</span></label>' +
+      '<p class="petit doux" data-rec-fr>En français : ' + esc(br.fr) + '</p>' +
+      '<label class="champ"><span>Les photos du client <span class="doux">4 au plus : le produit, le colis, l\'étiquette</span></span><input type="file" name="photos" accept="image/jpeg,image/png,image/webp" multiple></label>' +
+      (max.total ? '<p class="petit doux">CJ rembourse au plus ' + usd2(max.total) + (max.produits != null ? ' : produits ' + usd2(max.produits) + (max.port ? ', port ' + usd2(max.port) : '') : '') + '.</p>' : '') +
+      '<div class="ap-actions"><button class="btn noir" type="submit">Envoyer la réclamation à CJ</button><button type="button" class="btn" data-action="rec-fermer" data-id="' + c.id + '">Plus tard</button></div></form>';
+  }
+  // le brouillon suit le problème et ce qui est demandé, tant que Louis ne l'a pas réécrit
+  function majBrouillonRec(f) {
+    const p = S.recPrep && S.recPrep.options;
+    if (!p || !f) return;
+    const pb = p.problemes.find((x) => x.id === f.probleme.value) || p.problemes[0];
+    const issue = ($('[name="issue"]:checked', f) || {}).value || 'remboursement';
+    const tous = [];
+    p.problemes.forEach((x) => { tous.push(x.brouillons.remboursement.en, x.brouillons.renvoi.en); });
+    const br = pb.brouillons[issue] || pb.brouillons.remboursement;
+    if (tous.indexOf(f.message.value) >= 0) {
+      f.message.value = br.en;
+      const cpt = $('.compteur', f.message.closest('.champ')); if (cpt) cpt.textContent = br.en.length + '/500';
+      const fr = $('[data-rec-fr]', f); if (fr) fr.textContent = 'En français : ' + br.fr;
+    }
+    const v = $('[data-rec-vers]', f); if (v) v.hidden = issue === 'renvoi';
+  }
+  // les photos d'une preuve : déposées dans le stockage de la boutique (JPEG), sans entrer dans ses images
+  async function deposerPreuves(id, fichiers) {
+    if (!fichiers.length) return [];
+    const r = await agir('lien_envoi', { id, n: fichiers.length });
+    const faits = [];
+    for (let i = 0; i < fichiers.length; i++) {
+      const blob = await preparerPhoto(fichiers[i]);
+      const x = await fetch(r.envois[i].url, { method: 'PUT', headers: { 'Content-Type': 'image/jpeg', 'x-upsert': 'true' }, body: blob });
+      if (!x.ok) throw new Error('Une photo n\'est pas partie (' + x.status + ') : réessaie.');
+      faits.push(r.envois[i].chemin);
+    }
+    return faits;
+  }
   /* ── le remboursement par Stripe, dans la fiche de la commande ── */
   const eurC = (centimes) => eur((Number(centimes) || 0) / 100);
   const RB_STATUT = { succeeded: ['vert', 'Parti'], pending: ['jaune', 'En attente'], requires_action: ['jaune', 'En attente'], failed: ['rouge', 'Échoué'], canceled: ['gris', 'Annulé'] };
@@ -1138,7 +1225,7 @@
         if (S.tiroirCmd === d.commande.id) ouvrirCommande(d.commande.id);
       }
       if (!r.ok) toast(d.erreur || 'Le Comptoir ne répond pas (' + r.status + ').', 'ko');
-      else toast({ appro_commander: (d.commande.appro || {}).etat === 'a_payer' ? 'Commande créée chez CJ : vérifie le montant, puis paie' : 'Commande fournisseur à jour', appro_payer: (d.commande.appro || {}).bac_a_sable ? 'Paiement simulé (bac à sable) : rien n\'est débité' : 'Payée chez CJ', appro_annuler: 'Commande fournisseur abandonnée', appro_manuel: 'Notée comme commandée', appro_preparer: 'Devis refait', appro_simuler: 'Simulé' + (d.email ? ' · email ' + d.email : ''), appro_suivre: 'Relue chez CJ' + (d.email ? ' · email ' + d.email : ''), releve_lire: 'Relu chez Stripe', remboursement_lire: d.doute ? 'Stripe ne montre pas encore ce remboursement : revérifie dans une minute' : 'Relu chez Stripe', remboursement_faire: (d.attente ? 'Remboursement en attente chez Stripe : ' + d.attente : d.total ? 'Commande remboursée' : 'Remboursement parti') + (d.email ? ' · email au client : ' + d.email : '') }[op] || 'Fait', 'ok');
+      else toast({ appro_commander: (d.commande.appro || {}).etat === 'a_payer' ? 'Commande créée chez CJ : vérifie le montant, puis paie' : 'Commande fournisseur à jour', appro_payer: (d.commande.appro || {}).bac_a_sable ? 'Paiement simulé (bac à sable) : rien n\'est débité' : 'Payée chez CJ', appro_annuler: 'Commande fournisseur abandonnée', appro_manuel: 'Notée comme commandée', appro_preparer: 'Devis refait', appro_simuler: 'Simulé' + (d.email ? ' · email ' + d.email : ''), appro_suivre: 'Relue chez CJ' + (d.email ? ' · email ' + d.email : ''), reclamation_ouvrir: d.note || 'Réclamation envoyée à CJ : Sami suit la réponse', reclamation_suivre: 'Relue chez CJ', reclamation_repondre: 'Réponse envoyée à CJ', reclamation_annuler: 'Réclamation annulée', releve_lire: 'Relu chez Stripe', remboursement_lire: d.doute ? 'Stripe ne montre pas encore ce remboursement : revérifie dans une minute' : 'Relu chez Stripe', remboursement_faire: (d.attente ? 'Remboursement en attente chez Stripe : ' + d.attente : d.total ? 'Commande remboursée' : 'Remboursement parti') + (d.email ? ' · email au client : ' + d.email : '') }[op] || 'Fait', 'ok');
       charger().then(majCoquille).catch(() => null);
       return d;
     } catch (x) { toast(x.message, 'ko'); }
@@ -1185,7 +1272,50 @@
     h += '<div class="rx-bloc"><h3 class="titre-bloc">Le mode automatique</h3><label class="interrupteur"><input type="checkbox" data-ap-auto' + (a.auto ? ' checked' : '') + (a.pret ? '' : ' disabled') + '><span class="glissiere" aria-hidden="true"></span><span>Sami commande et paie seul <span class="doux">avec le solde de ton compte CJ, sous tes plafonds. Éteint au départ.</span></span></label>' +
       '<form data-form="ap-plafonds" class="grille-2 ap-plafonds" data-sans-sale><label class="champ"><span>Plafond par commande <span class="doux">en dollars</span></span><input name="plafond_usd" inputmode="decimal" value="' + esc(a.plafond_usd) + '"></label><label class="champ"><span>Plafond par jour <span class="doux">en dollars</span></span><input name="plafond_jour_usd" inputmode="decimal" value="' + esc(a.plafond_jour_usd) + '"></label><button class="btn" type="submit">Enregistrer les plafonds</button></form>' +
       '<p class="petit doux">Au-dessus d\'un plafond, ou si le solde ne suffit pas, la commande t\'attend et tu reçois un email.</p><div class="video-actions"><button type="button" class="btn" data-action="ap-solde">Voir mon solde CJ</button>' + (S.apSolde != null ? '<span class="mono">' + usd2(S.apSolde) + '</span>' : '') + '</div></div>';
-    return h + '</div>';
+    return h + blocsRelations(b, a) + '</div>';
+  }
+  const ECH_CLASSE = { creation: 'jaune', a_payer: 'jaune', paiement: 'jaune', payee: 'vert', expediee: 'vert', livree: 'vert-plein', annulee: 'gris', erreur: 'rouge' };
+  const PAYS_ECH = ['FR', 'BE', 'CH', 'LU', 'DE', 'ES', 'IT', 'NL', 'PT', 'GP', 'MQ', 'GF', 'RE', 'YT'];
+  function blocsRelations(b, a) {
+    const rel = a.relations;
+    if (!rel) return '';
+    const ligne = (x, y) => '<div class="fiche-ligne"><span class="doux">' + x + '</span><span>' + y + '</span></div>';
+    const dv = S.echDevis && S.echDevis.id === b.id ? S.echDevis.devis : null;
+    const ad = (dv && dv.adresse) || (S.echAdresse && S.echAdresse.id === b.id ? S.echAdresse.adresse : null) || rel.adresse || {};
+    const pays = PAYS_ECH.concat(ad.pays && PAYS_ECH.indexOf(ad.pays) < 0 ? [ad.pays] : []);
+    let h = '<div class="rx-bloc" id="echantillon"><h3 class="titre-bloc">Recevoir un échantillon</h3><p class="petit doux">Tiens le produit en main avant de le vendre : sa qualité, son emballage, et de vraies photos et vidéos pour la boutique. Le prix d\'abord, puis la commande chez CJ, payée sur ton clic.</p>' +
+      '<form data-form="echantillon" class="formulaire ech-form" data-sans-sale><div class="grille-2"><label class="champ"><span>Variante</span><select name="vid" required>' + (a.variantes.length > 1 ? '<option value="">À choisir</option>' : '') + a.variantes.map((v) => '<option value="' + esc(v.vid) + '"' + (dv && dv.vid === v.vid ? ' selected' : '') + '>' + esc(v.nom) + (v.prix_usd ? ' · ' + usd2(v.prix_usd) : '') + '</option>').join('') + '</select></label>' +
+      '<label class="champ"><span>Quantité</span><select name="quantite">' + [1, 2, 3].map((n) => '<option value="' + n + '"' + ((dv ? dv.quantite : 1) === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select></label></div>' +
+      '<div class="grille-2"><label class="champ"><span>Nom</span><input name="nom" value="' + esc(ad.nom || '') + '" maxlength="60" required autocomplete="name"></label><label class="champ"><span>Téléphone <span class="doux">pour le livreur</span></span><input name="telephone" value="' + esc(ad.telephone || '') + '" maxlength="20" required autocomplete="tel" inputmode="tel"></label></div>' +
+      '<label class="champ"><span>Adresse</span><input name="ligne1" value="' + esc(ad.ligne1 || '') + '" maxlength="200" required autocomplete="address-line1"></label>' +
+      '<label class="champ"><span>Complément <span class="doux">facultatif</span></span><input name="ligne2" value="' + esc(ad.ligne2 || '') + '" maxlength="200" autocomplete="address-line2"></label>' +
+      '<div class="grille-3"><label class="champ"><span>Code postal</span><input name="cp" value="' + esc(ad.cp || '') + '" maxlength="12" required autocomplete="postal-code"></label><label class="champ"><span>Ville</span><input name="ville" value="' + esc(ad.ville || '') + '" maxlength="60" required autocomplete="address-level2"></label><label class="champ"><span>Pays</span><select name="pays">' + pays.map((x) => '<option value="' + esc(x) + '"' + ((ad.pays || 'FR') === x ? ' selected' : '') + '>' + esc(paysFr(x)) + '</option>').join('') + '</select></label></div>' +
+      '<div class="video-actions"><button class="btn' + (dv ? '' : ' noir') + '" type="submit">' + (dv ? 'Revoir le prix' : 'Voir le prix') + '</button></div></form>';
+    if (dv) h += '<div class="fiche ech-devis">' + ligne('Produit', dv.quantite + ' × ' + esc(dv.variante) + ' <span class="mono">' + usd2(dv.produits_usd) + '</span>') + ligne('Port', esc(dv.logistique) + ' depuis ' + esc(paysFr(dv.depuis)) + (dv.delai ? ' (' + esc(dv.delai) + ' jours)' : '') + ' <span class="mono">' + usd2(dv.port_usd) + '</span>') + ligne('Total', '<strong class="mono">' + usd2(dv.total_usd) + '</strong> <span class="doux">environ ' + eur(dv.total_eur) + '</span>') + '</div>' +
+      '<div class="video-actions"><button type="button" class="btn noir" data-action="ech-commander">Commander l\'échantillon</button></div><p class="petit doux">Créer la commande chez CJ ne coûte rien : tu vois ensuite le montant exact (avec la TVA d\'import s\'il y en a), puis tu paies avec ton solde CJ.</p>';
+    if (rel.echantillons.length) h += '<ul class="ech-liste">' + rel.echantillons.map(carteEchantillon).join('') + '</ul>';
+    h += '</div>';
+    const ms = rel.messages;
+    h += '<div class="rx-bloc"><h3 class="titre-bloc">Écrire au fournisseur</h3><p class="petit doux">' + esc(ms.ou) + ' Les messages reprennent les chiffres de ta boutique ; c\'est toi qui les envoies.</p>' +
+      ms.messages.map((m) => '<details class="groupe"><summary>' + esc(m.titre) + '</summary><p class="petit doux">' + esc(m.pourquoi) + '</p><pre class="modale-extrait" id="msg-f-' + esc(m.id) + '">' + esc(m.en) + '</pre><p class="petit doux">En français : ' + esc(m.fr) + '</p><div class="video-actions"><button type="button" class="btn" data-action="copier-bloc" data-cible="msg-f-' + esc(m.id) + '">Copier le message</button></div></details>').join('') + '</div>';
+    return h;
+  }
+  function carteEchantillon(x) {
+    const l = (x.lignes || [])[0] || {}, cj = x.cj || {};
+    const bt = (op, texte, classe) => '<button type="button" class="btn petit ' + (classe || '') + '" data-action="ech" data-op="' + op + '" data-ech="' + x.id + '">' + texte + '</button>';
+    let gestes = '';
+    if (x.etat === 'a_payer') gestes = '<button type="button" class="btn petit noir" data-action="ech-payer" data-ech="' + x.id + '" data-montant="' + esc(cj.montant_usd) + '">Payer ' + usd2(cj.montant_usd) + ' avec mon solde CJ</button>' + bt('echantillon_annuler', 'Annuler');
+    else if (x.etat === 'creation' || x.etat === 'erreur') gestes = bt('echantillon_reprendre', 'Reprendre', 'noir') + bt('echantillon_annuler', 'Annuler');
+    else if (['paiement', 'payee', 'expediee'].indexOf(x.etat) >= 0) gestes = bt('echantillon_suivre', x.etat === 'paiement' ? 'Relire maintenant' : 'Relire chez CJ');
+    const suivi = cj.suivi ? ' · suivi ' + (cj.suivi_url ? '<a href="' + esc(cj.suivi_url) + '" target="_blank" rel="noopener noreferrer">' + esc(cj.suivi) + '</a>' : '<span class="mono">' + esc(cj.suivi) + '</span>') : '';
+    return '<li><div><strong>' + (l.quantite || 1) + ' × ' + esc(l.nom || 'échantillon') + '</strong> <span class="pill ' + (ECH_CLASSE[x.etat] || 'gris') + '">' + esc(x.etat_nom) + '</span><br><span class="doux petit">' + esc(quand(x.created_at)) + (cj.numero ? ' · <span class="mono">' + esc(cj.numero) + '</span>' : '') + (cj.montant_usd != null && x.etat !== 'a_payer' ? ' · ' + usd2(cj.montant_usd) : x.devis ? ' · devis ' + usd2(x.devis.total_usd) : '') + suivi + '</span>' +
+      (x.etat === 'paiement' ? '<br><span class="petit">Le paiement est parti et la réponse de CJ ne l\'est pas : rien n\'est rejoué, la tour relit la commande.</span>' : '') + (x.erreur ? '<br><span class="petit rouge-texte">' + esc(x.erreur) + '</span>' : '') + '</div>' + (gestes ? '<div class="ech-gestes">' + gestes + '</div>' : '') + '</li>';
+  }
+  async function agirEch(op, corps, bouton, texte) {
+    if (bouton) bouton.disabled = true;
+    // (un échantillon ne change pas la boutique elle-même : le panneau se redessine à la main)
+    try { const r = await agir(op, Object.assign({ id: S.b.id }, corps)); appliquer(r.boutique); majPanneau(); if (texte) toast(texte, 'ok'); return r; }
+    catch (x) { toast(x.message, 'ko'); if (bouton && bouton.isConnected) bouton.disabled = false; return null; }
   }
   async function apRegler(reglage, texte) {
     const r = await agir('appro_regler', { id: S.b.id, reglage });
@@ -2063,6 +2193,36 @@
       if (!(await confirmer('Rembourser ' + eurC(centimes) + ' à ' + ((c0.client || {}).nom || 'ce client') + ' ?', (test ? 'Paiement en mode test : aucun argent ne bouge. ' : '') + 'Stripe rend cet argent sur le moyen de paiement du client : il apparaît sur son compte sous 5 à 10 jours ouvrés. Les frais Stripe du paiement d\'origine ne te sont pas rendus. Un remboursement lancé ne s\'annule pas.' + (f.prevenir.checked ? ' Le client reçoit un email.' : ' Le client ne reçoit pas d\'email.'), 'Rembourser ' + eurC(centimes), true))) return;
       return agirAppro('remboursement_faire', { commande: idC, centimes, reste_vu: reste, prevenir: f.prevenir.checked, motif: f.motif.value.trim() }, $('button[type="submit"]', f));
     }
+    if (t === 'reclamation') {
+      const idC = Number(f.dataset.id), c0 = (S.commandes || []).find((x) => x.id === idC);
+      if (!c0) return;
+      const lignes = $$('input[name="ligne"]:checked', f).map((x) => ({ ligne: x.value, quantite: Number((f.elements['q_' + x.value] || {}).value || 1) }));
+      if (!lignes.length) return toast('Coche au moins un article en cause.', 'ko');
+      if (!f.raison.value) return toast('Choisis la raison dans la liste de CJ.', 'ko');
+      const fichiers = Array.from(f.photos.files || []).filter((x) => /^image\/(jpeg|png|webp)$/.test(x.type)).slice(0, 4);
+      if ((f.photos.files || []).length > fichiers.length) toast('4 photos au plus, en JPEG, PNG ou WebP : les autres sont laissées de côté.', 'ko');
+      if (!(await confirmer('Envoyer la réclamation à CJ ?', 'Elle part au support de CJ avec ton message' + (fichiers.length ? ' et ' + fichiers.length + ' photo' + (fichiers.length > 1 ? 's' : '') : '') + '. Sami relit le fil toutes les deux heures et t\'écrit dès que CJ répond ou tranche.', 'Envoyer à CJ'))) return;
+      const bt = $('button[type="submit"]', f);
+      bt.disabled = true; bt.textContent = fichiers.length ? 'Envoi des photos…' : 'Envoi…';
+      let photos = [];
+      try { photos = await deposerPreuves(c0.boutique_id, fichiers); }
+      catch (x) { toast(x.message, 'ko'); bt.disabled = false; bt.textContent = 'Envoyer la réclamation à CJ'; return; }
+      bt.textContent = 'Envoi à CJ…';
+      const d = await agirAppro('reclamation_ouvrir', { commande: idC, probleme: f.probleme.value, lignes, raison: Number(f.raison.value), issue: ($('[name="issue"]:checked', f) || {}).value || 'remboursement', vers: ($('[name="vers"]:checked', f) || {}).value || 'solde', message: f.message.value.trim(), photos }, bt);
+      if (d && d.ok) { S.recPrep = null; ouvrirCommande(idC); } else if (bt.isConnected) bt.textContent = 'Envoyer la réclamation à CJ';
+      return;
+    }
+    if (t === 'rec-repondre') return agirAppro('reclamation_repondre', { commande: Number(f.dataset.id), message: f.message.value.trim() }, $('button[type="submit"]', f));
+    if (t === 'echantillon') {
+      const adresse = { nom: f.nom.value.trim(), ligne1: f.ligne1.value.trim(), ligne2: f.ligne2.value.trim(), cp: f.cp.value.trim(), ville: f.ville.value.trim(), pays: f.pays.value, telephone: f.telephone.value.trim() };
+      S.echAdresse = { id: S.b.id, adresse };
+      if (!f.vid.value) return toast('Choisis la variante à recevoir.', 'ko');
+      const bt = $('button[type="submit"]', f);
+      bt.disabled = true; bt.textContent = 'Calcul du prix chez CJ…';
+      try { const r = await agir('echantillon_devis', { id: S.b.id, vid: f.vid.value, quantite: Number(f.quantite.value), adresse }); S.echDevis = { id: S.b.id, devis: r.devis }; majPanneau(); }
+      catch (x) { toast(x.message, 'ko'); if (bt.isConnected) { bt.disabled = false; bt.textContent = 'Voir le prix'; } }
+      return;
+    }
     if (t === 'appro-manuel') return agirAppro('appro_manuel', { commande: Number(f.dataset.id), cout_eur: f.cout_eur.value.trim(), reference: f.reference.value.trim() }, $('button[type="submit"]', f));
     if (t === 'ap-chercher' || t === 'ap-correspondance' || t === 'ap-ioss' || t === 'ap-plafonds') {
       const bt = $('button[type="submit"]', f);
@@ -2152,6 +2312,7 @@
   window.addEventListener('resize', () => { if (S.vue !== 'pilotage' || !S.pi) return; clearTimeout(piRedim); piRedim = setTimeout(() => { const z = $('#pi-graphe'); if (z && S.pi.bilan.total.commandes) dessinerSerie(z, serieAffichee(S.pi.bilan)); }, 150); });
   document.addEventListener('input', (e) => {
     if (e.target.closest('.fil-reponse, .fil-consigne')) S.saleFil = true;
+    if (e.target.closest('.rec-form')) { const c = e.target.closest('.champ'), cpt = c && $('.compteur', c); if (cpt && e.target.maxLength > 0) cpt.textContent = e.target.value.length + '/' + e.target.maxLength; return; }
     const p = e.target.closest('#panneau');
     if (p && e.target.closest('form, .photos, .formulaire') && !e.target.closest('[data-sans-sale]')) {
       marquerSale();
@@ -2174,6 +2335,7 @@
   }
   document.addEventListener('change', async (e) => {
     if (e.target.matches('[data-assort]')) { compterAssort(); return; }
+    if (e.target.matches('[data-rec-change]')) { majBrouillonRec(e.target.form); return; }
     // la personne responsable dans l'Union ne se demande que pour un fabricant établi ailleurs
     if (e.target.matches('input[name="sec_hors_ue"]')) { const z = $('[data-sec-resp]'); if (z) z.hidden = !e.target.checked; }
     if (e.target.matches('[data-videos-auto]')) {
@@ -2360,6 +2522,44 @@
       return;
     }
     if (act === 'pi-jours') { S.piJours = Number(a.dataset.jours); $$('.pi-periode').forEach((x) => x.setAttribute('aria-pressed', String(x === a))); return chargerPilotage(); }
+    if (act === 'rec-preparer') {
+      const id = Number(a.dataset.id);
+      a.disabled = true; a.textContent = 'Sami lit la commande chez CJ…';
+      try { const r = await agir('reclamation_preparer', { commande: id }); S.recPrep = { commande: id, options: r.options }; ouvrirCommande(id); }
+      catch (x) { toast(x.message, 'ko'); if (a.isConnected) { a.disabled = false; a.textContent = 'Signaler un problème au fournisseur'; } }
+      return;
+    }
+    if (act === 'rec-fermer') { S.recPrep = null; return ouvrirCommande(Number(a.dataset.id)); }
+    if (act === 'rec-adopter') { const d = await agirAppro('reclamation_ouvrir', { commande: Number(a.dataset.id), adopter: true }, a); if (d && d.ok) { S.recPrep = null; ouvrirCommande(Number(a.dataset.id)); } return; }
+    if (act === 'rec-annuler') {
+      if (!(await confirmer('Annuler la réclamation ?', 'CJ la ferme et ne la traite plus. Tu pourras en ouvrir une autre tant que CJ accepte encore les réclamations sur cette commande.', 'Annuler la réclamation', true))) return;
+      return agirAppro('reclamation_annuler', { commande: Number(a.dataset.id) }, a);
+    }
+    if (act === 'copier-bloc') {
+      const z = document.getElementById(a.dataset.cible);
+      if (!z) return;
+      try { await navigator.clipboard.writeText(z.textContent); toast('Message copié', 'ok'); }
+      catch (x) { const sel = getSelection(), rg = document.createRange(); rg.selectNodeContents(z); sel.removeAllRanges(); sel.addRange(rg); toast('Sélectionné : copie-le avec Ctrl+C', 'ok'); }
+      return;
+    }
+    if (act === 'ech-commander') {
+      const dv = S.echDevis && S.echDevis.id === S.b.id ? S.echDevis.devis : null;
+      if (!dv) return;
+      if (!(await confirmer('Commander l\'échantillon chez CJ ?', dv.quantite + ' × ' + dv.variante + ', livré à ' + dv.adresse.nom + ', ' + dv.adresse.ville + '. La commande se crée chez CJ sans rien payer : tu vois ensuite le montant exact, puis tu paies d\'un clic.', 'Créer la commande'))) return;
+      const r = await agirEch('echantillon_commander', { vid: dv.vid, quantite: dv.quantite, adresse: dv.adresse, total_usd: dv.total_usd }, a, null);
+      if (r) { S.echDevis = null; majPanneau(); const x = ((r.boutique.appro || {}).relations || {}).echantillons || []; toast(x[0] && x[0].etat === 'a_payer' ? 'Commande créée chez CJ : vérifie le montant, puis paie' : 'Commande créée chez CJ', 'ok'); }
+      return;
+    }
+    if (act === 'ech-payer') {
+      const montant = Number(a.dataset.montant);
+      if (!(await confirmer('Payer ' + usd2(montant) + ' à CJ ?', 'Le montant est débité du solde de ton compte CJ et l\'échantillon part en préparation. Un échantillon payé ne s\'annule plus d\'ici.', 'Payer ' + usd2(montant)))) return;
+      return agirEch('echantillon_payer', { echantillon: Number(a.dataset.ech), montant_usd: montant }, a, 'Échantillon payé chez CJ : Sami suit le colis');
+    }
+    if (act === 'ech') {
+      const op = a.dataset.op;
+      if (op === 'echantillon_annuler' && !(await confirmer('Annuler cet échantillon ?', 'La commande pas encore payée est supprimée chez CJ. Rien n\'a été débité.', 'Annuler l\'échantillon', true))) return;
+      return agirEch(op, { echantillon: Number(a.dataset.ech) }, a, { echantillon_annuler: 'Échantillon annulé', echantillon_reprendre: 'Commande reprise chez CJ', echantillon_suivre: 'Relu chez CJ' }[op]);
+    }
     if (act === 'appro') return agirAppro(a.dataset.op, Object.assign({ commande: Number(a.dataset.id) }, a.dataset.quoi ? { quoi: a.dataset.quoi } : {}), a);
     if (act === 'appro-payer') {
       const montant = Number(a.dataset.montant);
