@@ -45,6 +45,7 @@ const RX = require('../lib/comptoir/equipe/reseaux');
 const WOOP = require('../lib/comptoir/woopsocial');
 const SAV = require('../lib/comptoir/equipe/sav');
 const AP = require('../lib/comptoir/equipe/appro');
+const REL = require('../lib/comptoir/equipe/relations');
 const PI = require('../lib/comptoir/pilotage');
 const RB = require('../lib/comptoir/remboursement');
 const AV = require('../lib/comptoir/avis');
@@ -66,7 +67,7 @@ const json = (res, code, obj) => A.repondre(res, code, obj);
 // hote : l'adresse des boutiques en ligne (pour les liens des CGV dans les preuves d'un litige)
 function vuePro(x, b, cle, hote, pieces) {
   const base = b && b.slug && hote ? 'https://' + hote + '/b/' + b.slug + '/' : null;
-  return Object.assign({}, x, { pieces: (pieces || []).map((p) => FA.vuePiece(p, '/api/comptoir')), appro: AP.publique(x), promis: b ? PI.promesse(x, b) : null, retard_prevenu: CMD.retardPrevenu(x), remboursement: RB.publique(x, cle), paiement: RL.publique(x, b, base, cle ? cle.mode : null) });
+  return Object.assign({}, x, { pieces: (pieces || []).map((p) => FA.vuePiece(p, '/api/comptoir')), appro: AP.publique(x), reclamation: REL.publique(x), reclamation_non: REL.possible(x), promis: b ? PI.promesse(x, b) : null, retard_prevenu: CMD.retardPrevenu(x), remboursement: RB.publique(x, cle), paiement: RL.publique(x, b, base, cle ? cle.mode : null) });
 }
 async function vueProDe(db, c, x) {
   const b = await db.one('hq_boutiques', { eq: { id: x.boutique_id }, select: 'id,nom,slug,offre,reglages' }).catch(() => null);
@@ -155,7 +156,7 @@ async function vue(db, c, b) {
   const vides = CH.aReprendre(b);
   const psMaison = K.estMaison(b) ? await MS.produits(db, b) : null;
   const out = K.publique(b, {
-    liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b) }),
+    liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b), relations: K.estMaison(b) ? null : await REL.vueBoutique(db, c, b, vendeur) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
@@ -946,6 +947,26 @@ async function action(req, res, db, e) {
     cmd = cmd || await db.one('hq_commandes', { eq: { id: Number(e.commande) } });
     return json(res, 200, Object.assign({ ok: true, commande: await vueProDe(db, c, cmd) }, extra));
   }
+  // Sami, après la vente : la réclamation chez CJ d'une commande (préparer, ouvrir sur le clic de Louis, suivre le fil,
+  // répondre, annuler, marquer lu)
+  if (/^reclamation_(preparer|ouvrir|suivre|repondre|annuler|lu)$/.test(op)) {
+    let cmd = okId(e.commande) ? await db.one('hq_commandes', { eq: { id: Number(e.commande), createur_id: c.id } }) : null;
+    if (!cmd) return json(res, 404, { erreur: 'commande introuvable' });
+    if (op !== 'reclamation_lu' && !CJ.branche(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé CJ (Réglages du Comptoir).' });
+    let extra = {};
+    try {
+      if (op === 'reclamation_preparer') return json(res, 200, { ok: true, options: await REL.preparer(db, c, cmd) });
+      if (op === 'reclamation_ouvrir') { const r = await REL.ouvrir(db, c, cmd, e); cmd = r.cmd; if (r.note) extra.note = r.note; }
+      else if (op === 'reclamation_suivre') cmd = (await REL.suivre(db, c, cmd)).cmd;
+      else if (op === 'reclamation_repondre') cmd = await REL.repondre(db, c, cmd, e.message);
+      else if (op === 'reclamation_annuler') cmd = await REL.annuler(db, c, cmd);
+      else cmd = await REL.marquerLu(db, cmd);
+    } catch (x) {
+      const apres = await db.one('hq_commandes', { eq: { id: cmd.id } }).catch(() => null);
+      return json(res, 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null, commande: apres ? await vueProDe(db, c, apres) : null });
+    }
+    return json(res, 200, Object.assign({ ok: true, commande: await vueProDe(db, c, cmd) }, extra));
+  }
   if (op === 'appro_solde') {
     if (!CJ.branche(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé CJ (Réglages du Comptoir).' });
     try { return json(res, 200, { ok: true, solde: await CJ.solde(db, c) }); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
@@ -1062,6 +1083,26 @@ async function action(req, res, db, e) {
       const r = await VS.visiter(db, c, b, { par: 'louis' });
       return json(res, 200, { ok: true, repare: r.repare, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
     } catch (x) { return json(res, 502, { erreur: 'La visite n\'a pas pu se faire : ' + court(x && x.message, 200) }); }
+  }
+  // Sami : les échantillons (le prix, la commande chez CJ sur le clic de Louis, son paiement au montant vu, le suivi)
+  if (/^echantillon_(devis|commander|reprendre|payer|annuler|suivre)$/.test(op)) {
+    if (K.estMaison(b)) return json(res, 409, { erreur: 'Un échantillon se commande depuis un des produits de la maison.' });
+    if (!CJ.branche(c)) return json(res, 409, { erreur: 'Branche d\'abord ta clé CJ (Réglages du Comptoir).' });
+    try {
+      if (op === 'echantillon_devis') return json(res, 200, { ok: true, devis: await REL.devisEchantillon(db, c, b, e) });
+      if (op === 'echantillon_commander') await REL.commanderEchantillon(db, c, b, e);
+      else {
+        const x = okId(e.echantillon) ? await db.one('hq_comptoir_echantillons', { eq: { id: Number(e.echantillon), createur_id: c.id, boutique_id: b.id } }) : null;
+        if (!x) return json(res, 404, { erreur: 'échantillon introuvable' });
+        if (op === 'echantillon_reprendre') await REL.poursuivre(db, c, x);
+        else if (op === 'echantillon_payer') await REL.payerEchantillon(db, c, x, Number(e.montant_usd));
+        else if (op === 'echantillon_annuler') await REL.annulerEchantillon(db, c, x);
+        else await REL.suivreEchantillon(db, c, x);
+      }
+    } catch (x) {
+      return json(res, 409, { erreur: court(x && x.message, 400), code: (x && x.code) || null, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b).catch(() => null) });
+    }
+    return json(res, 200, { ok: true, boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
   }
   // Sami : relier le produit à sa fiche chez le fournisseur, régler la correspondance et le mode automatique
   if (/^appro_(chercher|lier|regler|delier)$/.test(op)) {
