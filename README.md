@@ -274,6 +274,14 @@ La boutique Moufli (France seulement) montrait « Prise : US / EU / UK », la pr
 - **Avant la vente** (`verifier`, `agents.js`) : un produit qui n'existe dans aucune prise des pays de vente bloque la mise en ligne, avec la raison (« Ce produit n'existe qu'en prise US, UK... »).
 - Le code des vitrines a changé : les boutiques en ligne se republient toutes seules au passage suivant.
 
+### Depuis le 19 décembre 2026 (soir) : exporter et réimporter une boutique (un .zip)
+
+Pour garder une copie, déplacer une boutique d'un compte à l'autre ou la dupliquer (`lib/comptoir/transfert.js`) :
+
+- **Exporter** (en-tête de la boutique) : un .zip avec `boutique.json` (tout le travail de l'équipe : fiche, offre, marque, charte, logo, textes, études, guides, réglages, lien avec le fournisseur), les photos, les images du studio et les logos, et un `LISEZMOI.txt`. Un produit d'une maison part avec sa maison et tous ses produits. Le zip se fabrique dans la page : les fichiers passent directement du stockage au navigateur (pas de limite de taille des fonctions), chacun avec son empreinte SHA-1 notée dans `boutique.json`.
+- **Importer** (écran Nouvelle boutique) : la page lit le zip (aussi un zip recompressé par un autre outil), montre ce qui va être créé, puis la tour crée la boutique sous une **nouvelle adresse**, jamais en ligne d'office, **ventes fermées, mode automatique éteint**, studio photo en cours arrêté, et envoie un lien de dépôt par fichier. Chaque fichier reçu est relu (son empreinte, son type ; un logo SVG avec un script ou une ressource extérieure est refusé) ; ce qui manque est dit et retiré de la boutique. Une boutique qui était prête ou en ligne arrive prête : « Mettre en ligne » d'un clic (une maison s'ouvre avec ses produits prêts) ; une boutique en fabrication reprend là où elle en était, sur la clé et le budget du compte.
+- Ne voyagent pas : les vidéos, le modèle 3D et les rushes (trop lourds), les réseaux reliés, les commandes et les clients, les avis, les chiffres de pub, les visites de Rose.
+
 ### Depuis le 19 décembre 2026 (soir) : les fournisseurs après la vente (réclamations, messages, échantillons)
 
 Le dropshipping ne s'arrête pas au paiement de la commande chez CJ (`lib/comptoir/equipe/relations.js`) :

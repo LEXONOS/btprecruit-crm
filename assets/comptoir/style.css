@@ -1655,3 +1655,10 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
   .ech-gestes { justify-content: flex-start; }
   .ech-form .grille-3 { grid-template-columns: 1fr 1fr; }
 }
+
+/* ── l'export et l'import d'une boutique (19 décembre 2026) ── */
+.import-nouvelle { margin-top: 34px; padding-top: 28px; border-top: 1px solid var(--ligne); display: grid; gap: 10px; }
+.import-nouvelle h2 { font-size: 22px; font-weight: 660; letter-spacing: -.02em; }
+.import-nouvelle .video-actions { align-items: center; }
+.import-diff { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 10px; }
+.import-diff li { padding: 10px 12px; border: 1px solid var(--ligne); border-radius: 10px; }
