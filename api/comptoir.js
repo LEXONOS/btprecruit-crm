@@ -47,6 +47,7 @@ const SAV = require('../lib/comptoir/equipe/sav');
 const AP = require('../lib/comptoir/equipe/appro');
 const REL = require('../lib/comptoir/equipe/relations');
 const TF = require('../lib/comptoir/transfert');
+const TT = require('../lib/comptoir/tiktok');
 const PI = require('../lib/comptoir/pilotage');
 const RB = require('../lib/comptoir/remboursement');
 const AV = require('../lib/comptoir/avis');
@@ -161,6 +162,7 @@ async function vue(db, c, b) {
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
     import: (b.source || {}).import ? TF.diffDe(b) : null,
+    tiktok_shop: TT.etat(b, vendeur),
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
     verifs: psMaison ? AG.verifierMaison(b, vendeur, psMaison.filter((p) => ['prete', 'en_ligne'].indexOf(p.statut) >= 0)) : AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c)
   });

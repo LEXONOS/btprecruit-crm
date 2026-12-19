@@ -3113,7 +3113,8 @@
     h += '<h3 class="titre-bloc">Les plans du vrai produit (réutilisés dans chaque pub)</h3><div class="banque">' + pl.banque.map((p) => '<figure><span class="banque-img">' + (imageDe(p) ? '<img src="' + esc(imageDe(p)) + '" alt="" loading="lazy">' : '') + '<b>' + esc(p.id) + '</b>' + (p.source === 'plan3d' ? '<i class="pill bleu">3D</i>' : p.source === 'video' ? '<i class="pill vert">Filmé</i>' : '') + '</span><figcaption class="petit"><strong>' + esc(p.idee || '') + '</strong><br><span class="doux">' + esc(p.source === 'video' ? 'ta vidéo, ' + String(p.duree || '').replace('.', ',') + ' s' : p.source === 'plan3d' ? PLAN3D[p.plan3d] || 'plan 3D' : ZOOM[p.mouvement] || 'vraie photo') + (p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0 ? ' · pas encore rendu' : '') + (p.source === 'video' && (v.manque || []).indexOf(p.id) >= 0 ? ' · vidéo supprimée' : '') + '</span></figcaption></figure>').join('') + '</div>';
     h += pl.pubs.map((p) => '<article class="script"><div class="script-tete"><strong>' + esc(p.nom) + '</strong><span class="doux petit">' + esc(p.angle || '') + ' · environ ' + String(p.duree).replace('.', ',') + ' s · voix ' + esc(p.voix) + '</span></div>' +
       '<p class="accroche-ecran">' + esc(p.accroche || '') + '</p><ol class="repliques">' + p.repliques.map((r) => '<li><span class="banque-mini">' + (srcDe(r.plan) ? '<img src="' + esc(srcDe(r.plan)) + '" alt="" loading="lazy">' : '') + '</span><span>' + esc(r.texte) + (r.ecran ? ' <span class="pill contour">' + esc(r.ecran) + '</span>' : '') + '</span></li>').join('') + '</ol>' +
-      '<p class="petit"><strong>Fin :</strong> ' + esc(p.cta) + '</p>' + (p.legende ? '<p class="petit doux">' + esc(p.legende) + ' ' + esc((p.hashtags || []).join(' ')) + '</p>' : '') + '</article>').join('');
+      '<p class="petit"><strong>Fin :</strong> ' + esc(p.cta) + (p.mention ? '<br><span class="doux">Mention sur la carte de fin : « ' + esc(p.mention) + ' »</span>' : '') + '</p>' + (p.legende ? '<p class="petit doux">' + esc(p.legende) + ' ' + esc((p.hashtags || []).join(' ')) + '</p>' : '') + '</article>').join('') +
+      ((pl.ecartees || []).length ? '<p class="petit doux">' + pl.ecartees.length + ' pub' + (pl.ecartees.length > 1 ? 's' : '') + ' de Kenza écartée' + (pl.ecartees.length > 1 ? 's' : '') + ' par le code : ' + esc(pl.ecartees.map((x) => x.nom + ' (' + x.raisons.join(', ') + ')').join(' ; ')) + '.</p>' : '');
     return h + '</div>';
   }
 
@@ -3223,7 +3224,7 @@
     if (!rx) return attenteEquipe('Yann arrive.');
     const tz = rx.reglage.fuseau;
     let h = '<div class="reseaux"><p class="surtitre">Les réseaux</p><p class="petit doux">Yann écrit le texte de chaque réseau, publie les pubs de Kenza à la bonne heure et relève leurs chiffres. Rien ne part sans ton clic, sauf si tu allumes le mode automatique.</p>';
-    if (!rx.pubs.length) return h + '<div class="vide"><p>Aucune pub montée pour l\'instant : prépare-les dans l\'onglet Vidéos, Yann prend le relais ensuite.</p></div>' + rxReglage(b) + '</div>';
+    if (!rx.pubs.length) return h + '<div class="vide"><p>Aucune pub montée pour l\'instant : prépare-les dans l\'onglet Vidéos, Yann prend le relais ensuite.</p></div>' + rxReglage(b) + blocTiktokShop(b) + '</div>';
     if (rx.en_cours) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Yann</strong> publie : l\'envoi part chez ' + esc(rx.noms_services[rx.service]) + ', puis chaque réseau confirme (une à trois minutes).</p></div>';
     h += rxReglage(b);
     // le calendrier que Yann propose, et le clic de Louis
@@ -3248,7 +3249,19 @@
     if (rx.bio) h += '<h3 class="titre-bloc">Le lien à mettre dans chaque bio (une fois)</h3><p class="petit doux">Sur TikTok, Instagram et YouTube, le lien d\'une légende ne se clique pas : c\'est celui de la bio qui amène les clients. Ces liens sont marqués, la boutique compte ainsi les visites de chaque réseau.</p><ul class="rx-bio">' + Object.keys(rx.noms).map((k) => '<li><span class="rx-nom">' + esc(RX_COURT[k]) + '</span><code>' + esc(rx.bio[k]) + '</code><button type="button" class="mini" data-action="copier" data-texte="' + esc(rx.bio[k]) + '">Copier</button></li>').join('') + '</ul>';
     // les pubs et le texte de chaque réseau (aussi pour publier à la main)
     h += '<h3 class="titre-bloc">Les pubs et leurs textes</h3>' + rx.pubs.map((p) => rxPub(b, p)).join('');
-    return h + '</div>';
+    return h + blocTiktokShop(b) + '</div>';
+  }
+  // TikTok Shop : la boutique face à ses règles (relevées à une date, sources à l'appui), et la marge commission prise
+  const TT_NIVEAU = { ok: ['vert', 'OK'], attention: ['jaune', 'À voir'], bloquant: ['rouge', 'Bloque'] };
+  function blocTiktokShop(b) {
+    const t = b.tiktok_shop;
+    if (!t) return '';
+    const m = t.marge;
+    return '<div class="rx-bloc tt-shop"><h3 class="titre-bloc">Vendre sur TikTok Shop ' + (t.pret ? '<span class="pill vert">Prête</span>' : '<span class="pill rouge">' + t.bloquants + ' point' + (t.bloquants > 1 ? 's' : '') + ' bloque' + (t.bloquants > 1 ? 'nt' : '') + '</span>') + '</h3>' +
+      '<p class="petit doux">La boutique dans TikTok : le client achète sans quitter la vidéo. Le Comptoir ne peut pas y créer la fiche (TikTok n\'ouvre pas son API) : tu la crées dans le <a href="' + esc(t.seller_center) + '" target="_blank" rel="noopener noreferrer">Seller Center</a> avec les textes, les photos et les vidéos de la boutique. Règles relevées le ' + esc(t.releve) + ' : TikTok peut les changer.</p>' +
+      '<ul class="tt-points">' + t.points.map((x) => '<li><span class="pill ' + TT_NIVEAU[x.niveau][0] + '">' + TT_NIVEAU[x.niveau][1] + '</span><span class="petit">' + esc(x.texte) + '</span></li>').join('') + '</ul>' +
+      (m ? '<div class="fiche">' + [['Prix', eur(m.prix)], ['Commission TikTok (' + Math.round(m.taux * 100) + ' %' + (t.famille ? ', ' + esc(t.famille) : '') + ')', '− ' + eur(m.commission)], ['Reste par vente', '<strong class="mono">' + eur(m.marge) + '</strong>'], ['Sur ta boutique (Stripe)', eur(m.comptoir)], ['Les 60 premiers jours (4 %, sous conditions)', eur(m.nouveau)]].map(([x, y]) => '<div class="fiche-ligne"><span class="doux">' + x + '</span><span>' + y + '</span></div>').join('') + '</div><p class="petit doux">Avant pub, et avant la commission d\'un créateur affilié quand c\'est lui qui fait la vente (le taux que tu fixes, souvent 10 à 20 %).</p>' : '') +
+      '<details class="groupe"><summary>Sources</summary><ul class="petit">' + t.sources.map((x) => '<li><a href="' + esc(x.url) + '" target="_blank" rel="noopener noreferrer">' + esc(x.titre) + '</a></li>').join('') + '</ul></details></div>';
   }
   async function rxRegler(patch, message) {
     if (!S.b) return;

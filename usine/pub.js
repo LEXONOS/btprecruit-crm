@@ -23,6 +23,8 @@ const RSVG = process.env.RSVG || 'rsvg-convert';
 const L = 1080, H = 1920, FPS = 30;
 const VITESSE = 1.05;          // la voix, un peu plus vive (le rythme des plateformes)
 const FIN = 2.4;               // la carte de fin
+const FIN_MENTION = 3.4;       // une carte de fin qui porte une mention (dashcam : l'assurance) : le temps de la lire
+const dureeFin = (pub) => ((pub && pub.fin) || {}).mention ? FIN_MENTION : FIN;
 const FONDU = 0.25;            // le passage vers la carte de fin
 const LOCAL = !!arg('local');
 const POLICES_MARQUE = path.join(__dirname, '..', 'lib', 'sites', 'polices');
@@ -168,8 +170,9 @@ async function morceauImage(src, d, i, out, mouvement) {
   return out;
 }
 // la carte de fin : la couleur de fond de la marque et son logo (les textes viennent des sous-titres)
-async function carteFin(marque, logo, dossier) {
+async function carteFin(marque, logo, dossier, d) {
   const out = path.join(dossier, 'fin.mp4');
+  const FIN = d || 2.4;
   const fond = '0x' + hex(marque.fond, '111111');
   const args = ['-y', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=' + fond + ':s=' + L + 'x' + H + ':r=' + FPS + ':d=' + FIN.toFixed(2)];
   if (logo) {
@@ -244,12 +247,15 @@ function sousTitres(pub, mots, segments, marque, P, total) {
       ev.push('Dialogue: 1,' + t(debut) + ',' + t(fin) + ',Sous,,0,0,0,,' + txt);
     });
   });
-  // la carte de fin : le prix, l'appel, la ligne de livraison et de retours
-  const debutFin = total - FIN + 0.05;
+  // la carte de fin : le prix, l'appel, la ligne de livraison et de retours ; une mention (dashcam : l'assurance) en
+  // dernier, plus haut dans l'image (hors de l'interface des plateformes) : le reste remonte pour lui faire place
   const f = pub.fin || {};
-  if (f.prix) ev.push('Dialogue: 4,' + t(debutFin + 0.15) + ',' + t(total) + ',Prix,,0,0,0,,{\\pos(' + L / 2 + ',' + Math.round(H * 0.52) + ')\\fad(200,0)}' + echapper(f.prix));
-  if (f.cta) { const a = ajuster(echapper(f.cta), [[22, 70], [999, 58]]); ev.push('Dialogue: 4,' + t(debutFin + 0.3) + ',' + t(total) + ',Appel,,0,0,0,,{\\pos(' + L / 2 + ',' + Math.round(H * 0.64) + ')\\fs' + a.taille + '\\fad(200,0)}' + a.texte); }
-  if (f.ligne) ev.push('Dialogue: 4,' + t(debutFin + 0.45) + ',' + t(total) + ',Ligne,,0,0,0,,{\\pos(' + L / 2 + ',' + Math.round(H * 0.725) + ')\\alpha&H30&\\fad(200,0)}' + couper(echapper(f.ligne), 40).join('\\N'));
+  const debutFin = total - dureeFin(pub) + 0.05;
+  const y = f.mention ? { prix: 0.49, cta: 0.6, ligne: 0.675, mention: 0.75 } : { prix: 0.52, cta: 0.64, ligne: 0.725 };
+  if (f.prix) ev.push('Dialogue: 4,' + t(debutFin + 0.15) + ',' + t(total) + ',Prix,,0,0,0,,{\\pos(' + L / 2 + ',' + Math.round(H * y.prix) + ')\\fad(200,0)}' + echapper(f.prix));
+  if (f.cta) { const a = ajuster(echapper(f.cta), [[22, 70], [999, 58]]); ev.push('Dialogue: 4,' + t(debutFin + 0.3) + ',' + t(total) + ',Appel,,0,0,0,,{\\pos(' + L / 2 + ',' + Math.round(H * y.cta) + ')\\fs' + a.taille + '\\fad(200,0)}' + a.texte); }
+  if (f.ligne) ev.push('Dialogue: 4,' + t(debutFin + 0.45) + ',' + t(total) + ',Ligne,,0,0,0,,{\\pos(' + L / 2 + ',' + Math.round(H * y.ligne) + ')\\alpha&H30&\\fad(200,0)}' + couper(echapper(f.ligne), 40).join('\\N'));
+  if (f.mention) ev.push('Dialogue: 4,' + t(debutFin + 0.6) + ',' + t(total) + ',Ligne,,0,0,0,,{\\pos(' + L / 2 + ',' + Math.round(H * y.mention) + ')\\fs40\\fad(200,0)}' + couper(echapper(f.mention), 36).join('\\N'));
   return tete.concat(ev).join('\n') + '\n';
 }
 
@@ -306,8 +312,8 @@ async function monter(cmd, pub, P, logo, musique, dossier, cache) {
   const base = path.join(d, 'base.mp4');
   await lancer(FFMPEG, ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', liste, '-c', 'copy', base]);
   const dureeBase = await duree(base);
-  const fin = await carteFin(cmd.marque, logo, d);
-  const total = dureeBase + FIN - FONDU;
+  const fin = await carteFin(cmd.marque, logo, d, dureeFin(pub));
+  const total = dureeBase + dureeFin(pub) - FONDU;
   // les textes
   const fichierAss = path.join(d, 'textes.ass');
   fs.writeFileSync(fichierAss, sousTitres(pub, mots, segments, cmd.marque, P, total));
