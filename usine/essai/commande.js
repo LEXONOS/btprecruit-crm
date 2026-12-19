@@ -27,7 +27,7 @@ const PUBS = [
       { texte: 'Celle-ci se verrouille d\'un quart de tour : étanche, même à l\'envers.', plan: 'p1', ecran: 'Étanche à 100 %' },
       { texte: 'Son anse s\'accroche partout, à la main comme au sac.', plan: 'p2' },
       { texte: 'Trois couleurs, une seule exigence : qu\'elle dure.', plan: 'p1' }
-    ], fin: { prix: '24,90 €', cta: 'Commande sur boree.fr', ligne: 'Retours 30 jours' } }
+    ], fin: { prix: '24,90 €', cta: 'Commande sur boree.fr', ligne: 'Retours 30 jours', mention: 'Une vidéo appuie ton constat ; c\'est ton assureur qui décide.' } }
 ];
 
 const LOGO = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 200"><g fill="#F3F5FA"><path d="M70 40c33 28 50 55 50 82a50 50 0 0 1-100 0c0-27 17-54 50-82Z"/>' +

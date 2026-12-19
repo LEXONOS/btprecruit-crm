@@ -5306,5 +5306,58 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     COOKIE = cookieAvant;
   }
 
+  /* 14. Les caméras embarquées et TikTok : les scènes filmées PAR le produit, les plaques et les visages hors des pubs,
+     les promesses que la tour refuse, la mention d'assurance sur la carte de fin, et TikTok Shop face à ses règles */
+  {
+    const F = require('../lib/comptoir/familles');
+    const RU = require('../lib/comptoir/equipe/rushes');
+    const VI = require('../lib/comptoir/equipe/videos');
+    const TT = require('../lib/comptoir/tiktok');
+    const PUBU = require('../usine/pub');
+    const dash = { nom: 'Rétrovue', produit: { nom: 'Caméra embarquée 4K avant et arrière' } };
+    egal([F.familleDe(dash).id, (F.familleDe({ source: { cj: { nom: '4K Car DVR Dash Cam WiFi' } } }) || {}).id, F.familleDe({ produit: { nom: 'Lampe de lecture à pince' } }), F.familleDe(null)],
+      ['dashcam', 'dashcam', null, null], 'une caméra embarquée se reconnaît en français comme en anglais, une lampe non');
+    const fam = F.familleDe(dash);
+    egal([F.allegations(['Cette vidéo prouve que tu n\'étais pas en tort.'], fam), F.allegations(['Avec elle, ton assurance baisse.'], fam), F.allegations(['Ton assureur doit accepter la vidéo.'], fam), F.allegations(['Une preuve irréfutable.'], fam), F.allegations(['Tu es remboursé.'], fam),
+      F.allegations(['Garde une trace de ce qui s\'est passé.', 'Vision de nuit, mode stationnement.', fam.mention], fam), F.allegations(['Ton assurance baisse.'], null)],
+      [['promettre de prouver qu\'on n\'est pas en tort'], ['promettre une baisse d\'assurance'], ['dire que l\'assureur doit accepter la vidéo ou payer'], ['parler de preuve irréfutable'], ['promettre un remboursement'], [], []],
+      'la tour refuse ce qu\'une pub de dashcam ne peut pas promettre ; la mention elle-même et les bénéfices vrais passent');
+    // les scènes : filmées PAR la caméra (la route), son horodatage ; une plaque lisible ou un visage filmé ne vont pas en pub
+    const sc = (vu) => RU.jugement({ vu: Object.assign({ produit: false, filme_par: false, texte: false, horodatage: false, autre_marque: false, filigrane: false, visage: false, plaque: false, note: 7 }, vu) });
+    egal([sc({ filme_par: true, texte: true, horodatage: true }), sc({}), sc({ filme_par: true, texte: true }), sc({ filme_par: true, plaque: true }), sc({ filme_par: true, visage: true }), sc({ produit: true, visage: true }), sc({ produit: true, plaque: true })],
+      [null, 'le produit ne s\'y voit pas', 'du texte est incrusté', 'une plaque d\'immatriculation est lisible (pas de pub sans flou)', 'un visage est reconnaissable (pas de pub sans flou)', null, 'une plaque d\'immatriculation est lisible (pas de pub sans flou)'],
+      'la route filmée par la caméra vaut démonstration (son horodatage aussi) ; une plaque lisible ou un inconnu reconnaissable : pas de pub sans flou ; Louis qui tient le produit reste permis');
+    vrai(RU.OUTIL.input_schema.properties.videos.items.properties.scenes.items.required.join(',').indexOf('filme_par') >= 0 && RU.GENRES.indexOf('filme') >= 0, 'Kenza dit pour chaque scène si elle est filmée par le produit, son horodatage, une plaque lisible');
+    // le tamis de Kenza : la pub qui promet trop tombe, les autres portent la mention (carte de fin et légende)
+    const sources14 = [{ chemin: 'b/1/a.jpg' }, { chemin: 'b/1/b.jpg' }];
+    const brut = (accroche, extra) => ({ nom: accroche, angle: 'Preuve', accroche, cta: 'Lien dans la bio', legende: 'La route, enregistrée.', hashtags: ['dashcam'], voix: 'Jessica', repliques: [{ texte: 'Un refus de priorité, et personne pour témoigner.', plan: 'p1' }, { texte: 'Elle filme devant et derrière, même la nuit.', plan: 'p2' }, { texte: extra || 'Garde une trace de chaque trajet.', plan: 'p1' }] });
+    const s14 = { banque: [{ id: 'p1', source: 'photo', image: 0, idee: 'face' }, { id: 'p2', source: 'photo', image: 1, idee: 'dos' }], pubs: [brut('Personne pour témoigner ?'), brut('Prouve que tu as raison', 'Cette vidéo prouve que tu n\'étais pas en tort.'), brut('La nuit aussi')], musique: { prompt: 'x' } };
+    const p14 = VI.nettoyer(s14, sources14, [], [], fam);
+    egal([p14.pubs.length, p14.ecartees.map((x) => x.raisons[0]), p14.famille, p14.pubs.every((p) => p.mention === fam.mention && p.legende.indexOf(fam.mention) > 0), p14.pubs[0].duree > VI.nettoyer(s14, sources14, [], [], null).pubs[0].duree],
+      [2, ['promettre de prouver qu\'on n\'est pas en tort'], 'dashcam', true, true], 'une pub qui promet la preuve tombe ; les autres portent la mention d\'assurance (carte de fin plus longue, légende)');
+    let err14 = null;
+    try { VI.nettoyer(Object.assign({}, s14, { pubs: [s14.pubs[1]] }), sources14, [], [], fam); } catch (x) { err14 = x.message; }
+    vrai(/promettaient trop pour une caméra embarquée \(promettre de prouver/.test(err14 || ''), 'toutes les pubs promettent trop : la mission se refait, avec la raison');
+    // la carte de fin : la mention en dernier, le reste remonte ; sans mention, rien ne bouge
+    const pubA = { n: 1, accroche: 'La nuit aussi', repliques: [{ texte: 'Bonjour.', plan: 'p1' }], fin: { prix: '59,90 €', cta: 'Lien dans la bio', ligne: 'Retours 30 jours' } };
+    const marque14 = { fond: '#111111', encre: '#FFFFFF', accent: '#FF6600', btn: '#FF6600', sur_btn: '#FFFFFF' }, P14 = { texte: 'Inter', titre: 'Inter', ligne: 'Inter' };
+    const assSans = PUBU.sousTitres(pubA, [{ m: 'Bonjour.', t0: 0.1, t1: 0.6 }], [{ r: 0, plan: 'p1', debut: 0, fin: 1 }], marque14, P14, 4);
+    const assAvec = PUBU.sousTitres(Object.assign({}, pubA, { fin: Object.assign({}, pubA.fin, { mention: fam.mention }) }), [{ m: 'Bonjour.', t0: 0.1, t1: 0.6 }], [{ r: 0, plan: 'p1', debut: 0, fin: 1 }], marque14, P14, 5);
+    egal([/\\pos\(540,998\)/.test(assSans), /assureur/.test(assSans), /\\pos\(540,941\)/.test(assAvec), /\\pos\(540,1440\)[^\n]*Une vidéo appuie ton constat ; c'est\\Nton assureur qui décide\./.test(assAvec)],
+      [true, false, true, true], 'sur la carte de fin : la mention en dernier (le prix remonte pour lui faire place) ; sans mention, la carte ne change pas');
+    // TikTok Shop : la vraie boutique face à ses règles
+    const eco = (prix, rendu) => ({ economie: { unite: { prix, chiffre_net: prix, cout_rendu: { total: rendu }, emballage: 0.5, marge: Math.round((prix - rendu - 0.5 - prix * 0.015 - 0.25) * 100) / 100 } } });
+    const bTT = (depuis, prep, offre, nom) => ({ id: 77, nom: nom || 'Rétrovue', produit: { nom: nom || 'Caméra embarquée 4K' }, offre: Object.assign({ prix: 59.9 }, offre), reglages: { pays: ['FR'], preparation_jours: prep }, appro: { fournisseur: 'cj', pid: 'P9', variantes: [{ vid: 'V9', prix_usd: 20 }], depuis } });
+    const vend = { siret: '123 456 789 00012', pays: 'France' };
+    let tt = TT.etat(bTT('CN', 1, eco(59.9, 24)), vend);
+    const niv = (t, id) => (t.points.find((x) => x.id === id) || {}).niveau;
+    egal([tt.pret, niv(tt, 'siret'), niv(tt, 'stock'), niv(tt, 'preparation'), tt.marge.taux, tt.marge.commission, tt.marge.marge, tt.releve, tt.sources.length >= 3],
+      [false, 'ok', 'bloquant', 'ok', 0.07, 4.19, 31.21, '19 décembre 2026', true], 'expédiée de Chine : bloque (TikTok Shop veut une expédition sous 3 jours ouvrés, depuis la France) ; la commission électronique (7 %) prise, la marge reste');
+    tt = TT.etat(bTT('FR', 1, eco(59.9, 24)), vend);
+    egal([tt.pret, niv(tt, 'stock'), TT.etat(bTT('DE', 1, eco(59.9, 24)), vend).points.find((x) => x.id === 'stock').niveau, TT.etat(bTT('FR', 5, eco(59.9, 24)), vend).pret, TT.etat(bTT('FR', 1, eco(59.9, 24)), {}).points.find((x) => x.id === 'siret').niveau],
+      [true, 'ok', 'attention', false, 'bloquant'], 'depuis un entrepôt français : prête ; d\'Allemagne : à vérifier ; cinq jours de préparation ou pas de SIRET : bloque');
+    egal([TT.etat(bTT('FR', 1, eco(19.9, 17), 'Lampe de lecture'), vend).marge.taux, niv(TT.etat(bTT('FR', 1, eco(19.9, 18.5), 'Lampe de lecture'), vend), 'marge'), TT.etat({ genre: 'maison' }, vend)], [0.09, 'bloquant', null], 'hors électronique : 9 % ; une marge mangée par la commission bloque ; une maison se vend produit par produit');
+  }
+
   console.log('Comptoir : ' + OK + ' vérifications passées.');
 })().catch((e) => { console.error(e); process.exit(1); });

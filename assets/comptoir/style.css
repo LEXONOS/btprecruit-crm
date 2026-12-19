@@ -1662,3 +1662,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .import-nouvelle .video-actions { align-items: center; }
 .import-diff { list-style: none; margin: 8px 0 14px; padding: 0; display: grid; gap: 10px; }
 .import-diff li { padding: 10px 12px; border: 1px solid var(--ligne); border-radius: 10px; }
+
+/* ── TikTok Shop : la boutique face à ses règles (19 décembre 2026) ── */
+.tt-points { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 8px; }
+.tt-points li { display: flex; align-items: flex-start; gap: 10px; }
+.tt-points .pill { flex: none; min-width: 58px; text-align: center; }
+.tt-shop .fiche { margin-top: 10px; }

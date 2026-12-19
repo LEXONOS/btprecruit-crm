@@ -274,6 +274,15 @@ La boutique Moufli (France seulement) montrait « Prise : US / EU / UK », la pr
 - **Avant la vente** (`verifier`, `agents.js`) : un produit qui n'existe dans aucune prise des pays de vente bloque la mise en ligne, avec la raison (« Ce produit n'existe qu'en prise US, UK... »).
 - Le code des vitrines a changé : les boutiques en ligne se republient toutes seules au passage suivant.
 
+### Depuis le 19 décembre 2026 (soir) : les caméras embarquées et TikTok
+
+Pour vendre des dashcams en vidéo, sans promettre ce qu'elles ne font pas et sans publier les autres conducteurs :
+
+- **Les vraies vidéos filmées PAR le produit** (`equipe/rushes.js`) : pour une caméra (embarquée, de surveillance, d'action), une scène peut être l'image qu'elle enregistre (la route, la nuit, un freinage) ; Kenza la reconnaît (« filmé par le produit ») et la prend comme démonstration, avec l'horodatage incrusté par la caméra. Une **plaque d'immatriculation lisible** ou le **visage reconnaissable** d'un inconnu écartent la scène des pubs : la CNIL tient la plaque pour une donnée personnelle, pas de publication sans flou.
+- **Les pubs d'une caméra embarquée** (`lib/comptoir/familles.js`, `equipe/videos.js`) : format « preuve », et des règles vérifiées par le code. Une pub qui dit que la vidéo prouve qu'on n'est pas en tort, qu'elle est irréfutable, qu'elle fait baisser l'assurance, que l'assureur doit l'accepter ou payer, ou qu'on est remboursé, est écartée (la raison est affichée). En France la vidéo est un élément du dossier : le constat amiable reste la pièce centrale et c'est l'assureur (ou le juge) qui décide.
+- **La mention d'assurance sur la carte de fin** (`usine/pub.js`) : « Une vidéo appuie ton constat ; c'est ton assureur qui décide. », en dernier sous le prix, l'appel et la ligne de livraison, sur une carte de fin un peu plus longue pour la lire ; reprise dans la légende du post. Le lien reste celui de la bio.
+- **Vendre sur TikTok Shop** (onglet Réseaux, `lib/comptoir/tiktok.js`) : la boutique face aux règles relevées le 19 décembre 2026, sources à l'appui (vendeur avec SIRET et adresse en France, entrepôt d'expédition en France, commande partie sous 3 jours ouvrés avec suivi, commission de 9 %, 7 % pour l'électronique, 4 % les 60 premiers jours sous conditions) et la marge qui reste une fois la commission prise. Expédiée de Chine, une boutique n'est pas prête : il faut du stock dans un entrepôt français. TikTok n'ouvre pas son API : la fiche se crée dans le Seller Center.
+
 ### Depuis le 19 décembre 2026 (soir) : exporter et réimporter une boutique (un .zip)
 
 Pour garder une copie, déplacer une boutique d'un compte à l'autre ou la dupliquer (`lib/comptoir/transfert.js`) :
