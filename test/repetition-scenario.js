@@ -246,6 +246,39 @@ module.exports = async function (o) {
       const b2 = (m.db.tables.hq_boutiques || []).find((b) => b.id === br.id);
       journal.push('reprise : ' + K.vides(br).join(', ') + ' → encore vides : ' + (K.vides(b2).join(', ') || 'aucune'));
     });
+    // le 21 décembre (2) : les scènes qui vivent et le décor du moment, le concept d'Oscar, la recherche chez CJ, le
+    // bureau des tendances
+    await etape('films-decors', async () => {
+      const fx = (sha, place, film, o) => Object.assign({ sha, chemin: 'b/0/' + sha + '.jpg', largeur: place === 'large' ? 1920 : 1600, hauteur: place === 'large' ? 1080 : 2000, garde: true, role: 'ambiance', genere: true, vu: true, ordre: place === 'large' ? 60 : -10,
+        studio: Object.assign({ place, legende: sha, methode: 'scene' }, (o || {}).studio || {}), film }, (o || {}).x);
+      ['fo1', 'fl1', 'no1'].forEach((x) => m.STOCK.set('b/0/' + x + '.jpg', Buffer.from('jpeg')));
+      ['vfo1', 'vfl1'].forEach((x) => m.STOCK.set('b/0/films/' + x + '.mp4', Buffer.from('mp4')));
+      const [bf] = await m.db.insert('hq_boutiques', Object.assign({}, lumo, { id: undefined, slug: 'films-repetition', nom: 'Films', marque: Object.assign({}, lumo.marque || {}, { nom: 'Films' }), statut: 'en_ligne',
+        studio_photo: { etat: 'fait', gardees: 3, depense: 1.4, plans: {}, plan: { plans: [] } },
+        dossier: Object.assign({}, lumo.dossier || {}, { saisons: { faites: { noel: { le: new Date().toISOString(), n: 5, cout: 1.6 } }, refus: { saint_valentin: { le: new Date().toISOString(), pourquoi: 'Personne n\'offre une lampe de lecture pour la Saint-Valentin.' } } } }),
+        images: (lumo.images || []).filter((i) => !i.studio).concat([
+          fx('fo1', 'ouverture', { etat: 'pret', note: 8, pourquoi: 'Le produit ne bouge pas, la lumière vit autour.', video: { chemin: 'b/0/films/vfo1.mp4', sha: 'vfo1', taille: 3 }, par: 'louis' }),
+          fx('fl1', 'large', { etat: 'a_voir', pourquoi: 'L\'image du milieu du film ne se lit pas : regarde-le avant qu\'il parte sur la boutique.', video: { chemin: 'b/0/films/vfl1.mp4', sha: 'vfl1', taille: 3 }, par: 'auto' }),
+          fx('no1', 'ouverture', null, { studio: { saison: 'noel' }, x: { ordre: -10.5 } })]) }));
+      await page.goto('https://tour.test/comptoir#/b/' + bf.id, { waitUntil: 'networkidle' });
+      await attendre(900);
+      await page.click('nav.onglets [data-onglet="photos"]');
+      await attendre(700);
+      await panneauEntier('films-et-decors');
+      await page.click('nav.onglets [data-onglet="marque"]').catch(() => null);
+      await attendre(700);
+      await panneauEntier('concept');
+    });
+    await etape('catalogue-cj', async () => {
+      await page.goto('https://tour.test/comptoir#/catalogue', { waitUntil: 'networkidle' });
+      await attendre(1500);
+      await capture('catalogue-entier', { fullPage: true });
+    });
+    await etape('tendances', async () => {
+      await page.goto('https://tour.test/comptoir#/radar', { waitUntil: 'networkidle' });
+      await attendre(1500);
+      await capture('tendances-entier', { fullPage: true });
+    });
     await etape('mobile', async () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('https://comptoir-boutiques.vercel.app/b/lumo/', { waitUntil: 'networkidle' });

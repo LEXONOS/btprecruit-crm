@@ -1036,7 +1036,7 @@
     const films = f.films || [];
     if (s.etat !== 'fait' && !films.length) return '';
     let h = '<div class="rx-bloc studio-films"><h3 class="titre-bloc">Les scènes qui vivent</h3>' +
-      '<p class="petit doux">Le bandeau et l\'ouverture deviennent des films de ' + (f.duree || 5) + ' secondes en boucle (' + esc(f.modele || 'Kling') + ') : la photo au début et à la fin, ce qui bouge c\'est le décor, jamais le produit. Salomé compare l\'image du milieu du film à la photo : si le produit a changé, le film est écarté et la photo reste. Sur la boutique, la photo s\'affiche d\'abord, le film s\'y fond quand il est à l\'écran, jamais lu chez un visiteur qui demande moins d\'animations.</p>';
+      '<p class="petit doux">Le bandeau et l\'ouverture deviennent des films de ' + (f.duree || 5) + ' secondes en boucle (' + esc(f.modele || 'Kling') + ', en 1080p) : la photo au début et à la fin, ce qui bouge c\'est le décor, jamais le produit. Salomé compare l\'image du milieu du film à la photo : si le produit a changé, le film est écarté et la photo reste. Sur la boutique, la photo s\'affiche d\'abord, le film s\'y fond quand il est à l\'écran, jamais lu chez un visiteur qui demande moins d\'animations.</p>';
     if (films.length) {
       h += '<div class="studio-plans">' + films.map((x) => {
         const e = ETAT_FILM[x.etat] || ETAT_FILM.demande, im = imgs[x.sha] || {};
@@ -1061,7 +1061,7 @@
       const du = d.du_jour ? nom(d.du_jour) : null, pro = d.prochain;
       h += '<h3 class="titre-bloc">Le décor du moment</h3><p class="petit doux">La même prise de vue dans le décor de la saison : Noël en décembre, l\'hiver en janvier, la fête des mères, l\'été... L\'ouverture, le bandeau, deux moments et le produit posé changent de décor tout seuls le jour venu, puis reviennent à ceux de toujours. Iris dit d\'abord si le décor va au produit (une perceuse pour la Saint-Valentin, non).</p>' +
         '<p class="petit">' + (du ? 'Aujourd\'hui : <strong>' + esc(du) + '</strong>' + ((d.faites || []).indexOf(d.du_jour) >= 0 ? ', décor fait.' : ', pas encore de décor.') : 'Pas de décor de saison aujourd\'hui.') +
-        (pro && pro.cle !== d.du_jour ? ' Prochain : <strong>' + esc(pro.nom) + '</strong> (' + (pro.active ? 'commencé' : 'à partir du ' + esc(dateCourte(pro.debut))) + ').' : '') + '</p>' +
+        (pro && pro.cle !== d.du_jour ? ' Prochain : <strong>' + esc(pro.nom) + '</strong> (' + (pro.des_maintenant ? 'dès maintenant' : 'sur la boutique à partir du ' + esc(dateCourte(pro.visible || pro.debut))) + ').' : '') + '</p>' +
         ((d.refus || []).length ? '<p class="petit doux">Décors écartés : ' + d.refus.map((x) => esc(x.nom) + (x.pourquoi ? ' (' + esc(x.pourquoi) + ')' : '')).join(' ; ') + '</p>' : '');
       const cible = pro && (d.faites || []).indexOf(pro.cle) < 0 ? pro : (d.du_jour && (d.faites || []).indexOf(d.du_jour) < 0 ? { cle: d.du_jour, nom: nom(d.du_jour) } : null);
       if (cible && s.etat !== 'prise' && s.etat !== 'controle') h += '<div class="devis-videos"><div><p class="surtitre">Faire le décor « ' + esc(cible.nom) + ' »</p><p class="petit doux">Environ ' + dollars(s.devis_saison) + ' au plus (cinq scènes, contrôlées comme les autres), sur ton budget IA du jour.' + (s.films_auto ? ' Le bandeau et l\'ouverture deviendront des films ensuite.' : '') + '</p></div>' +
@@ -2270,18 +2270,18 @@
   const imageSure = (u) => /^https:\/\/[^/]*(cjdropshipping\.com|aliyuncs\.com|alicdn\.com)\//i.test(String(u || ''));
   function blocRecherchesCj(d) {
     const rs = d.recherches || [], pre = S.cat.pre || {};
-    return '<section class="carte cat-recherche" id="cat-recherche"><div class="cat-recherche-tete"><h2>Pas dans le catalogue ?</h2><p class="doux petit">Colle la page où tu l\'as vu (AliExpress, Amazon, TikTok, une boutique) : CJ le cherche chez ses usines et l\'ajoute à son catalogue, en général sous 24 heures. Gratuit, ' + (d.recherches_jour || 10) + ' recherches par jour au plus. Trouvé, il s\'ouvre ici avec ses vrais prix, et tu crées le site.</p></div>' +
-      '<form data-form="cj-chercher" class="cat-recherche-form" novalidate>' +
+    return '<section class="carte-blanche cat-cj" id="cat-cj"><div class="cat-cj-tete"><h2>Pas dans le catalogue ?</h2><p class="doux petit">Colle la page où tu l\'as vu (AliExpress, Amazon, TikTok, une boutique) : CJ le cherche chez ses usines et l\'ajoute à son catalogue, en général sous 24 heures. Gratuit, ' + (d.recherches_jour || 10) + ' recherches par jour au plus. Trouvé, il s\'ouvre ici avec ses vrais prix, et tu crées le site.</p></div>' +
+      '<form data-form="cj-chercher" class="formulaire cat-cj-form" novalidate>' +
       '<label class="champ"><span>Le produit</span><input name="nom" maxlength="200" required placeholder="Ex. : sunset projection lamp" autocomplete="off" value="' + esc(pre.nom || '') + '"></label>' +
       '<label class="champ"><span>La page où tu l\'as vu</span><input name="lien" type="url" placeholder="https://..." autocomplete="off" value="' + esc(pre.lien || '') + '"></label>' +
       '<label class="champ"><span>L\'adresse d\'une photo <small class="doux">si la page ne se lit pas</small></span><input name="image" type="url" placeholder="https://....jpg" autocomplete="off"></label>' +
       '<label class="champ"><span>Prix d\'achat visé <small class="doux">facultatif</small></span><div class="avec-unite"><input name="prix_usd" type="number" min="0" step="0.5" inputmode="decimal"><span>$</span></div></label>' +
-      '<label class="champ cat-recherche-large"><span>Ce qui compte <small class="doux">couleur, taille, matière ; en anglais si tu peux</small></span><input name="remarque" maxlength="200" autocomplete="off" value="' + esc(pre.remarque || '') + '"></label>' +
+      '<label class="champ cat-cj-large"><span>Ce qui compte <small class="doux">couleur, taille, matière ; en anglais si tu peux</small></span><input name="remarque" maxlength="200" autocomplete="off" value="' + esc(pre.remarque || '') + '"></label>' +
       '<label class="case petit"><input type="checkbox" name="similaire" checked> Un produit très proche me va aussi</label>' +
       '<div class="video-actions"><button class="btn noir" type="submit">Le faire chercher par CJ</button></div></form>' +
-      (rs.length ? '<ul class="cat-recherches">' + rs.map((x) => {
+      (rs.length ? '<ul class="cat-cj-liste">' + rs.map((x) => {
         const e = ETAT_RECHERCHE[x.statut] || ETAT_RECHERCHE.en_cours;
-        return '<li>' + (imageSure(x.image) ? '<img src="' + esc(x.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span class="cat-recherche-vide" aria-hidden="true">' + ic('catalogue') + '</span>') +
+        return '<li>' + (imageSure(x.image) ? '<img src="' + esc(x.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span class="cat-cj-vide" aria-hidden="true">' + ic('catalogue') + '</span>') +
           '<div><strong>' + esc(x.nom) + '</strong><span class="petit doux">' + (x.statut === 'echec' ? esc(x.raison || 'CJ ne l\'a pas trouvé.') : x.statut === 'trouve' ? 'Dans le catalogue de CJ.' : 'Demandé le ' + esc(dateCourte(String(x.le || '').slice(0, 10))) + '.') + (x.numero ? ' N° ' + esc(x.numero) + '.' : '') + '</span></div>' +
           '<span class="pill ' + e[0] + '">' + e[1] + '</span>' + (x.statut === 'trouve' && x.pid ? '<button type="button" class="btn petit" data-action="cat-fiche" data-pid="' + esc(x.pid) + '">Voir la fiche</button>' : '') + '</li>';
       }).join('') + '</ul>' : '') + '</section>';
@@ -3800,7 +3800,7 @@
         filtresCat();
         S.cat.pre = { nom: pr.mots_cles_en || pr.nom, lien: pr.lien_fournisseur || '', remarque: String(pr.nom + (pr.niche ? ' (' + pr.niche + ')' : '')).slice(0, 200), origine: { idee: id, produit: Number(a.dataset.index) } };
         location.hash = '#/catalogue';
-        setTimeout(() => { const z = $('#cat-recherche'); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 600);
+        setTimeout(() => { const z = $('#cat-cj'); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 600);
         return;
       }
       if (act === 'radar-lancer') {
