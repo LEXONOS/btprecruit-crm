@@ -161,6 +161,8 @@ async function vue(db, c, b) {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b), relations: K.estMaison(b) ? null : await REL.vueBoutique(db, c, b, vendeur) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
     reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
+    // les photos gardées que Nils n'a jamais regardées (elles peuvent porter du texte), et ce que les relire coûte
+    photos_non_vues: (function () { const n = K.photosNonVues(b).length; return n ? { n, devis: CH.devisPhotos(c, n) } : null; })(),
     import: (b.source || {}).import ? TF.diffDe(b) : null,
     tiktok_shop: TT.etat(b, vendeur),
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
@@ -1260,6 +1262,12 @@ async function action(req, res, db, e) {
   if (op === 'reprendre') {
     try { b = await CH.reprendre(db, b); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
+  }
+  // Nils regarde les photos gardées que personne n'a regardées : celles qui portent du texte quittent la page
+  if (op === 'photos_relire') {
+    if (!K.photosNonVues(b).length) return json(res, 200, { ok: true, vues: 0, boutique: await vue(db, c, b) });
+    try { const r = await CH.relirePhotos(db, c, b); return json(res, 200, { ok: true, vues: r.vues, texte: r.texte, boutique: await vue(db, c, r.b) }); }
+    catch (x) { return json(res, x instanceof CL.ErreurStudio ? 409 : 502, { erreur: court(x.message, 300) }); }
   }
   if (op === 'relancer') {
     b = await CH.relancer(db, b);

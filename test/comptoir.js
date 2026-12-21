@@ -178,6 +178,8 @@ function sortieDe(outil, prompt) {
     faq: [{ question: 'Faut-il un conduit ?', reponse: 'Non, le bioéthanol brûle sans fumée.' }, { question: 'Quel délai de livraison ?', reponse: 'Sous 48 h.' }] };
   if (outil === 'noms_fr') return { noms: prompt.split('\n').map((l) => /^(\d+)\. (.+)$/.exec(l)).filter(Boolean).map((m) => ({ n: Number(m[1]), fr: /Pet Gate/.test(m[2]) ? 'barrière de sécurité pour chien.' : 'produit ' + m[1] })) };
   if (outil === 'mots_en') return { en: /cave/.test(prompt) ? 'wine cooler' : 'thing' };
+  // la relecture des photos : une photo dont l'adresse porte une des marques de CLAUDE.photosTexte a du texte incrusté
+  if (outil === 'relire_photos') return { images: (prompt.match(/\[image [^\]]+\]/g) || []).map((u, k) => ({ index: k, garder: true, role: 'produit', fond_blanc: false, texte_incruste: (CLAUDE.photosTexte || []).some((x) => u.indexOf(x) >= 0), qualite: 3, alt: 'Photo ' + (k + 1) })) };
   if (outil === 'fiche_produit') return { nom_generique: 'Lampe de lecture à pince rechargeable', nom_court: 'lampe', categorie: 'maison', resume: 'Une lampe LED à pince, rechargeable en USB-C.', caracteristiques: [{ nom: 'Autonomie', valeur: '40 h' }, { nom: 'Poids', valeur: '86 g' }], usages: ['Lire au lit'], problemes: ['Le plafonnier réveille'], public: 'Les lecteurs du soir.', variantes: [{ option: 'Couleur', valeurs: [{ nom: 'Noir', couleur: '#1c1c1e', image: 0 }, { nom: 'Crème', couleur: '#e8e4dc', image: 1 }] }], prix_source: { montant: 6.4, devise: 'EUR' }, cout_estime_eur: 6.4, livraison: { depuis: 'chine', delai_min: 8, delai_max: 15 }, images: [{ index: 0, garder: true, role: 'produit', fond_blanc: true, texte_incruste: false, qualite: 4, alt: 'La lampe noire' }, { index: 1, garder: true, role: 'produit', fond_blanc: true, texte_incruste: false, qualite: 5, alt: 'La lampe crème' }, { index: 2, garder: false, role: 'ecarte', texte_incruste: true, qualite: 2 }], points_vigilance: ['Batterie lithium : marquage CE à vérifier'], manques: ['Une photo d\'ambiance'], verdict: { vendable: !CLAUDE.contrefacon, raison: CLAUDE.contrefacon ? 'réplique d\'une marque' : 'produit générique' } };
   if (outil === 'offre') return { public_cible: 'Les lecteurs du soir', angle: 'Lire sans réveiller', promesse: 'Une lumière sur la page, pas dans la chambre.', objections: [{ objection: 'Ça tient ?', reponse: 'Pince de 4 cm.' }], prix: 29.43, justification_prix: '4,6 fois le coût.', lots: [{ quantite: 1, remise_pct: 0 }, { quantite: 2, remise_pct: 15 }], livraison: { gratuite: true, delai_min: 8, delai_max: 15 }, retours_jours: 30, idees_contenu: ['Le geste de la pince', 'Le voisin qui dort', 'La batterie en accéléré'] };
   if (outil === 'marque_da') return { noms: [{ nom: 'Lumo', raison: 'lumière' }, { nom: 'Liseo', raison: 'lire' }, { nom: 'Nuitée', raison: 'la nuit' }], nom: 'Lumo', slogan: 'La lumière qui lit avec vous', ton: 'Calme et précis.', direction: 'atelier', accent: '#C2410C', hero: 'galerie', raison: 'Un objet de chevet chaleureux.' };
@@ -1880,12 +1882,20 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     r = await api('POST', { op: 'appro_delier', id });
     ap = r.d.boutique.appro;
     egal([r.code, ap.lie, ap.pressentie, ap.combinaisons.map((x) => x.cle)], [200, false, 'P1001', ['Couleur=Noir', 'Couleur=Crème']], 'délié : la fiche pressentie reste proposée');
-    // relier : les variantes du fournisseur, la correspondance proposée par Claude et vérifiée par le code
+    // relier : les variantes du fournisseur ; la correspondance sûre se pose sans IA (Noir et « Black », Crème et « Cream
+    // White ») : Claude n'est pas appelé
     CJX.deux = true; CLAUDE.vidFaux = true;
+    const appelsLien = CLAUDE.appels.length;
     r = await api('POST', { op: 'appro_lier', id, pid: 'P1001' });
     ap = r.d.boutique.appro;
-    egal([r.code, ap.lie, ap.variantes.map((v) => v.vid), ap.correspondance, ap.manques, ap.confirme, ap.pret], [200, true, ['V1001', 'V1002'], { 'Couleur=Noir': 'V1001' }, ['Couleur : Crème'], false, false],
-      'relié : un identifiant inventé et une variante inconnue proposés par l\'IA sont écartés, la variante sans correspondance est signalée');
+    egal([r.code, ap.lie, ap.variantes.map((v) => v.vid), ap.correspondance, ap.manques, ap.confirme, ap.pret, CLAUDE.appels.slice(appelsLien).filter((x) => x.outil === 'variantes_fournisseur').length],
+      [200, true, ['V1001', 'V1002'], { 'Couleur=Noir': 'V1001', 'Couleur=Crème': 'V1002' }, [], false, false, 0],
+      'relié : la correspondance sûre se pose sans IA ; rien ne se commande avant que Louis la confirme');
+    // ce que Claude propose pour le reste (une couleur que les mots ne retrouvent pas) est vérifié par le code, et le sûr reste
+    const pIa = await AP.proposer(db, await db.one('hq_createurs', { eq: { id: louis.id } }), await db.one('hq_boutiques', { eq: { id } }), [{ vid: 'V1001', nom: 'Black' }, { vid: 'V1002', nom: 'Pearl' }]);
+    egal(pIa.correspondance, { 'Couleur=Noir': 'V1001' }, 'un identifiant inventé et une variante inconnue proposés par l\'IA sont écartés');
+    r = await api('POST', { op: 'appro_regler', id, reglage: { correspondance: { 'Couleur=Crème': '' } } });
+    egal(r.d.boutique.appro.manques, ['Couleur : Crème'], 'une correspondance retirée : la variante sans correspondance est signalée');
     r = await api('POST', { op: 'appro_regler', id, reglage: { confirmer: true } });
     egal([r.code, /manque une correspondance/.test(r.d.erreur)], [409, true], 'pas de confirmation tant qu\'une variante n\'a pas sa correspondance');
     r = await api('POST', { op: 'appro_regler', id, reglage: { auto: true } });
@@ -2340,7 +2350,13 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       // ── les messages au fournisseur : écrits avec les chiffres de la boutique, copiés par Louis ──
       let rel = (await vueB()).appro.relations;
       egal([rel.messages.relie, rel.messages.messages.map((m) => m.id), rel.echantillons, !!rel.adresse, rel.problemes.length], [true, ['volume', 'emballage', 'europe', 'photos', 'qualite'], [], true, 6], 'l\'onglet Fournisseur : cinq messages prêts, pas encore d\'échantillon, une adresse proposée');
-      vrai(/\(CJ product P1001\)/.test(rel.messages.messages[0].en) && /about \d+ orders per month/.test(rel.messages.messages[0].en) && /^Bonjour/.test(rel.messages.messages[0].fr) && rel.messages.messages.every((m) => m.en.length < 700 && !/[—–]/.test(m.en + m.fr)), 'les messages nomment la fiche chez CJ et le volume de la boutique, en anglais avec leur traduction');
+      vrai(/\(CJ product P1001\)/.test(rel.messages.messages[0].en) && /What would your unit price be at 50, 100 and 300 units/.test(rel.messages.messages[0].en) && !/I expect/.test(rel.messages.messages[0].en) && rel.messages.messages[0].titre === 'Les prix par palier' && /^Bonjour/.test(rel.messages.messages[0].fr) && rel.messages.messages.every((m) => m.en.length < 700 && !/[—–]/.test(m.en + m.fr)),
+        'les messages nomment la fiche chez CJ ; sans vrai volume, on demande les paliers sans promettre de commandes ; en anglais avec leur traduction');
+      // (Moufli, 21 déc. : le titre CJ entier, 24 mots, dans chaque message, et en anglais au milieu du français)
+      const mMoufli = REL.messages({ nom: 'Moufli', produit: { nom_generique: 'Chauffe-tasse électrique avec soufflerie d\'air chaud 2 en 1' }, appro: { manuel: { nom: 'CJ Dropshipping' } }, source: { page: { titre: 'Mug Warmer Electric Cup Warmer Fastest Heating Cup Heater With Temperature Display For Coffee Milk Tea Fan Warmer In Winter A Home And Office Heating Gadget' } },
+        dossier: { fournisseurs: { choisi: 0, offres: [{ plateforme: 'cj', pid: '2604230646211624000' }] } } }, { commandes30: 0 });
+      egal([/"Mug Warmer" \(CJ product 2604230646211624000\)/.test(mMoufli.messages[0].en), /« Chauffe-tasse électrique avec soufflerie d'air chaud 2 en 1 » \(fiche CJ 2604230646211624000\)/.test(mMoufli.messages[1].fr), mMoufli.pid, mMoufli.relie],
+        [true, true, '2604230646211624000', false], 'pas encore reliée : le nom court en anglais, le nom français dans la traduction, et le numéro de la fiche retenue par Sami');
       egal(REL.messages({ appro: { fournisseur: 'cj', pid: 'PX1', nom: 'Gate', variantes: [{ vid: 'A', prix_usd: 3 }] } }, { commandes30: 40 }).messages[0].en.indexOf('about 60 orders per month') >= 0, true, 'le volume demandé : une fois et demie les ventes du mois, arrondi');
 
       // ── l'échantillon : le prix d'abord (gratuit), la commande chez CJ sur le clic de Louis, le paiement au montant vu ──
@@ -4010,11 +4026,11 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const b0 = await db.one('hq_boutiques', { eq: { id } });
     const cL0 = await db.one('hq_createurs', { eq: { id: louis.id } });
     const sauve = { images: b0.images, studio_photo: b0.studio_photo, version: b0.version };
-    // trois vraies photos lisibles (le recadrage les décode) : deux propres, une couverte du texte du fournisseur
+    // trois vraies photos lisibles (le recadrage les décode), regardées par Nils : deux propres, une couverte du texte du fournisseur
     const vraie = async (graine, couleur) => IM.ranger(id, await RA.png('<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1600"><rect width="1600" height="1600" fill="#fff"/><circle cx="800" cy="800" r="420" fill="' + couleur + '"/><text x="60" y="120" font-size="10">' + graine + '</text></svg>', 1600), 'photo ' + graine);
-    const r1 = Object.assign(await vraie('r1', '#222'), { garde: true, role: 'produit', ordre: 0, fond_blanc: true, alt: 'Lumo de face' });
-    const r2 = Object.assign(await vraie('r2', '#444'), { garde: true, role: 'produit', ordre: 1, alt: 'Lumo de côté' });
-    const r3 = Object.assign(await vraie('r3', '#666'), { garde: true, role: 'ambiance', ordre: 2, texte: true });
+    const r1 = Object.assign(await vraie('r1', '#222'), { garde: true, role: 'produit', ordre: 0, fond_blanc: true, alt: 'Lumo de face', vu: true });
+    const r2 = Object.assign(await vraie('r2', '#444'), { garde: true, role: 'produit', ordre: 1, alt: 'Lumo de côté', vu: true });
+    const r3 = Object.assign(await vraie('r3', '#666'), { garde: true, role: 'ambiance', ordre: 2, texte: true, vu: true });
     await db.update('hq_boutiques', { images: [r1, r2, r3], studio_photo: null }, { eq: { id } });
     const jour = (cc) => Number((((cc.couts || {}).jours || {})[CRx.jourDe(cc)]) || 0);
     r = await api('GET', { op: 'boutique', id });
@@ -5357,6 +5373,101 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([tt.pret, niv(tt, 'stock'), TT.etat(bTT('DE', 1, eco(59.9, 24)), vend).points.find((x) => x.id === 'stock').niveau, TT.etat(bTT('FR', 5, eco(59.9, 24)), vend).pret, TT.etat(bTT('FR', 1, eco(59.9, 24)), {}).points.find((x) => x.id === 'siret').niveau],
       [true, 'ok', 'attention', false, 'bloquant'], 'depuis un entrepôt français : prête ; d\'Allemagne : à vérifier ; cinq jours de préparation ou pas de SIRET : bloque');
     egal([TT.etat(bTT('FR', 1, eco(19.9, 17), 'Lampe de lecture'), vend).marge.taux, niv(TT.etat(bTT('FR', 1, eco(19.9, 18.5), 'Lampe de lecture'), vend), 'marge'), TT.etat({ genre: 'maison' }, vend)], [0.09, 'bloquant', null], 'hors électronique : 9 % ; une marge mangée par la commission bloque ; une maison se vend produit par produit');
+  }
+
+  /* 15. Les essais réels du 21 décembre : ce que le vrai Comptoir a montré (boutique Moufli, journaux de la base). */
+  {
+    // a. les tables sans colonne « id » : la base refuse un ordre sur « id ». Les compteurs d'audience ont été lus vides
+    // ainsi (requête refusée, visites toujours à 0 sur l'accueil, les sites et le pilotage). Le schéma est relu : chaque
+    // table sans « id » doit paginer sur sa clé primaire entière.
+    const fsx = require('fs'), pathx = require('path');
+    const tables = {};
+    for (const f of fsx.readdirSync(pathx.join(__dirname, '..', 'supabase')).filter((x) => /\.sql$/.test(x))) {
+      const s = fsx.readFileSync(pathx.join(__dirname, '..', 'supabase', f), 'utf8');
+      for (const m of s.matchAll(/create table if not exists public\.(\w+)\s*\(([\s\S]*?)\n\);/g)) {
+        const lignes = m[2].split('\n').map((l) => l.trim()).filter((l) => l && !/^(primary|unique|constraint|check|foreign|--)/i.test(l));
+        const cols = lignes.map((l) => l.split(/\s+/)[0]);
+        const pk = (/primary key\s*\(([^)]*)\)/i.exec(m[2]) || [])[1];
+        tables[m[1]] = { cols, pk: pk ? pk.split(',').map((x) => x.trim()) : lignes.filter((l) => /\bprimary key\b/i.test(l)).map((l) => l.split(/\s+/)[0]) };
+      }
+    }
+    const fautes = [];
+    for (const [t, x] of Object.entries(tables)) {
+      let ordre = null;
+      await DB.paginer(async (tt, q) => { ordre = [].concat(q.order || []); return []; }, t, { limit: 5000 });
+      const cols = ordre.map((o) => String(o).split('.')[0]);
+      if (cols.some((c) => x.cols.indexOf(c) < 0)) fautes.push(t + ' : ordre sur ' + cols.join(',') + ' (colonnes : ' + x.cols.slice(0, 6).join(',') + '…)');
+      if (x.cols.indexOf('id') < 0 && JSON.stringify(DB.cleDe(t).slice().sort()) !== JSON.stringify(x.pk.slice().sort())) fautes.push(t + ' : clé ' + DB.cleDe(t).join(',') + ' au lieu de ' + x.pk.join(','));
+    }
+    egal([Object.keys(tables).length > 30, tables.hq_comptoir_stats && tables.hq_comptoir_stats.pk.join(','), fautes], [true, 'boutique_id,jour', []], 'chaque table pagine sur des colonnes qu\'elle a (sa clé primaire entière quand elle n\'a pas d\'« id ») : les visites ne se lisent plus vides');
+  }
+  {
+    // b. les photos que Nils n'a jamais regardées. Moufli : la fiche n'en montrait que quatre (toutes couvertes de texte),
+    // les trois autres passaient pour propres, ouvraient la galerie et illustraient les rubriques ; deux portaient du
+    // texte anglais (« Versatile, fits all cups », une promesse que la marque interdit).
+    const moi = (await api('GET', { op: 'etat' })).d.moi;
+    const im = (sha, o) => Object.assign({ sha, chemin: 'b/0/' + sha + '.jpg', largeur: 800, hauteur: 800, garde: true, role: 'produit', source: 'https://cf.cjdropshipping.com/' + sha + '.jpg' }, o);
+    const photos = [im('nv1', { ordre: 0 }), im('nv2', { ordre: 1 }), im('nv3', { ordre: 2 }), im('vu1', { ordre: 3, role: 'ambiance', texte: true, qualite: 2, alt: 'Avec texte' }),
+      im('vu2', { ordre: 4, role: 'ambiance', texte: true, qualite: 2, garde: false }), im('vu3', { ordre: 5, role: 'ambiance', texte: true, qualite: 2, garde: false })];
+    const [bp] = await db.insert('hq_boutiques', Object.assign({}, fixe, { id: undefined, createur_id: moi.id, slug: 'photos-essai', nom: 'Photos', statut: 'en_ligne', publie_le: new Date().toISOString(), images: photos, chaine: {}, dossier: {} }));
+    const rendu = (bx) => VT.rendre(bx, PUB.contexteLive(bx, 'comptoir-boutiques.vercel.app', vendeurTest, { cle: 'sk_test_x', mode: 'test' })).find((f) => f.chemin === 'index.html').contenu;
+    const section = (h, id) => (new RegExp('<section class="section" id="' + id + '">[\\s\\S]*?</section>').exec(h) || [''])[0];
+    let h = rendu(bp);
+    egal([K.photosNonVues(bp).map((i) => i.sha), /nv2|nv3/.test(section(h, 'details')), /<div class="details">/.test(section(h, 'details'))], [['nv1', 'nv2', 'nv3'], false, false],
+      'trois photos jamais regardées : la page ne s\'en sert pas pour illustrer ses rubriques (les détails restent en texte)');
+    let r = await api('GET', { op: 'boutique', id: bp.id });
+    vrai(r.d.boutique.photos_non_vues.n === 3 && r.d.boutique.photos_non_vues.devis > 0 && r.d.boutique.images.filter((i) => i.vu === false).length === 3 && r.d.boutique.verifs.some((v) => /3 photos gardées n'ont jamais été regardées/.test(v.texte)),
+      'le Comptoir les montre (« Pas regardée »), dit ce que coûte de les faire regarder, et le rappelle dans « À vérifier »');
+    CLAUDE.photosTexte = ['nv2', 'nv3'];
+    const appels0 = CLAUDE.appels.length;
+    r = await api('POST', { op: 'photos_relire', id: bp.id });
+    const bp2 = await db.one('hq_boutiques', { eq: { id: bp.id } });
+    const par = Object.fromEntries(bp2.images.map((i) => [i.sha, i]));
+    egal([r.code, r.d.vues, r.d.texte, CLAUDE.appels.slice(appels0).map((x) => x.outil), (CLAUDE.appels[appels0].prompt.match(/\[image /g) || []).length, par.nv1.vu && !par.nv1.texte, par.nv2.texte, par.nv3.texte, bp2.images[0].sha, K.photosNonVues(bp2).length, r.d.boutique.photos_non_vues],
+      [200, 3, 2, ['relire_photos'], 3, true, true, true, 'nv1', 0, null], 'Nils regarde les trois (un seul appel) : deux portent du texte ; la photo propre ouvre la galerie, plus rien n\'attend');
+    h = rendu(bp2);
+    const galerie = (/<div class="galerie[\s\S]*?<\/div>\s*<\/div>/.exec(h) || [''])[0];
+    egal([/nv1/.test(h), /nv2|nv3|vu1/.test(galerie), Number(bp2.cout_usd) > 0], [true, false, true], 'la galerie ne garde que la photo propre (une capture couverte de texte ne sort que s\'il n\'y en a aucune), et la relecture est comptée');
+    egal((await api('POST', { op: 'photos_relire', id: bp.id })).d.vues, 0, 'relire une boutique sans photo à regarder ne coûte rien');
+    delete CLAUDE.photosTexte;
+    // une nouvelle fiche : Nils regarde jusqu'à huit photos d'un coup, puis les suivantes, et les range
+    const rang = require('../lib/comptoir/chaine').rangerPhotos([im('a', { vu: true, qualite: 4 }), im('b', {}), im('c', { vu: true, texte: true, qualite: 4 }), im('d', { depot: true })]);
+    egal([rang.map((i) => i.sha), require('../lib/comptoir/chaine').VUES_FICHE], [['d', 'a', 'b', 'c'], 8], 'le rang : les photos de Louis, les regardées propres, les jamais regardées, celles à texte');
+    await db.remove('hq_boutiques', { eq: { id: bp.id } });
+  }
+  {
+    // c. TikTok Shop : Moufli, pas encore reliée à sa fiche CJ mais expédiée de Chine (l'offre retenue par Sami), passait
+    // « prête » avec un point « à voir ». L'entrepôt vient de l'offre retenue ; « prête » veut dire : rien à vérifier.
+    const TT = require('../lib/comptoir/tiktok');
+    const vend = { siret: '10340524700018', pays: 'France' };
+    const eco = { economie: { unite: { prix: 39.9, chiffre_net: 39.9, cout_rendu: { total: 20.74 }, emballage: 0.4, marge: 17.91 } } };
+    const nonRelie = (entrepot) => ({ id: 78, nom: 'Moufli', produit: { nom_generique: 'Chauffe-tasse électrique' }, offre: Object.assign({ prix: 39.9 }, eco), reglages: { pays: ['FR'], preparation_jours: 1 },
+      dossier: entrepot ? { fournisseurs: { choisi: 0, offres: [{ plateforme: 'cj', pid: '2604230646211624000', entrepot }] } } : {}, appro: {} });
+    const stock = (t) => t.points.find((x) => x.id === 'stock');
+    const cn = TT.etat(nonRelie('chine'), vend), fr = TT.etat(nonRelie('france'), vend), rien = TT.etat(nonRelie(null), vend);
+    egal([cn.pret, stock(cn).niveau, /la Chine \(l'offre retenue par Sami\)/.test(stock(cn).texte), fr.pret, stock(fr).niveau, rien.pret, rien.a_voir, stock(rien).niveau, /relie le produit/.test(stock(rien).texte)],
+      [false, 'bloquant', true, true, 'ok', false, 1, 'attention', true], 'expédiée de Chine sans être reliée : bloque, et le dit ; sans rien savoir du lieu d\'expédition : « à vérifier », jamais « prête »');
+  }
+  {
+    // d. une boutique en ligne sans commande, pas reliée à la fiche CJ retenue par Sami (Moufli) : ni veille du prix et du
+    // stock, ni échantillon. Le passage régulier la relie seul, sans IA ; Louis confirme la correspondance.
+    const AP = require('../lib/comptoir/equipe/appro');
+    CJX.deux = true;
+    const [bl] = await db.insert('hq_boutiques', Object.assign({}, fixe, { id: undefined, createur_id: louis.id, slug: 'lien-essai', nom: 'Lien', statut: 'en_ligne', publie_le: new Date().toISOString(), chaine: {}, appro: {},
+      dossier: { fournisseurs: { choisi: 0, offres: [{ plateforme: 'cj', pid: 'P1001', entrepot: 'chine' }] } } }));
+    const appels0 = CLAUDE.appels.length;
+    const t = await AP.tick(db, Date.now() + 240000);
+    let bx = await db.one('hq_boutiques', { eq: { id: bl.id } });
+    const ap = AP.reglageDe(bx);
+    egal([t.liees >= 1, ap.pid, ap.correspondance, !!ap.confirme_le, ap.auto, !!(bx.appro || {}).essai_lien_le, CLAUDE.appels.slice(appels0).length],
+      [true, 'P1001', { 'Couleur=Noir': 'V1001', 'Couleur=Crème': 'V1002' }, false, false, true, 0], 'reliée seule, sans commande et sans IA : la correspondance sûre posée, rien de confirmé, le mode automatique éteint');
+    // délier est un choix de Louis : le lien ne se repropose plus
+    await db.update('hq_boutiques', { appro: Object.assign({}, bx.appro, { pid: null, essai_lien_le: new Date().toISOString(), delie_le: new Date().toISOString() }) }, { eq: { id: bl.id } });
+    await AP.tick(db, Date.now() + 240000);
+    bx = await db.one('hq_boutiques', { eq: { id: bl.id } });
+    egal(AP.reglageDe(bx).pid, null, 'une fiche déliée par Louis ne se relie plus seule');
+    await db.remove('hq_boutiques', { eq: { id: bl.id } });
+    CJX.deux = false;
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');

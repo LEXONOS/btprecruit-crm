@@ -1668,3 +1668,7 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .tt-points li { display: flex; align-items: flex-start; gap: 10px; }
 .tt-points .pill { flex: none; min-width: 58px; text-align: center; }
 .tt-shop .fiche { margin-top: 10px; }
+
+/* Les photos que Nils n'a pas encore regardées (onglet Photos) */
+.photos-a-relire { display: grid; gap: 10px; padding: 14px 16px; margin: 0 0 14px; border-radius: 12px; border: 1px solid var(--ligne); background: var(--surface); }
+.photos-a-relire p { margin: 0; }

@@ -1013,10 +1013,17 @@
       '<div class="video-actions"><button type="button" class="btn" data-action="photos-reglages">Enregistrer</button></div></div></details>';
     return h + '</div>';
   }
+  // les photos gardées que Nils n'a jamais regardées : elles peuvent porter du texte ou la marque d'un autre vendeur
+  function blocPhotosNonVues(b) {
+    const x = b.photos_non_vues;
+    if (!x || !x.n) return '';
+    return '<div class="photos-a-relire"><p><strong>' + (x.n > 1 ? x.n + ' photos gardées n\'ont' : '1 photo gardée n\'a') + ' jamais été regardée' + (x.n > 1 ? 's' : '') + '</strong> : ' + (x.n > 1 ? 'elles peuvent' : 'elle peut') + ' porter du texte en anglais ou la marque d\'un autre vendeur. Tant que Nils ne les a pas vues, la page ne s\'en sert pas pour illustrer ses rubriques.</p>' +
+      '<div class="video-actions"><button type="button" class="btn" data-action="photos-relire">Les faire regarder par Nils (environ ' + dollars(x.devis) + ')</button></div></div>';
+  }
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
-    return blocStudioPhoto(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
-      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
+    return blocStudioPhoto(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
+      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.vu === false ? '<span class="pill gris" title="Nils ne l\'a pas encore regardée">Pas regardée</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
         '<span class="photo-ordre"><button type="button" class="mini" data-action="photo-haut" aria-label="Monter"' + (k === 0 ? ' disabled' : '') + '>↑</button><button type="button" class="mini" data-action="photo-bas" aria-label="Descendre"' + (k === imgs.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
@@ -1056,8 +1063,8 @@
   }
   // La sécurité du produit (règlement (UE) 2023/988) : ce que le fournisseur donne, affiché sur la fiche du produit
   function messageFournisseur(b) {
-    const ap = b.appro || {}, nom = (b.produit || {}).nom_generique || (b.contenu || {}).titre_produit || b.nom;
-    return 'Hello,\n\nI sell this product to consumers in the European Union: ' + nom + (ap.pid ? ' (CJ product ID: ' + ap.pid + ')' : '') + '.\n\nUnder Regulation (EU) 2023/988 on general product safety (Article 19), my online offer must show:\n1. the manufacturer\'s name (or registered trade name or trade mark), postal address and e-mail address;\n2. if the manufacturer is not established in the EU: the name, postal address and e-mail address of the responsible person established in the EU (authorised representative, importer or fulfilment service provider);\n3. the product type, model or batch reference;\n4. any warnings and safety information that come with the product.\n\nCould you send me this information? Thank you.';
+    const ap = b.appro || {}, nom = (b.produit || {}).nom_generique || (b.contenu || {}).titre_produit || b.nom, pid = ap.pid || ap.pressentie;
+    return 'Hello,\n\nI sell this product to consumers in the European Union: ' + nom + (pid ? ' (CJ product ID: ' + pid + ')' : '') + '.\n\nUnder Regulation (EU) 2023/988 on general product safety (Article 19), my online offer must show:\n1. the manufacturer\'s name (or registered trade name or trade mark), postal address and e-mail address;\n2. if the manufacturer is not established in the EU: the name, postal address and e-mail address of the responsible person established in the EU (authorised representative, importer or fulfilment service provider);\n3. the product type, model or batch reference;\n4. any warnings and safety information that come with the product.\n\nCould you send me this information? Thank you.';
   }
   function blocSecurite(b) {
     const s = (b.reglages || {}).securite || { fabricant: {}, responsable: {}, hors_ue: true }, manque = b.securite_manque || [];
@@ -1385,7 +1392,8 @@
       h += '<div class="rx-bloc"><h3 class="titre-bloc">Relier le produit à sa fiche CJ</h3>' + (a.pressentie ? '<p class="petit">Le comparatif de Sami a retenu une fiche CJ pour ce produit.</p><div class="video-actions"><button type="button" class="btn noir" data-action="ap-lier" data-pid="' + esc(a.pressentie) + '">Relier cette fiche</button></div>' : '<p class="petit">Cherche le produit dans le catalogue de CJ (en anglais, comme le catalogue).</p>') +
         '<form data-form="ap-chercher" class="ap-recherche" data-sans-sale><label class="champ"><span>Mots-clés en anglais</span><input name="mots" value="' + esc((S.apFiches && S.apFiches.mots) || a.mots_cles || '') + '" maxlength="80" required></label><button class="btn" type="submit">Chercher</button></form>';
       if (S.apFiches && S.apFiches.id === b.id) h += S.apFiches.fiches.length ? '<ul class="ap-fiches">' + S.apFiches.fiches.map((f) => '<li><span><strong>' + esc(f.nom) + '</strong><br><span class="doux petit">' + (f.prix_usd ? usd2(f.prix_usd) : '') + (f.listes ? ' · ' + milliers(f.listes) + ' boutiques la vendent' : '') + ' · <a href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a></span></span><button type="button" class="btn petit" data-action="ap-lier" data-pid="' + esc(f.pid) + '">Relier</button></li>').join('') + '</ul>' : '<p class="petit doux">Rien dans le catalogue pour ces mots.</p>';
-      return h + '</div></div>';
+      // (pas encore reliée : les messages au fournisseur servent déjà ; l'échantillon attend les variantes de la fiche)
+      return h + '</div></div>' + blocsRelations(b, a, true);
     }
     // reliée : la fiche, la correspondance, les réglages
     h += '<div class="rx-bloc"><h3 class="titre-bloc">La fiche chez CJ ' + (a.pret ? '<span class="pill vert">Prête</span>' : '<span class="pill jaune">À confirmer</span>') + '</h3><div class="ap-fiche"><span><strong>' + esc(a.nom || 'Fiche ' + a.pid) + '</strong><br><span class="doux petit">' + (a.url ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a>' : esc(a.pid)) + '</span></span><button type="button" class="btn petit" data-action="ap-delier">Délier</button></div>';
@@ -1416,9 +1424,10 @@
   }
   const ECH_CLASSE = { creation: 'jaune', a_payer: 'jaune', paiement: 'jaune', payee: 'vert', expediee: 'vert', livree: 'vert-plein', annulee: 'gris', erreur: 'rouge' };
   const PAYS_ECH = ['FR', 'BE', 'CH', 'LU', 'DE', 'ES', 'IT', 'NL', 'PT', 'GP', 'MQ', 'GF', 'RE', 'YT'];
-  function blocsRelations(b, a) {
+  function blocsRelations(b, a, sansFiche) {
     const rel = a.relations;
     if (!rel) return '';
+    if (sansFiche) return '<div class="rx-bloc" id="echantillon"><h3 class="titre-bloc">Recevoir un échantillon</h3><p class="petit doux">Relie d\'abord le produit à sa fiche CJ (ci-dessus) : le prix de l\'échantillon et son port viennent des variantes de la fiche.</p></div>' + blocMessagesFournisseur(rel);
     const ligne = (x, y) => '<div class="fiche-ligne"><span class="doux">' + x + '</span><span>' + y + '</span></div>';
     const dv = S.echDevis && S.echDevis.id === b.id ? S.echDevis.devis : null;
     const ad = (dv && dv.adresse) || (S.echAdresse && S.echAdresse.id === b.id ? S.echAdresse.adresse : null) || rel.adresse || {};
@@ -1435,7 +1444,11 @@
       '<div class="video-actions"><button type="button" class="btn noir" data-action="ech-commander">Commander l\'échantillon</button></div><p class="petit doux">Créer la commande chez CJ ne coûte rien : tu vois ensuite le montant exact (avec la TVA d\'import s\'il y en a), puis tu paies avec ton solde CJ.</p>';
     if (rel.echantillons.length) h += '<ul class="ech-liste">' + rel.echantillons.map(carteEchantillon).join('') + '</ul>';
     h += '</div>';
+    return h + blocMessagesFournisseur(rel);
+  }
+  function blocMessagesFournisseur(rel) {
     const ms = rel.messages;
+    let h = '';
     h += '<div class="rx-bloc"><h3 class="titre-bloc">Écrire au fournisseur</h3><p class="petit doux">' + esc(ms.ou) + ' Les messages reprennent les chiffres de ta boutique ; c\'est toi qui les envoies.</p>' +
       ms.messages.map((m) => '<details class="groupe"><summary>' + esc(m.titre) + '</summary><p class="petit doux">' + esc(m.pourquoi) + '</p><pre class="modale-extrait" id="msg-f-' + esc(m.id) + '">' + esc(m.en) + '</pre><p class="petit doux">En français : ' + esc(m.fr) + '</p><div class="video-actions"><button type="button" class="btn" data-action="copier-bloc" data-cible="msg-f-' + esc(m.id) + '">Copier le message</button></div></details>').join('') + '</div>';
     return h;
@@ -1763,7 +1776,7 @@
       '<section class="carte-blanche" id="rg-stripe"><div class="section-tete"><h2>Le paiement (Stripe)</h2><p class="doux">' + (st.branche ? 'Branché : ' + (st.source === 'tour' ? 'la clé Stripe de la tour' : 'ta clé') + ', mode ' + (st.mode === 'test' ? 'test' : 'réel') + ', se termine par ' + esc(st.fin) + '.' : 'Pas encore branché.') + '</p></div>' +
       '<p class="petit doux">Conseil : un compte Stripe à part pour tes boutiques (dans Stripe, « Nouveau compte », même entreprise) garde tes ventes e-commerce séparées de Studio Novalem. Colle sa clé secrète (sk_…) ou une clé limitée (rk_…, droit « Checkout Sessions : écriture »). Une clé de test (sk_test_…) permet d\'essayer un achat sans être débité.</p>' +
       '<form data-form="stripe" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé Stripe</span><input name="cle" type="password" autocomplete="off" placeholder="sk_live_… ou rk_live_…"></label><button class="btn noir" type="submit">Brancher</button>' + (st.branche && st.source === 'compte' ? '<button class="btn fantome" type="button" data-action="stripe-retirer">Retirer ma clé</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche" id="rg-ia"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude_etat === 'ok' ? ' (branchée)' : m.claude_etat === 'refusee' ? ' (refusée par Claude : recolle-la ci-dessous)' : m.claude_etat === 'credit' ? ' (plus de crédit sur ton compte Claude)' : ' (pas branchée : colle-la ci-dessous)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
+      '<section class="carte-blanche" id="rg-ia"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude_etat === 'ok' ? ' (branchée)' : m.claude_etat === 'refusee' ? ' (refusée par Claude : recolle-la ci-dessous)' : m.claude_etat === 'credit' ? ' (plus de crédit sur ton compte Claude)' : ' (pas branchée : colle-la ci-dessous)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' ' + coutsIa() + '</p></div>' +
       '<form data-form="tb-cle-claude" class="formulaire ligne-form"><label class="champ"><span>Clé Claude' + (m.claude_etat === 'ok' ? ' <em class="doux">branchée' + (m.claude_fin ? ', se termine par ' + esc(m.claude_fin) : '') + '</em>' : m.claude_etat === 'refusee' ? ' <em class="rouge-texte">refusée par Claude : à recoller</em>' : m.claude_etat === 'credit' ? ' <em class="rouge-texte">plus de crédit</em>' : ' <em class="rouge-texte">pas branchée</em>') + '</span><input name="cle" type="password" autocomplete="off" placeholder="sk-ant-…" required><small>Sur platform.claude.com, « API keys », « Create key ». La même clé sert au studio vidéo.</small></label><button class="btn noir" type="submit">' + (m.claude ? 'Remplacer' : 'Brancher') + '</button></form>' +
       '<form data-form="budget" class="formulaire ligne-form"><label class="champ"><span>Budget IA du jour</span><div class="avec-unite"><input name="budget_jour" type="number" min="0.05" max="' + esc(m.budget_max || 200) + '" step="0.5" value="' + esc(m.budget_jour) + '"><span>$</span></div><small>Dépensé aujourd\'hui : ' + usd(m.depense_jour || 0) + '. Partagé avec le studio vidéo.</small></label><button class="btn noir" type="submit">Enregistrer</button></form></section>' +
       '<section class="carte-blanche" id="rg-videos"><div class="section-tete"><h2>Les pubs vidéo</h2><p class="doux">Kenza écrit trois pubs par boutique et fait le devis (environ 2 à 4 $). ' + (m.usine ? '' : 'L\'usine de montage n\'est pas branchée : les vidéos ne pourront pas être montées. ') + '</p></div>' +
@@ -2852,6 +2865,13 @@
         const r = await agir('photos_studio', { id: b.id });
         appliquer(r.boutique); demarrerSuivi(); toast('Iris prépare la prise de vue', 'ok'); return;
       }
+      if (act === 'photos-relire') {
+        const x = b.photos_non_vues || {};
+        if (!(await confirmer('Faire regarder ' + (x.n > 1 ? 'ces ' + x.n + ' photos' : 'cette photo') + ' ?', 'Nils regarde chaque photo : une photo couverte de texte ou à la marque d\'un autre vendeur quitte la page. Environ ' + dollars(x.devis) + ' sur ta clé Claude. Rien d\'autre ne change.', 'Faire regarder'))) return;
+        a.disabled = true;
+        const r = await agir('photos_relire', { id: b.id });
+        appliquer(r.boutique); toast(r.vues ? r.vues + ' photo' + (r.vues > 1 ? 's regardées' : ' regardée') + (r.texte ? ', ' + r.texte + ' avec du texte : retirée' + (r.texte > 1 ? 's' : '') + ' des rubriques' : ', toutes propres') : 'Rien à regarder', 'ok'); return;
+      }
       if (act === 'photos-reglages') {
         const z = a.closest('.studio-reglages'), s = b.studio_photo || {};
         const auto = $('[data-photos-auto]', z).checked, plafond = Number($('[data-photos-plafond]', z).value);
@@ -2944,7 +2964,9 @@
     if (a && a.angle_differenciant) h += '<h3 class="titre-bloc">La place à prendre</h3><p>' + esc(a.angle_differenciant) + '</p>';
     const fo = d.fournisseurs;
     if (fo && (fo.offres || []).length) h += '<h3 class="titre-bloc">Le fournisseur</h3><p>' + esc(fo.offres[0].fournisseur) + ' (' + esc(fo.offres[0].entrepot) + ') : <span class="mono">' + eur(fo.offres[0].cout_rendu.total) + '</span> rendu en France, ' + fo.offres.length + ' offres comparées' + (fo.cj && fo.cj.offres ? ', dont ' + fo.cj.offres + ' au prix CJ réel' : '') + '.</p>';
-    h += '<h3 class="titre-bloc">Les livrables</h3><ul class="livrables">' + PARTIES.map(([cle, nom, ag]) => '<li class="' + (d[cle] ? 'fait' : '') + '"><span class="avatar petit" style="--c:' + esc((S.d.equipe[ag] || {}).couleur || '#999') + '">' + esc(((S.d.equipe[ag] || {}).prenom || '?')[0]) + '</span><span>' + esc(nom) + '</span><span class="doux petit">' + (d[cle] ? 'prêt' : 'à venir') + '</span></li>').join('') + '</ul></div>';
+    // (une mission « faite » dont le livrable est vide n'est pas prête : elle attend sa reprise, bandeau en haut)
+    const videDe = (cle) => (b.chaine || []).some((x) => x.id === cle && x.vide);
+    h += '<h3 class="titre-bloc">Les livrables</h3><ul class="livrables">' + PARTIES.map(([cle, nom, ag]) => '<li class="' + (d[cle] && !videDe(cle) ? 'fait' : '') + '"><span class="avatar petit" style="--c:' + esc((S.d.equipe[ag] || {}).couleur || '#999') + '">' + esc(((S.d.equipe[ag] || {}).prenom || '?')[0]) + '</span><span>' + esc(nom) + '</span><span class="doux petit">' + (videDe(cle) ? '<span class="rouge-texte">vide, à refaire</span>' : d[cle] ? 'prêt' : 'à venir') + '</span></li>').join('') + '</ul></div>';
     return h;
   }
   async function ouvrirDossier(b) {
@@ -3025,7 +3047,7 @@
     let h = '<div class="formulaire">';
     if (au) {
       const ko = au.checks.filter((x) => !x.ok);
-      h += '<div class="score-seo"><strong class="mono">' + au.score + '</strong><span>/100</span><p>Score SEO de Hugo, sur les vraies pages' + (mc ? ' · mot-clé « ' + esc(mc.principal.mot_cle) + ' »' : '') + '</p></div>' +
+      h += '<div class="score-seo"><strong class="mono">' + au.score + '</strong><span>/100</span><p>Score SEO de Hugo, sur les vraies pages' + (mc && mc.principal && mc.principal.mot_cle ? ' · mot-clé « ' + esc(mc.principal.mot_cle) + ' »' : mc ? ' · la stratégie de mots-clés est à refaire' : '') + '</p></div>' +
         (ko.length ? '<ul class="checks">' + ko.map((x) => '<li><strong>' + esc(x.texte) + '</strong><br><span class="petit doux">' + esc(x.conseil || '') + '</span></li>').join('') + '</ul>' : '<p class="petit vert-texte">Tout est en ordre.</p>');
     } else h += attenteEquipe('Sofia, Jeanne et Hugo s\'occupent du SEO après la marque.');
     if ((b.guides || []).length) h += '<h3 class="titre-bloc">Les guides de Jeanne</h3><ul class="liste-simple">' + b.guides.map((x) => '<li><button type="button" class="lien" data-action="voir-page" data-page="guides/' + esc(x.slug) + '">' + esc(x.titre) + '</button> <span class="doux petit">' + x.mots + ' mots · « ' + esc(x.mot_cle || '') + ' »</span></li>').join('') + '</ul>';
@@ -3035,7 +3057,7 @@
     }
     if (g) {
       h += '<h3 class="titre-bloc">Google Ads (Max)</h3><div class="kpis-grille">' + '<div class="kpi-carte"><span>Budget</span><strong class="mono">' + eur(g.budget_jour) + '</strong><small>par jour</small></div><div class="kpi-carte"><span>Coût par vente visé</span><strong class="mono">' + eur(g.cpa_cible) + '</strong></div><div class="kpi-carte"><span>Maximum</span><strong class="mono">' + eur(g.cpa_max) + '</strong></div></div>' +
-        '<p class="petit">' + esc(g.strategie || '') + '</p><p><a class="btn" href="' + esc(API + '?op=export_google&id=' + b.id) + '" download>Télécharger pour Google Ads Editor</a></p><p class="petit doux">' + g.groupes.length + ' groupes d\'annonces, ' + g.groupes.reduce((s, x) => s + x.mots_cles.length, 0) + ' mots-clés, ' + (g.negatifs || []).length + ' négatifs. La campagne arrive EN PAUSE : rien n\'est dépensé tant que tu ne l\'actives pas.</p>';
+        '<p class="petit">' + esc(g.strategie || '') + '</p>' + (!(g.groupes || []).length ? '<p class="petit rouge-texte">La campagne est vide (aucun groupe d\'annonces) : rien à télécharger. Elle se refait avec la stratégie de mots-clés (bandeau en haut).</p>' : '<p><a class="btn" href="' + esc(API + '?op=export_google&id=' + b.id) + '" download>Télécharger pour Google Ads Editor</a></p><p class="petit doux">' + g.groupes.length + ' groupes d\'annonces, ' + g.groupes.reduce((s, x) => s + x.mots_cles.length, 0) + ' mots-clés, ' + (g.negatifs || []).length + ' négatifs. La campagne arrive EN PAUSE : rien n\'est dépensé tant que tu ne l\'actives pas.</p>');
     } else if (b.statut === 'en_ligne') h += '<p class="petit doux">Max prépare Google Ads dès que la boutique est en ligne.</p>';
     if (so) {
       const rg = so.regles || {};
@@ -3253,11 +3275,17 @@
   }
   // TikTok Shop : la boutique face à ses règles (relevées à une date, sources à l'appui), et la marge commission prise
   const TT_NIVEAU = { ok: ['vert', 'OK'], attention: ['jaune', 'À voir'], bloquant: ['rouge', 'Bloque'] };
+  // ce que l'équipe coûte vraiment : la moyenne des boutiques déjà faites (une maison compte à part), sinon l'estimation
+  function coutsIa() {
+    const faites = (S.d.boutiques || []).filter((x) => x.genre !== 'maison' && !x.maison_id && Number(x.cout_usd) >= 0.5 && ['fabrication', 'erreur'].indexOf(x.statut) < 0);
+    const moy = faites.length ? faites.reduce((t, x) => t + Number(x.cout_usd), 0) / faites.length : 0;
+    return (faites.length ? (faites.length > 1 ? 'Tes boutiques ont coûté en moyenne ' : 'Ta boutique a coûté ') + dollars(moy) + ' d\'IA' + (faites.length > 1 ? ' chacune' : '') + ' (recherches web comprises)' : 'Une boutique complète coûte environ 2 à 5 $ d\'IA (recherches web comprises)') + ', un radar environ 1 $.';
+  }
   function blocTiktokShop(b) {
     const t = b.tiktok_shop;
     if (!t) return '';
     const m = t.marge;
-    return '<div class="rx-bloc tt-shop"><h3 class="titre-bloc">Vendre sur TikTok Shop ' + (t.pret ? '<span class="pill vert">Prête</span>' : '<span class="pill rouge">' + t.bloquants + ' point' + (t.bloquants > 1 ? 's' : '') + ' bloque' + (t.bloquants > 1 ? 'nt' : '') + '</span>') + '</h3>' +
+    return '<div class="rx-bloc tt-shop"><h3 class="titre-bloc">Vendre sur TikTok Shop ' + (t.pret ? '<span class="pill vert">Prête</span>' : t.bloquants ? '<span class="pill rouge">' + t.bloquants + ' point' + (t.bloquants > 1 ? 's' : '') + ' bloque' + (t.bloquants > 1 ? 'nt' : '') + '</span>' : '<span class="pill jaune">À vérifier</span>') + '</h3>' +
       '<p class="petit doux">La boutique dans TikTok : le client achète sans quitter la vidéo. Le Comptoir ne peut pas y créer la fiche (TikTok n\'ouvre pas son API) : tu la crées dans le <a href="' + esc(t.seller_center) + '" target="_blank" rel="noopener noreferrer">Seller Center</a> avec les textes, les photos et les vidéos de la boutique. Règles relevées le ' + esc(t.releve) + ' : TikTok peut les changer.</p>' +
       '<ul class="tt-points">' + t.points.map((x) => '<li><span class="pill ' + TT_NIVEAU[x.niveau][0] + '">' + TT_NIVEAU[x.niveau][1] + '</span><span class="petit">' + esc(x.texte) + '</span></li>').join('') + '</ul>' +
       (m ? '<div class="fiche">' + [['Prix', eur(m.prix)], ['Commission TikTok (' + Math.round(m.taux * 100) + ' %' + (t.famille ? ', ' + esc(t.famille) : '') + ')', '− ' + eur(m.commission)], ['Reste par vente', '<strong class="mono">' + eur(m.marge) + '</strong>'], ['Sur ta boutique (Stripe)', eur(m.comptoir)], ['Les 60 premiers jours (4 %, sous conditions)', eur(m.nouveau)]].map(([x, y]) => '<div class="fiche-ligne"><span class="doux">' + x + '</span><span>' + y + '</span></div>').join('') + '</div><p class="petit doux">Avant pub, et avant la commission d\'un créateur affilié quand c\'est lui qui fait la vente (le taux que tu fixes, souvent 10 à 20 %).</p>' : '') +
