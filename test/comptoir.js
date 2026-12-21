@@ -1876,9 +1876,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const vueB = async () => (await api('GET', { op: 'boutique', id })).d.boutique;
     const noir = [{ lot: 1, qte: 2, variante: { Couleur: 'Noir' } }];
     // au premier paiement, le passage régulier a relié tout seul la fiche retenue par le comparatif (une seule variante
-    // chez le fournisseur pour deux couleurs dans la boutique : aucune correspondance n'est devinée, rien n'est prêt)
+    // chez le fournisseur, « Black », pour deux couleurs dans la boutique : Noir se lit dans son nom, Crème non ; rien
+    // n'est prêt tant que Louis n'a pas tranché pour Crème et confirmé)
     let ap = (await vueB()).appro;
-    egal([ap.cle, ap.lie, ap.pid, ap.correspondance, ap.confirme, ap.pret, ap.manques.length], [true, true, 'P1001', {}, false, false, 2], 'la fiche CJ retenue par le comparatif se relie seule ; une variante pour deux couleurs : rien n\'est deviné, Louis tranche');
+    egal([ap.cle, ap.lie, ap.pid, ap.correspondance, ap.confirme, ap.pret, ap.manques.length], [true, true, 'P1001', { 'Couleur=Noir': 'V1001' }, false, false, 1], 'la fiche CJ retenue par le comparatif se relie seule ; une variante « Black » pour deux couleurs : seul Noir est relié, Louis tranche pour Crème');
     r = await api('POST', { op: 'appro_delier', id });
     ap = r.d.boutique.appro;
     egal([r.code, ap.lie, ap.pressentie, ap.combinaisons.map((x) => x.cle)], [200, false, 'P1001', ['Couleur=Noir', 'Couleur=Crème']], 'délié : la fiche pressentie reste proposée');
@@ -5532,6 +5533,26 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const lumoC = nm.dossier.candidats.find((x) => x.nom === 'Lumo');
     egal([nm.dossier.retenu !== 'Lumo', lumoC && lumoC.conflit, /Déjà le nom d'une de tes boutiques/.test((lumoC || {}).risques || ''), /Noms déjà pris par ses autres boutiques[^\n]*Lumo/.test(CLAUDE.appels.slice(n0).map((x) => x.prompt).join('\n'))],
       [true, true, true, true], 'une nouvelle boutique ne reprend pas le nom d\'une autre boutique de Louis');
+  }
+  {
+    // e quinquies. délier puis relier une fiche remettait les plafonds du mode automatique à 30 $ et 150 $ (Louis avait mis
+    // 10 $ et 40 $), et effaçait son choix de TVA d'import et son numéro ; ce qui dépend de la fiche, lui, repart à zéro
+    const APx = require('../lib/comptoir/equipe/appro');
+    const louisC = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const lum = (db.tables.hq_boutiques || []).find((x) => x.slug === 'lumo' && x.createur_id === louis.id);
+    const avant = JSON.parse(JSON.stringify(lum.appro || {}));
+    await db.update('hq_boutiques', { appro: Object.assign({}, avant, { auto: true, plafond_usd: 10, plafond_jour_usd: 40, ioss: 'mien', ioss_numero: 'IM2500000001', bloquer_ruptures: false, alerte_retour: false, depuis: 'DE', logistique: 'DHL DE' }) }, { eq: { id: lum.id } });
+    const delie = await APx.delier(db, await db.one('hq_boutiques', { eq: { id: lum.id } }));
+    const r1 = APx.reglageDe(delie);
+    const r2 = APx.reglageDe((await APx.lier(db, louisC, delie, 'P1001')).b);
+    egal([r1.pid, r1.logistique, r1.auto, r1.plafond_usd, r1.plafond_jour_usd, r1.ioss, r1.ioss_numero, r1.bloquer_ruptures, r1.alerte_retour, r2.pid, r2.auto, r2.plafond_usd, r2.plafond_jour_usd, r2.ioss, r2.ioss_numero, r2.bloquer_ruptures],
+      [null, null, true, 10, 40, 'mien', 'IM2500000001', false, false, 'P1001', true, 10, 40, 'mien', 'IM2500000001', false], 'délier puis relier garde les réglages de Louis ; le transport, lui, suit la nouvelle fiche');
+    // Claude en panne pendant la correspondance : ce qui se reliait sans lui (Noir et « Black ») reste relié
+    CLAUDE.panne = 99;
+    const pc = await APx.proposer(db, louisC, lum, [{ vid: 'V1', nom: 'Black' }, { vid: 'V2', nom: 'Pearl' }]);
+    CLAUDE.panne = 0;
+    egal(pc.correspondance, { 'Couleur=Noir': 'V1' }, 'Claude en panne : la correspondance sûre reste');
+    await db.update('hq_boutiques', { appro: avant }, { eq: { id: lum.id } });
   }
   {
     // f. « 2 visites, 1300 % achètent » : plus de commandes que de visites comptées (un bloqueur, une commande venue

@@ -192,6 +192,60 @@ module.exports = async function (o) {
       await attendre(1500);
       await capture('merci', { fullPage: true });
     });
+    // ce que Louis fera sur Moufli : faire regarder par Nils les photos jamais vues, délier puis relier la fiche du
+    // fournisseur, reprendre les missions qui ont rendu un travail vide
+    await etape('photos-a-relire', async () => {
+      const im = (sha, o) => Object.assign({ sha, chemin: 'b/0/' + sha + '.jpg', largeur: 800, hauteur: 800, garde: true, role: 'produit', source: 'https://cf.cjdropshipping.com/' + sha + '.jpg' }, o);
+      ['rp1', 'rp2', 'rp3', 'rv1'].forEach((x) => m.STOCK.set('b/0/' + x + '.jpg', Buffer.from('jpeg')));
+      const [bp] = await m.db.insert('hq_boutiques', Object.assign({}, lumo, { id: undefined, slug: 'photos-repetition', nom: 'Photos', marque: Object.assign({}, lumo.marque || {}, { nom: 'Photos' }), statut: 'en_ligne',
+        images: [im('rp1', { ordre: 0 }), im('rp2', { ordre: 1 }), im('rp3', { ordre: 2 }), im('rv1', { ordre: 3, role: 'ambiance', texte: true, qualite: 2, vu: true, alt: 'Avec texte' })] }));
+      await page.goto('https://tour.test/comptoir#/b/' + bp.id, { waitUntil: 'networkidle' });
+      await attendre(900);
+      await page.click('nav.onglets [data-onglet="photos"]');
+      await attendre(600);
+      await panneauEntier('photos-a-relire');
+      m.CLAUDE.photosTexte = ['rp2'];
+      await page.click('[data-action="photos-relire"]');
+      await oui();
+      await attendre(2500);
+      journal.push('photos : ' + (await page.$eval('#toasts', (t) => t.innerText).catch(() => '')).replace(/\s+/g, ' ').trim());
+      await panneauEntier('photos-relues');
+    });
+    await etape('fournisseur-delier-relier', async () => {
+      await page.goto('https://tour.test/comptoir#/b/' + lumo.id, { waitUntil: 'networkidle' });
+      await attendre(900);
+      await page.click('nav.onglets [data-onglet="fournisseur"]');
+      await attendre(600);
+      await page.click('[data-action="ap-delier"]');
+      await oui();
+      await attendre(1500);
+      await panneauEntier('fournisseur-delie');
+      const lier = await page.$('[data-action="ap-lier"]');
+      if (!lier) throw new Error('pas de bouton « Relier cette fiche » après avoir délié');
+      await lier.click();
+      await attendre(2500);
+      await panneauEntier('fournisseur-relie');
+    });
+    await etape('reprise', async () => {
+      const K = require(path.join(__dirname, '..', 'lib', 'comptoir'));
+      let br = (m.db.tables.hq_boutiques || []).find((b) => b.createur_id === louis.id && ['en_ligne', 'fabrication'].indexOf(b.statut) >= 0 && K.vides(b).length);
+      if (!br) {
+        // (comme Moufli : la stratégie de mots-clés et Google Ads « faites » mais vides ; une copie de Lumo en ligne)
+        const d = Object.assign({}, lumo.dossier || {});
+        d.mots_cles = { principal: { mot_cle: '' }, guides: [] }; d.pub_google = { groupes: [] };
+        [br] = await m.db.insert('hq_boutiques', Object.assign({}, lumo, { id: undefined, slug: 'reprise-repetition', nom: 'Reprise', marque: Object.assign({}, lumo.marque || {}, { nom: 'Reprise' }), statut: 'en_ligne', dossier: d, guides: [] }));
+        journal.push('reprise : boutique copiée de Lumo avec ' + K.vides(br).join(', ') + ' vides');
+      }
+      await page.goto('https://tour.test/comptoir#/b/' + br.id, { waitUntil: 'networkidle' });
+      await attendre(900);
+      await capture('reprise-bandeau');
+      // (le prix est sur le bouton : le clic vaut accord, pas de seconde question)
+      await page.click('[data-action="reprendre"]');
+      await attendre(6000);
+      await capture('reprise-apres');
+      const b2 = (m.db.tables.hq_boutiques || []).find((b) => b.id === br.id);
+      journal.push('reprise : ' + K.vides(br).join(', ') + ' → encore vides : ' + (K.vides(b2).join(', ') || 'aucune'));
+    });
     await etape('mobile', async () => {
       await page.setViewportSize({ width: 390, height: 844 });
       await page.goto('https://comptoir-boutiques.vercel.app/b/lumo/', { waitUntil: 'networkidle' });
