@@ -126,6 +126,11 @@ module.exports = async function (o) {
     m.CJX.maison = m.CJX.fichesMaison || null;
     await aller('#/nouvelle');
     await page.fill('form[data-form="maison"] input[name="secteur"]', 'poêles et cheminées au bioéthanol');
+    // (seize pièces, direction « architecture » : les deux choix de la création)
+    await page.$$eval('form[data-form="maison"] input[name="pieces"][value="16"], form[data-form="maison"] input[name="style"][value="architecture"]', (els) => els.forEach((e) => { e.checked = true; }));
+    await page.locator('form[data-form="maison"]').scrollIntoViewIfNeeded().catch(() => {});
+    await attendre(400);
+    await capture('maison-formulaire');
     await page.click('form[data-form="maison"] button[type="submit"]');
     await page.waitForFunction(() => /^#\/b\/\d+/.test(location.hash), null, { timeout: 60000 });
     await attendre(1500);
@@ -139,6 +144,8 @@ module.exports = async function (o) {
     await attendre(30000);
     await capture('maison-30s');
     await panneauEntier('maison-produits');
+    // (l'onglet « Pub et SEO » de la maison : les mots de Sofia par collection, le journal de Jeanne, les règles de Zoé, le domaine)
+    if (await page.$('nav.onglets [data-onglet="pub"]')) { await page.click('nav.onglets [data-onglet="pub"]'); await attendre(800); await panneauEntier('maison-pub'); }
   });
   // l'export : le bouton du Comptoir fabrique le .zip dans la page
   let zip = null;

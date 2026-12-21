@@ -234,6 +234,22 @@ function sortieDe(outil, prompt) {
   if (outil === 'controle_film') return (CLAUDE.filmPour && CLAUDE.filmPour(prompt)) || CLAUDE.film || { identique: true, credible: true, note: 8, pourquoi: 'Le produit ne bouge pas, la lumière vit autour.' };
   if (outil === 'verdict_3d') return CLAUDE.infidele ? Object.assign({ fidele: true, note: 5, ecarts: ['La pince est noire sur les photos, grise sur le modèle'], resume: 'La couleur de la pince ne correspond pas.' }, CLAUDE.reparable ? { reparable: CLAUDE.reparable } : {}) : { fidele: true, note: 8, ecarts: [], resume: 'Forme, couleurs et pince conformes aux photos.' };
   if (outil === 'strategie_seo') return { principal: { mot_cle: 'Lampe de lecture à pince', intention: 'transactionnelle', volume: 'moyen', difficulte: 3, pourquoi: 'Réaliste' }, secondaires: [{ mot_cle: 'lampe pour lire au lit', intention: 'commerciale', volume: 'moyen', difficulte: 2 }], longue_traine: ['lampe lecture sans déranger'], questions: ['Quelle lampe pour lire au lit sans déranger ?'], serp: { resultats: ['Amazon', 'comparatifs'], lecture: 'Des comparatifs : place pour un guide.' }, balises: { title: 'Lampe de lecture à pince rechargeable | Lumo', description: 'Lampe de lecture à pince : une lumière chaude sur la page, 40 h d\'autonomie, sans réveiller votre voisin. Livraison offerte.', h1: 'Lampe de lecture à pince' }, guides: [{ titre: 'Comment lire au lit sans déranger', mot_cle: 'lire au lit sans déranger', angle: 'Le couple', plan: ['La lumière', 'La position'] }, { titre: 'Quelle lampe pour lire le soir', mot_cle: 'lampe pour lire le soir', angle: 'Comparatif', plan: [] }, { titre: 'Lumière chaude ou froide pour lire', mot_cle: 'lumière chaude lecture', angle: 'Les yeux', plan: [] }], sources: [] };
+  // (la maison : Sofia, Jeanne, Max, et le bureau des formats ; les collections et les pièces lues dans la demande)
+  const jsonDe = (re) => { try { return JSON.parse((re.exec(prompt) || [])[1] || '[]'); } catch (e) { return []; } };
+  if (outil === 'strategie_seo_maison') {
+    const cols = jsonDe(/Collections : (\[[^\n]*\])/), ps = jsonDe(/Pièces : (\[[^\n]*\])/);
+    return { principal: { mot_cle: 'Poêle bioéthanol design', intention: 'commerciale', volume: 'moyen', difficulte: 3, pourquoi: 'Ce que tape l\'acheteur prêt à choisir.' }, secondaires: [{ mot_cle: 'cheminée sans conduit', intention: 'commerciale' }],
+      collections: cols.map((x) => ({ cle: x.cle, mot_cle: String(x.nom || x.cle).toLowerCase(), title: String(x.nom || x.cle) + ' | La maison', description: 'Toutes les pièces de la collection ' + String(x.nom || x.cle).toLowerCase() + '.', h1: String(x.nom || x.cle) })),
+      questions: ['Faut-il un conduit ?'], articles: [{ titre: 'Choisir un poêle sans conduit', mot_cle: 'choisir poêle bioéthanol', angle: 'La taille de la pièce', pieces: ps.slice(0, 2).map((x) => String(x.pid)) }] };
+  }
+  if (outil === 'journal') return { guides: [{ titre: 'Choisir un poêle sans conduit', description: 'Nos conseils pour choisir.', chapo: 'La taille de la pièce décide.', sections: [{ titre: 'La taille', paragraphes: ['Comptez la surface avant la puissance.'] }], faq: [{ q: 'Faut-il un conduit ?', r: 'Non.' }], pieces: [] }] };
+  if (outil === 'google_ads_maison') {
+    const cols = jsonDe(/Collections : (\[[^\n]*\])/);
+    return { strategie: 'La marque d\'abord, puis une campagne par collection.', marque: { mots_cles: ['la maison'], titres: ['La maison', 'Des pièces au dessin net', 'Livraison suivie'], descriptions: ['Des pièces choisies une par une.', 'Livrées chez vous, suivies.'] },
+      collections: cols.map((x) => ({ cle: x.cle, mots_cles: [{ texte: String(x.nom || x.cle).toLowerCase(), correspondance: 'expression' }], titres: [String(x.nom || x.cle).slice(0, 30), 'Livraison suivie', 'Des matières vraies'], descriptions: ['Des pièces choisies une par une, livrées chez vous.', 'Trente jours pour changer d\'avis.'], chemins: ['collection'] })),
+      negatifs: ['gratuit', 'occasion'], accroches: ['Livraison suivie', 'Retours 30 jours'], shopping: { conseils: ['Une photo nette par pièce'], etiquettes: ['par collection'] } };
+  }
+  if (outil === 'formats') return { videos: [{ type: 'deballage', accroche: 'Le carton qui s\'ouvre', structure: ['0-2 s : le carton'] }], lecture: 'Des plans courts, la pièce en situation.', formats: [{ nom: 'La pièce dans le salon', type: 'mise_en_scene', duree_s: 12, plans: ['La pièce seule', 'La pièce dans le salon'], texte_ecran: 'Une pièce, une place', pourquoi: 'Le format le plus vu du compte.' }], jamais: ['leurs phrases', 'leurs produits'], calendrier: 'Trois vidéos par semaine.' };
   if (outil === 'guides') { const para = 'Une lampe de lecture bien placée éclaire la page sans inonder la pièce, et votre voisin continue de dormir pendant que vous tournez les pages tranquillement. '; const g = (t) => ({ titre: t, description: 'Nos conseils pour ' + t.toLowerCase() + '.', chapo: 'La réponse courte : une lumière chaude, dirigée vers la page. Voici comment faire.', sections: [1, 2, 3, 4].map((k) => ({ titre: 'Partie ' + k + ' de ' + t, paragraphes: [para.repeat(5), para.repeat(4)], liste: ['Un conseil', 'Un autre'] })), faq: [{ q: 'Combien de lumens ?', r: 'Entre 50 et 100 suffisent.' }], appel: 'Lumo éclaire la page, pas la chambre.' }); return { guides: [g('Comment lire au lit sans déranger'), g('Quelle lampe pour lire le soir'), g('Lumière chaude ou froide pour lire')] }; }
   if (outil === 'google_ads') return { strategie: 'Une campagne Recherche serrée sur la lecture au lit, puis Shopping.', groupes: [{ nom: 'Lampe lecture lit', mots_cles: [{ texte: 'lampe de lecture pince', correspondance: 'exacte' }, { texte: 'lampe pour lire au lit', correspondance: 'expression' }], titres: ['Lampe de lecture à pince', 'Lisez sans réveiller', 'Livraison offerte', 'Ce titre est beaucoup trop long pour Google Ads', '40 h d\'autonomie'], descriptions: ['Une lumière chaude sur la page, pas dans la chambre. 40 h d\'autonomie.', 'Pince 4 cm, 3 teintes, recharge USB-C. 30 jours pour changer d\'avis.'], chemins: ['lampe lecture', 'a-pince'] }], negatifs: ['gratuit', 'occasion'], accroches: ['Livraison offerte', 'Retours 30 jours', 'Une accroche beaucoup trop longue ici'], liens_annexes: [{ texte: 'Nos guides', ligne1: 'Lire au lit', ligne2: 'Sans déranger', page: 'guide' }], shopping: { titre_produit: 'Lampe de lecture à pince rechargeable Lumo, lumière chaude, 40 h', conseils: ['Photo sur fond blanc'] }, calendrier: [{ jour: 'J1', action: 'Lancer en pause, vérifier, activer' }] };
   if (outil === 'pub_social') return { strategie: 'Cinq angles en UGC, tests par angle.', angles: [{ nom: 'Le voisin qui dort', accroche: 'Il dort. Moi je finis mon livre.', probleme: 'La lumière réveille', promesse: 'Lire sans réveiller', preuve: 'Faisceau orienté', format: 'ugc', script: ['0-3 s : plan sur le voisin qui dort', '3-6 s : la lampe s\'allume sur la page'], texte: 'Lire au lit sans réveiller personne.', titre: 'Lumo, la lampe à pince', appel: 'Voir la lampe', cible: 'Claire' }], audiences: [{ nom: 'Booktok', plateforme: 'tiktok', ciblage: 'Intérêts lecture' }], tests: ['Un angle à la fois'], createurs: ['Lectrices booktok'] };
@@ -308,7 +324,7 @@ CL.forcer(async (url, o) => {
   if (CLAUDE.panne > 0) { CLAUDE.panne--; return repJson(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }); }
   const outil = body.tools[0].name;
   const prompt = (body.messages[0].content || []).map ? [].concat(body.messages[0].content).map((b) => (typeof b === 'string' ? b : b.text || (b.type === 'image' ? '[image ' + b.source.url + ']' : ''))).join('\n') : String(body.messages[0].content);
-  CLAUDE.appels.push({ outil, prompt, model: body.model, max_tokens: body.max_tokens, system: typeof body.system === 'string' ? body.system : JSON.stringify(body.system || '') });
+  CLAUDE.appels.push({ outil, prompt, model: body.model, max_tokens: body.max_tokens, system: typeof body.system === 'string' ? body.system : JSON.stringify(body.system || ''), images: [].concat(...(body.messages || []).map((x) => (Array.isArray(x.content) ? x.content : []).filter((y) => y && y.type === 'image').map((y) => (y.source || {}).url || ''))) });
   // des réponses écrites d'avance, une par appel (null laisse passer la réponse ordinaire)
   if (CLAUDE.suite && CLAUDE.suite.length) { const d = CLAUDE.suite.shift()(body, outil, prompt); if (d) return enFlux(Object.assign({ model: body.model }, d)); }
   return enFlux({ model: body.model, content: [{ name: outil, input: sortieDe(outil, prompt) }] });
@@ -626,6 +642,9 @@ CJ.forcer(async (url, o) => {
   return repJson(404, { code: 404, result: false, message: 'non simulé ' + p });
 });
 
+// L'Afnic (RDAP) : le .fr de quelques marques est libre (404), les autres sont pris
+require('../lib/comptoir/outils')._rdap = async (u) => ({ status: /\/domain\/(lumo|liseo|calme|ourse|ardenta)\.fr$/.test(u) ? 404 : 200 });
+
 // Vercel : le projet public des boutiques, les fichiers par empreinte, les déploiements
 const VC = { projet: null, fichiers: new Map(), deploiements: [], etat: 'READY' };
 const vrep = (code, d) => ({ ok: code < 300, status: code, text: async () => JSON.stringify(d) });
@@ -633,6 +652,23 @@ V.forcer(async (url, o) => {
   const u = new URL(url), p = u.pathname, m = o.method;
   if (p === '/v2/teams') return vrep(200, { teams: [{ id: 'team_test' }] });
   if (m === 'GET' && p === '/v9/projects/comptoir-boutiques') return VC.projet ? vrep(200, VC.projet) : vrep(404, { error: { code: 'not_found', message: 'Project not found' } });
+  // (le projet d'une maison sur son domaine, et le registre des domaines)
+  VC.maisons = VC.maisons || {}; VC.domaines = VC.domaines || []; VC.achats = VC.achats || []; VC.commandes = VC.commandes || {};
+  if (m === 'GET' && /^\/v9\/projects\/maison-/.test(p)) { const n = decodeURIComponent(p.split('/')[3]); return VC.maisons[n] ? vrep(200, VC.maisons[n]) : vrep(404, { error: { code: 'not_found', message: 'Project not found' } }); }
+  if (m === 'POST' && p === '/v11/projects' && /^maison-/.test(JSON.parse(o.body).name)) { const b = JSON.parse(o.body); VC.maisons[b.name] = { id: 'prj_' + b.name, name: b.name, ssoProtection: null }; return vrep(200, VC.maisons[b.name]); }
+  // (un domaine pris ailleurs et déjà connu d'un autre compte Vercel demande sa preuve TXT, jusqu'à la vérification)
+  VC.aVerifier = VC.aVerifier || []; VC.verifies = VC.verifies || []; VC.configs = VC.configs || {};
+  const preuveDe = (n) => (VC.aVerifier.indexOf(n) >= 0 && VC.verifies.indexOf(n) < 0 ? { verified: false, verification: [{ type: 'TXT', domain: '_vercel.' + n, value: 'vc-domain-verify=' + n + ',a1b2' }] } : { verified: true });
+  if (m === 'POST' && /^\/v10\/projects\/prj_maison-[^/]+\/domains$/.test(p)) { const b = JSON.parse(o.body); VC.domaines.push(Object.assign({ projet: p.split('/')[3] }, b)); return vrep(200, Object.assign({ name: b.name }, preuveDe(b.name))); }
+  if (m === 'POST' && /^\/v9\/projects\/prj_maison-[^/]+\/domains\/[^/]+\/verify$/.test(p)) { const n = decodeURIComponent(p.split('/')[5]); VC.verifies.push(n); return vrep(200, { name: n, verified: true }); }
+  if (m === 'GET' && /^\/v9\/projects\/prj_maison-[^/]+\/domains\/[^/]+$/.test(p)) { const n = decodeURIComponent(p.split('/')[5]); return vrep(200, Object.assign({ name: n }, preuveDe(n))); }
+  if (m === 'GET' && /^\/v6\/domains\/[^/]+\/config$/.test(p)) { const n = decodeURIComponent(p.split('/')[3]); VC.lectures = (VC.lectures || []).concat([n + (u.searchParams.get('projectIdOrName') ? '@' + u.searchParams.get('projectIdOrName') : '')]); return vrep(200, VC.configs[n] || { misconfigured: true, recommendedIPv4: [{ rank: 1, value: ['76.76.21.21'] }], recommendedCNAME: [{ rank: 1, value: 'cname.vercel-dns.com.' }] }); }
+  // (le registre de Vercel : .com, .design, .studio, .house ; il ne vend pas le .fr)
+  const PRIXX = { com: [11.25, 13.5], design: [19.99, 56.25], studio: [21.99, 45], house: [27.99, 40] };
+  if (/^\/v1\/registrar\/domains\/[^/]+\/(price|availability)$/.test(p) && !PRIXX[decodeURIComponent(p.split('/')[4]).split('.').pop()]) return vrep(400, { error: { code: 'tld_not_supported', message: 'TLD not supported' } });
+  if (m === 'GET' && /^\/v1\/registrar\/domains\/[^/]+\/price$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]), x = PRIXX[d.split('.').pop()]; return vrep(200, { purchasePrice: x[0] + (/\.com$/.test(d) ? VC.hausse || 0 : 0), renewalPrice: x[1], years: 1 }); }
+  if (m === 'POST' && /^\/v1\/registrar\/domains\/[^/]+\/buy$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]), b = JSON.parse(o.body); if (VC.refusAchat) return vrep(400, { error: { code: 'invalid_contact', message: 'Contact refusé' } }); VC.achats.push({ domaine: d, corps: b }); const id = 'ord_' + VC.achats.length; VC.commandes[id] = 'purchasing'; return vrep(200, { orderId: id }); }
+  if (m === 'GET' && /^\/v1\/registrar\/orders\//.test(p)) { const id = p.split('/').pop(); return vrep(200, { orderId: id, status: VC.commandes[id] || 'failed' }); }
   if (m === 'POST' && p === '/v11/projects') { const b = JSON.parse(o.body); VC.projet = { id: 'prj_boutiques', name: b.name, ssoProtection: { deploymentType: 'all' } }; return vrep(200, VC.projet); }
   if (m === 'PATCH' && p === '/v9/projects/prj_boutiques') { VC.projet = Object.assign({}, VC.projet, { ssoProtection: null }); VC.public = true; return vrep(200, VC.projet); }
   if (m === 'GET' && p === '/v9/projects/prj_boutiques/domains') return vrep(200, { domains: [{ name: 'comptoir-boutiques.vercel.app' }] });
@@ -642,11 +678,11 @@ V.forcer(async (url, o) => {
     const manquants = b.files.map((f) => f.sha).filter((s) => !VC.fichiers.has(s));
     if (manquants.length) return vrep(400, { error: { code: 'missing_files', message: 'Missing files', missing: manquants } });
     const id = 'dpl_' + (VC.deploiements.length + 1);
-    VC.deploiements.push({ id, files: b.files, meta: b.meta });
+    VC.deploiements.push({ id, files: b.files, meta: b.meta, projet: b.project, nom: b.name });
     return vrep(200, { id, url: 'comptoir-boutiques-' + id + '.vercel.app' });
   }
   if (m === 'GET' && /^\/v13\/deployments\//.test(p)) return vrep(200, { id: p.split('/').pop(), readyState: VC.etat, errorMessage: VC.etat === 'ERROR' ? 'Build failed' : null });
-  if (m === 'GET' && /^\/v1\/registrar\/domains\/[^/]+\/availability$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]); return vrep(200, { available: ['lumo.fr', 'liseo.fr', 'liseo.com'].indexOf(d) >= 0 }); }
+  if (m === 'GET' && /^\/v1\/registrar\/domains\/[^/]+\/availability$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]); return vrep(200, { available: ['liseo.com', 'calme.design', 'calme.studio', 'calme-paris.com', 'maison-calme.com'].indexOf(d) >= 0 && (VC.achats || []).every((x) => x.domaine !== d) }); }
   return vrep(404, { error: { message: 'non simulé ' + m + ' ' + p } });
 });
 function fichierDeploye(chemin, n) {
@@ -1032,7 +1068,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('GET', { op: 'etat' });
   egal([r.d.connecte, r.d.ouvert, r.d.moi.louis], [true, true, true], 'Louis est chez lui');
   r = await api('GET', { op: 'accueil' });
-  egal([r.code, r.d.boutiques.length, r.d.stripe.branche, r.d.directions.length], [200, 0, false, 10], 'accueil vide, Stripe pas branché, dix directions');
+  egal([r.code, r.d.boutiques.length, r.d.stripe.branche, r.d.directions.length], [200, 0, false, 11], 'accueil vide, Stripe pas branché, onze directions (dont architecture)');
   vrai(r.d.directions.every((x) => x.palette && x.palette.accent && x.polices.length >= 1), 'chaque direction se montre (palette, polices)');
   r = await api('GET', { op: 'police', f: 'bodoni.woff2' }, { cookie: null });
   egal([r.code, r.entetes['content-type']], [200, 'font/woff2'], 'les polices de l\'aperçu');
@@ -5183,9 +5219,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     ctxM.contexteDe = (p) => PUB.contexteLive(p, 'comptoir-boutiques.vercel.app', vendeur13, { cle: 'sk_test_x', mode: 'test' });
     const pagesM = VT.rendre(m13, ctxM), accM = pagesM.find((f) => f.chemin === 'index.html').contenu;
     const DM = JSON.parse(accM.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/)[1]);
-    egal([(accM.match(/class="carte-produit"/g) || []).length, (accM.match(/<h1/g) || []).length, /<h1 class="ouverture-titre">Le feu, sans conduit ni travaux<\/h1>/.test(accM), /Livrés en 30 jours/.test(accM), (accM.match(/<li><svg/g) || []).length, /href="\/b\/poele-de-table-en-acier\/"/.test(accM)],
+    const eng13 = ((accM.match(/<ul class="m-engagements">([\s\S]*?)<\/ul>/) || [])[1] || '');
+    egal([(accM.match(/class="m-carte"/g) || []).length, (accM.match(/<h1/g) || []).length, /<h1 class="m-titre-xxl">Le feu, sans conduit ni travaux<\/h1>/.test(accM), /Livrés en 30 jours/.test(accM), (eng13.match(/<li>/g) || []).length, /href="\/b\/poele-de-table-en-acier\/"/.test(accM)],
       [3, 1, true, false, 1, true], 'l\'accueil : trois cartes vers les pages des produits, l\'ouverture sur la scène du studio ; les phrases aux chiffres faux tombent (la livraison en 30 jours, en 2 jours, 14 jours de retour quand la maison en donne 30)');
-    egal([/>Les poêles<\/h2>/.test(accM), /Pourquoi Ardenta/.test(accM), /Quand vais-je recevoir ma commande/.test(accM), /Sous 48 h/.test(accM), DM.s, DM.pr, DM.lots.length, /"@type":"ItemList"/.test(accM), /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accM)],
+    egal([/class="m-collection-nom">Les poêles<\/span>/.test(accM), /Pourquoi Ardenta/.test(accM), /Quand vais-je recevoir ma commande/.test(accM), /Sous 48 h/.test(accM), DM.s, DM.pr, DM.lots.length, /"@type":"ItemList"/.test(accM), /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accM)],
       [true, true, true, false, m13.slug, undefined, 0, true, true], 'les collections, l\'histoire, les questions (les délais écrits par le code), le panier de la maison, la liste des produits pour Google, ses pages communes');
     egal(['merci/index.html', 'suivi/index.html', 'cgv/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'].every((ch) => pagesM.some((f) => f.chemin === ch)), true, 'la maison a ses pages communes, son plan du site, son résumé pour les assistants et son flux Google');
     const flux13 = pagesM.find((f) => f.chemin === 'flux/google.xml').contenu, plan13 = pagesM.find((f) => f.chemin === 'sitemap.xml').contenu;
@@ -5195,8 +5232,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const ctxP = PUB.contexteMaison(PUB.contexteLive(pm13, 'comptoir-boutiques.vercel.app', vendeur13, { cle: 'sk_test_x', mode: 'test' }), m13, ps13, pm13);
     const pagesP = VT.rendre(pm13, ctxP), accP = pagesP.find((f) => f.chemin === 'index.html').contenu;
     const DP = JSON.parse(accP.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/)[1]);
-    egal([pagesP.map((f) => f.chemin).join(','), DP.s, DP.pr, /Vous aimerez aussi/.test(accP), (accP.match(/class="carte-produit"/g) || []).length, /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accP), new RegExp('href="/b/' + m13.slug + '/">Tous nos produits').test(accP), /--f-titre/.test(accP)],
-      ['index.html', m13.slug, ps13[1].slug, true, 2, true, true, true], 'le produit : sa page seule (les pages communes sont celles de la maison), le panier de la maison, les deux autres produits, la charte de la maison');
+    egal([pagesP.map((f) => f.chemin).join(','), DP.s, DP.pr, /De la même collection|Les autres pièces/.test(accP), (accP.match(/class="m-carte"/g) || []).length, /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accP), new RegExp('<a class="marque-nom" href="/b/' + m13.slug + '/"').test(accP), /--f-titre/.test(accP), /<nav class="m-fil cadre"/.test(accP)],
+      ['index.html', m13.slug, ps13[1].slug, true, 2, true, true, true, true], 'le produit : sa page seule (les pages communes sont celles de la maison), le panier de la maison, les deux autres produits, la charte de la maison');
     // le panier commun : deux produits, une commande, un paiement
     r = await client({ op: 'commander', boutique: m13.slug, lignes: [{ p: ps13[1].slug, lot: 1, qte: 1, variante: { Couleur: 'Noir' } }, { p: ps13[2].slug, lot: 2, qte: 1, variante: {} }] });
     const f13 = ST.params[ST.params.length - 1];
@@ -5232,7 +5269,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const nDep13 = VC.deploiements.length;
     const pub13 = await PUB.publier(db, { raison: 'maison' });
     egal([pub13.publie, VC.deploiements.length - nDep13], [true, 1], 'la publication part');
-    egal([!!fichierDeploye('b/' + m13.slug + '/index.html'), !!fichierDeploye('b/' + m13.slug + '/cgv/index.html'), !!fichierDeploye('b/' + ps13[1].slug + '/index.html'), fichierDeploye('b/' + ps13[1].slug + '/cgv/index.html'), /class="carte-produit"/.test(fichierDeploye('b/' + m13.slug + '/index.html')), VC.deploiements[VC.deploiements.length - 1].files.some((x) => x.file.indexOf('b/' + ps13[1].slug + '/img/') === 0)],
+    egal([!!fichierDeploye('b/' + m13.slug + '/index.html'), !!fichierDeploye('b/' + m13.slug + '/cgv/index.html'), !!fichierDeploye('b/' + ps13[1].slug + '/index.html'), fichierDeploye('b/' + ps13[1].slug + '/cgv/index.html'), /class="m-carte"/.test(fichierDeploye('b/' + m13.slug + '/index.html')), VC.deploiements[VC.deploiements.length - 1].files.some((x) => x.file.indexOf('b/' + ps13[1].slug + '/img/') === 0)],
       [true, true, true, null, true, true], 'en ligne : l\'accueil et les pages communes de la maison, la page de chaque produit et ses photos (sans pages communes en double)');
     await db.update('hq_boutiques', { statut: 'pause' }, { eq: { id: mid } });
     await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
@@ -5246,9 +5283,11 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     r = await api('GET', { op: 'boutique', id: ps13[1].id });
     egal([r.d.boutique.dans_maison.id, r.d.boutique.dans_maison.nom, r.d.boutique.marque.nom], [mid, 'Ardenta', 'Ardenta'], 'un produit dans le Comptoir : sa maison, avec sa marque');
     r = await api('GET', { op: 'apercu', id: mid });
-    vrai(r.code === 200 && /class="carte-produit"/.test(r.d.html || ''), 'l\'aperçu de la maison montre ses produits');
+    vrai(r.code === 200 && /class="m-carte"/.test(r.d.html || ''), 'l\'aperçu de la maison montre ses produits');
+    r = await api('GET', { op: 'apercu', id: mid, page: 'pieces' });
+    vrai(r.code === 200 && /<h1 class="m-titre-xxl">Index<\/h1>/.test(r.d.html || '') && (r.d.html.match(/class="m-index-ligne"/g) || []).length === 3, 'l\'aperçu de l\'index des pièces : les trois pièces, comme le tableau d\'un plan');
     r = await api('GET', { op: 'apercu', id: ps13[1].id });
-    vrai(r.code === 200 && /Vous aimerez aussi/.test(r.d.html || '') && /Ardenta/.test(r.d.html || ''), 'l\'aperçu d\'un produit : avec la marque de la maison et les autres produits');
+    vrai(r.code === 200 && /De la même collection|Les autres pièces/.test(r.d.html || '') && /Ardenta/.test(r.d.html || ''), 'l\'aperçu d\'un produit : avec la marque de la maison et les autres produits');
     // le studio photo pour tous les produits prêts, d'un clic : un par passage
     await db.update('hq_createurs', { secrets: Object.assign({}, (await db.one('hq_createurs', { eq: { id: mona0.id } })).secrets, { fal: SEC.chiffrer('fal-cle-de-test-0123456789', 'fal:' + mona0.id) }) }, { eq: { id: mona0.id } });
     r = await api('POST', { op: 'maison_photos', id: mid });
@@ -6015,6 +6054,208 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const po = r.d.idee.resultat.produits.find((p) => p.concept);
     egal([!!po, po && po.concept.idee, /Tu es Oscar, directeur de création/.test(CLAUDE.appels.filter((x) => x.outil === 'radar').slice(-1)[0].system), RD.demandePropre({ cellule: 'autre' }).cellule],
       [true, 'La lampe du dernier chapitre', true, 'demande'], 'Oscar : des produits dont une idée crée l\'envie, avec la série et le coup ; une cellule inconnue revient à Inès');
+  }
+
+  {
+    // ── 20. La maison de design : quinze à vingt pièces, la direction « architecture », le site d'un studio (collections,
+    // index, atelier, journal), son domaine (acheté sur le clic de Louis, au prix vu), son SEO, ses campagnes, et les
+    // formats vidéo du compte qui marche le plus dans le secteur (repris en format, jamais copiés)
+    const MSx = require('../lib/comptoir/maisons'), NI = require('../lib/comptoir/equipe/maison'), CATx = require('../lib/comptoir/catalogue');
+    const DAx = require('../lib/comptoir/directions'), VMx = require('../lib/comptoir/vitrine/maison'), DOM = require('../lib/comptoir/domaines');
+    const SEOx = require('../lib/comptoir/equipe/seo'), CRx = require('../lib/comptoir/equipe/croissance'), FO = require('../lib/comptoir/equipe/formats');
+    const cL = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    // a) la création : le nombre de pièces et la direction voulus
+    r = await api('POST', { op: 'maison_creer', secteur: 'Mobilier et luminaires design', gamme: 'premium', pieces: 16, style: 'architecture' });
+    const md0 = await db.one('hq_boutiques', { eq: { id: r.d.boutique.id } });
+    egal([r.code, md0.source.pieces, md0.source.direction, MSx.piecesVoulues(40), MSx.piecesVoulues(2), MSx.piecesVoulues('x'), r.d.boutique.maison.pieces, r.d.boutique.maison.style],
+      [200, 16, 'architecture', 20, 6, 12, 16, 'architecture'], 'une maison de seize pièces en direction « architecture » (six à vingt, douze par défaut)');
+    // b) Nils : la taille, la règle du design, les compositions, les copies de designer écartées, l'Europe d'abord
+    const sch = NI.outilChoix(3, 20).input_schema.properties, pl = NI.outilPlan(16).input_schema.properties.familles;
+    egal([NI.cibleDe(md0), NI.maxDe(md0), NI.estDesign(md0), /De 3 à 20 produits/.test(sch.produits.description), !!sch.ensembles, pl.description.indexOf('Quatre à huit') === 0, !!pl.items.properties.encombrant],
+      [16, 20, true, true, true, true, true], 'Nils vise seize pièces (vingt au plus), juge le dessin et les matières, propose des compositions');
+    const eco0 = { achat: 50, port: 20, rendu: 70, prix: 199, marge: 60, taux_marge: 0.3, cpa_max: 40, pub: 'ok' };
+    const rel = NI.relire({ produits: [{ pid: 'A', nom_fr: 'Table A', role: 'phare', famille: 'tables', potentiel: 80 }, { pid: 'B', nom_fr: 'Chaise B', role: 'complement', famille: 'assises', potentiel: 70 }],
+      ensembles: [{ nom: 'Le salon minéral', idee: 'Une table, une chaise.', pids: ['A', 'B', 'Z'] }, { nom: 'Seule', pids: ['C'] }] }, ['A', 'B', 'C'].map((pid) => ({ pid, nom: 'Item ' + pid, famille: 'tables', eco: eco0 })), [{ cle: 'tables', nom: 'Tables' }, { cle: 'assises', nom: 'Assises' }], 20);
+    egal([rel.produits.length, rel.ensembles.length, rel.ensembles[0].pids.join(','), rel.ensembles[0].cle], [2, 1, 'A,B', 'le-salon-mineral'], 'une composition ne garde que des pièces retenues, deux au moins');
+    egal([CATx.interdit('Nordic Eames Style Lounge Chair'), CATx.interdit('Replica Arco Floor Lamp'), CATx.interdit('Modern travertine coffee table'), CATx.interdit('Hanging egg chair rattan')],
+      ['la copie d\'un modèle de designer (une contrefaçon)', 'la copie d\'un modèle de designer (une contrefaçon)', null, null], 'les copies de modèles de designer ne passent pas ; le mobilier sans nom d\'emprunt, si');
+    CJX.maison = [{ id: 'PD001', nameEn: 'Boucle Armchair Lounge', sku: 'D1', bigImage: 'https://cf.cjdropshipping.com/d/d1.jpg', sellPrice: '120.00', listedNum: 50, warehouseInventoryNum: 30 }, { id: 'PD002', nameEn: 'Eames Lounge Chair Replica', sku: 'D2', bigImage: 'https://cf.cjdropshipping.com/d/d2.jpg', sellPrice: '99.00', listedNum: 80, warehouseInventoryNum: 30 }];
+    CJX.listes = [];
+    const cand = await NI.candidats(db, cL, md0, [{ cle: 'assises', nom: 'Assises', requete_en: 'lounge', encombrant: true }]);
+    egal([CJX.listes.map((q) => q.countryCode || '-').join(','), cand.map((x) => x.pid).join(','), cand[0] && cand[0].europe, (cand.exclus[0] || {}).pid, cand[0] && cand[0].eco.hors_ue],
+      ['FR,DE,-', 'PD001', 'FR', 'PD002', false], 'un fauteuil se cherche d\'abord en stock en France et en Allemagne (port d\'Europe), la réplique d\'un Eames est écartée avant Claude');
+    CJX.maison = null;
+    // c) Salomé : une direction imposée garde ses polices, quoi qu'elle propose ; elle choisit l'accent
+    const MAx = require('../lib/comptoir/equipe/marque');
+    CLAUDE.suite = [(body, outil) => (outil !== 'charte' ? null : { content: [{ name: 'charte', input: Object.assign(sortieDe('charte', ''), { direction: 'pop', typo_titres: 'bodoni', typo_texte: 'jost', accent: '#8A5A2B' }) }] })];
+    const ch20 = await MAx.charte(db, cL, md0, []);
+    CLAUDE.suite = null;
+    egal([ch20.da.direction, DAx.policesDe(ch20.da).titre, DAx.policesDe(ch20.da).texte, ch20.da.palette.fond, ch20.da.palette.encre, ch20.da.accent_choisi, /IMPOSÉE/.test(CLAUDE.appels.filter((x) => x.outil === 'charte').slice(-1)[0].system), DAx.plan(ch20.da)],
+      ['architecture', 'instrumentsans', 'instrumentsans', '#FFFFFF', '#000000', '#8a5a2b', true, 'architecture'], 'la charte d\'une maison « architecture » : Salomé choisit l\'accent, la direction et ses polices restent');
+    // d) le site : l'accueil, les collections, l'index des pièces, l'atelier, le journal ; chaque pièce dans sa maison
+    const ph = (sha, place, l, h) => Object.assign({ sha, chemin: 'x/' + sha + '.jpg', largeur: l || 900, hauteur: h || 1100, garde: true, role: 'produit', ordre: 0 }, place ? { genere: true, studio: { place }, role: 'ambiance' } : {});
+    const mA = { id: 9001, slug: 'calme-essai', genre: 'maison', statut: 'en_ligne', nom: 'Mobilier design', marque: { nom: 'Calme', slogan: 'Des pièces simples' }, source: { secteur: 'Mobilier design', direction: 'architecture' },
+      da: DAx.composer({ direction: 'architecture', accent: '#2A41C9' }), reglages: Object.assign({}, K.REGLAGES, { ventes: true }), offre: { livraison: { gratuite: false, prix: 9.9, seuil_gratuite: 150, delai_min: 6, delai_max: 12 } }, images: [], identite: {},
+      dossier: { assortiment: { ensembles: [{ cle: 'le-salon', nom: 'Le salon', idee: 'x', pids: ['K1', 'K3'] }] }, mots_cles: { collections: [{ cle: 'tables', title: 'Tables basses design | Calme', description: 'Des tables.', h1: 'Tables' }] } },
+      guides: [{ slug: 'choisir-une-table-basse', titre: 'Choisir une table basse', chapo: 'La table basse fait les deux tiers du canapé.', sections: [{ titre: 'Les proportions', paragraphes: ['Comptez 40 cm.'] }], pieces: ['K1'], mots: 900 }],
+      contenu: { meta_titre: 'Calme', meta_description: 'Mobilier design.', hero: { titre: 'Des pièces simples', texte: 'Mobilier au dessin net.' }, collections: [{ cle: 'tables', nom: 'Tables', texte: 'Des plateaux épais.' }, { cle: 'assises', nom: 'Assises', texte: 'Des dos droits.' }],
+        compositions: [{ cle: 'le-salon', nom: 'Le salon', texte: 'Livré en 2 jours. Une table et un fauteuil.' }], histoire: { titre: 'L\'atelier', texte: 'Des pièces qui vont ensemble.' }, selection: { titre: 'Comment nous choisissons', texte: 'Un dessin net.' }, engagements: [{ titre: 'Livraison suivie', texte: 'Le suivi dès l\'expédition.' }], faq: [] } };
+    const psA = [['table-dune', 'Table Dune', 'tables', 690, 'K1', 'Travertin', '110 × 60 × 32 cm'], ['fauteuil-ourse', 'Fauteuil Ourse', 'assises', 449.9, 'K2', 'Laine bouclée', '78 × 74 × 80 cm'], ['console-ligne', 'Console Ligne', 'tables', 420, 'K3', 'Chêne massif', '120 × 30 × 80 cm']].map(([slug, titre, col, prix, pid, mat, dim], k) => ({
+      id: 9002 + k, slug, maison_id: 9001, rang: k + 1, statut: 'en_ligne', genre: 'produit', source: { maison: { collection: col }, cj: { pid } }, marque: {}, da: mA.da, reglages: mA.reglages,
+      contenu: Object.assign(JSON.parse(JSON.stringify(TEXTES)), { titre_produit: titre, accroche: titre + '.' }), offre: { prix, lots: [{ quantite: 1, remise_pct: 0 }], livraison: mA.offre.livraison },
+      produit: { nom_generique: titre, caracteristiques: [{ nom: 'Matière', valeur: mat }, { nom: 'Dimensions', valeur: dim }] }, images: [ph('v' + k, null, 900, 900), ph('l' + k, 'large', 1600, 900), ph('p' + k, 'pose')], guides: [] }));
+    const vendA = { prenom: 'Test', nom: 'Vendeur', entreprise: 'Calme', forme: 'Entreprise individuelle (micro-entreprise)', adresse: '1 rue de l\'Essai', cp: '69003', ville: 'Lyon', siret: '12345678900011', email: 'contact@calme.test' };
+    const ctxA = PUB.contexteMaison(PUB.contexteLive(mA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psA);
+    ctxA.contexteDe = (p) => PUB.contexteLive(p, 'comptoir-boutiques.vercel.app', vendA, null);
+    const pagesA = VT.rendre(mA, ctxA), pageA = (ch) => (pagesA.find((f) => f.chemin === ch) || {}).contenu || '';
+    const accA = pageA('index.html'), idxA = pageA('pieces/index.html'), colA = pageA('collections/tables/index.html'), artA = pageA('journal/choisir-une-table-basse/index.html');
+    egal([['collections/tables/index.html', 'collections/assises/index.html', 'pieces/index.html', 'atelier/index.html', 'journal/index.html', 'journal/choisir-une-table-basse/index.html', 'cgv/index.html', 'sitemap.xml'].every((x) => pagesA.some((f) => f.chemin === x)), pagesA.some((f) => f.chemin === 'robots.txt')],
+      [true, false], 'la maison a ses collections, son index, son atelier, son journal et ses pages communes (son fichier robots seulement sur son domaine)');
+    egal([/<html lang="fr" class="d-architecture/.test(accA), (accA.match(/class="m-carte"/g) || []).length, /data-forme="l"/.test(accA), /690\u00a0€/.test(accA), /449,90\u00a0€/.test(accA), /Livré en 2 jours/.test(accA), /L'ensemble<\/span><span>1\u00a0110\u00a0€/.test(accA), /"@type":"OnlineStore"/.test(accA)],
+      [true, 3, true, true, true, false, true, true], 'l\'accueil d\'un studio : trois vignettes en grille de magazine, les prix ronds sans centimes, la composition et le prix de l\'ensemble, une phrase au délai faux qui tombe');
+    egal([(idxA.match(/class="m-index-ligne"/g) || []).length, /<span class="m-index-mat">Travertin<\/span><span class="m-index-dim">110 × 60 × 32 cm<\/span>/.test(idxA), /<h1 class="m-titre-xxl">Tables<\/h1>/.test(colA), /<title>Tables basses design \| Calme<\/title>/.test(colA), /"@type":"CollectionPage"/.test(colA), /"@type":"BreadcrumbList"/.test(colA), /"@type":"BlogPosting"/.test(artA), /href="\/b\/table-dune\/"/.test(artA)],
+      [3, true, true, true, true, true, true, true], 'l\'index range chaque pièce (matière, dimensions, prix) ; une collection a ses balises de Sofia ; un article montre les pièces dont il parle');
+    const planA = pageA('sitemap.xml');
+    egal([['collections/tables/', 'pieces/', 'atelier/', 'journal/choisir-une-table-basse/'].every((x) => planA.indexOf('https://comptoir-boutiques.vercel.app/b/calme-essai/' + x) >= 0), /\/b\/fauteuil-ourse\/<\/loc>/.test(planA)], [true, true], 'le plan du site donne toutes les pages de la maison et toutes ses pièces');
+    const pA = K.avecMaison(psA[0], mA), pagesPA = VT.rendre(pA, PUB.contexteMaison(PUB.contexteLive(pA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psA, pA)), htPA = pagesPA[0].contenu;
+    egal([/<nav class="m-fil cadre"/.test(htPA), /href="\/b\/calme-essai\/collections\/tables\/">Tables<\/a>/.test(htPA), /Dans la composition/.test(htPA), /De la même collection/.test(htPA), /"@type":"BreadcrumbList"/.test(htPA), /class="m-panier"/.test(htPA)],
+      [true, true, true, true, true, true], 'une pièce : son fil d\'Ariane jusqu\'à sa collection, sa composition, ses voisines, l\'en-tête de la maison');
+    // (sur son domaine : la maison à la racine, ses pièces à leur adresse, son fichier robots avec son plan)
+    const adrD = (p) => (K.estMaison(p) ? '/' : '/' + p.slug + '/');
+    const kA = { cle: 'sk_test_x', mode: 'test' };
+    const ctxD = PUB.contexteMaison(PUB.contexteLive(mA, 'calme.fr', vendA, kA, { adresseDe: adrD, domaine: true }), mA, psA);
+    ctxD.contexteDe = (p) => PUB.contexteLive(p, 'calme.fr', vendA, kA, { adresseDe: adrD, domaine: true });
+    const pagesD = VT.rendre(mA, ctxD), accD = pagesD.find((f) => f.chemin === 'index.html').contenu, robD = (pagesD.find((f) => f.chemin === 'robots.txt') || {}).contenu || '';
+    egal([/<link rel="canonical" href="https:\/\/calme\.fr\/">/.test(accD), /href="\/table-dune\/"/.test(accD), /href="\/collections\/tables\/"/.test(accD), /Sitemap: https:\/\/calme\.fr\/sitemap\.xml/.test(robD), /url=%2Ftable-dune%2Fimg%2F/.test(accD)],
+      [true, true, true, true, true], 'sur son domaine : l\'adresse canonique, les pièces et les collections sans « /b/ », le plan du site dans robots, les photos sous l\'adresse de chaque pièce');
+    // e) le domaine : chercher (gratuit), acheter au prix vu, suivre la commande, brancher, publier sur son projet, activer
+    egal((await api('POST', { op: 'vendeur', vendeur: Object.assign({}, vendA, { telephone: '+33600000001' }) })).code, 200, 'l\'identité du vendeur, complète (le titulaire du domaine)');
+    const imgsD = [];
+    for (let k = 0; k < 2; k++) { const buf = png(1000, 1000, 'cal' + k); const sha = IM.sha1(buf); const chm = 'comptoir/calme/' + sha + '.png'; STOCK.set(chm, buf); imgsD.push({ sha, chemin: chm, largeur: 1000, hauteur: 1000, taille: buf.length, garde: true, role: 'produit', ordre: k, source: 'fournisseur' }); }
+    const mD = (await db.insert('hq_boutiques', { createur_id: cL.id, genre: 'maison', slug: 'calme', nom: 'Mobilier design', statut: 'en_ligne', etape: 'mise_en_ligne', publie_le: new Date().toISOString(), chaine: {}, source: { secteur: 'Mobilier design', direction: 'architecture' }, marque: { nom: 'Calme' }, da: mA.da, contenu: mA.contenu, images: [], reglages: Object.assign({}, K.REGLAGES), dossier: {}, guides: [], identite: {}, offre: mA.offre }))[0];
+    const pD = (await db.insert('hq_boutiques', { createur_id: cL.id, slug: 'table-dune-calme', nom: 'Table Dune', statut: 'en_ligne', etape: 'mise_en_ligne', publie_le: new Date().toISOString(), maison_id: mD.id, rang: 1, chaine: {}, source: { maison: { collection: 'tables' }, cj: { pid: 'K1' } }, contenu: psA[0].contenu, produit: psA[0].produit, offre: psA[0].offre, images: imgsD, reglages: Object.assign({}, K.REGLAGES), dossier: {}, guides: [], identite: {} }))[0];
+    r = await api('POST', { op: 'domaine_proposer', id: mD.id });
+    const props = r.d.boutique.maison.domaine.propositions, libres = props.filter((x) => x.libre).map((x) => x.domaine);
+    const frP = props.find((x) => x.ailleurs) || {};
+    egal([r.code, libres.slice(0, 3).join(','), props.find((x) => x.domaine === 'calme.design').prix.premiere, props.find((x) => x.domaine === 'calme.design').prix.renouvellement, props.find((x) => x.domaine === 'calme.com').libre, [frP.domaine, frP.libre, frP.prix], props.some((x) => /\.fr$/.test(x.domaine) && !x.ailleurs), VC.achats.length],
+      [200, 'calme.design,calme.studio,calme-paris.com', 19.99, 56.25, false, ['calme.fr', true, null], false, 0], 'les propositions : ce que Vercel vend (première année et renouvellement), le .fr vu à l\'Afnic, à prendre ailleurs ; rien n\'est acheté');
+    r = await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme.fr', prix_vu: 9.99 });
+    egal([r.code, /ne se vend pas ici/.test(r.d.erreur), /Brancher un domaine/.test(r.d.erreur), VC.achats.length], [400, true, true, 0], 'le .fr ne s\'achète pas ici : la tour dit où le prendre et comment le brancher');
+    r = await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme.design', prix_vu: 5 });
+    egal([r.code, /a changé : 19\.99 \$ au lieu de 5\.00 \$/.test(r.d.erreur), VC.achats.length], [400, true, 0], 'un prix qui a changé depuis l\'écran : rien n\'est acheté');
+    r = await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme.design', prix_vu: 19.99 });
+    const achat = VC.achats[0] || { corps: { contactInformation: {} } };
+    egal([r.code, VC.achats.length, achat.domaine, achat.corps.expectedPrice, achat.corps.contactInformation.country, !achat.corps.contactInformation.additional, achat.corps.contactInformation.phone, r.d.boutique.maison.domaine.etat],
+      [200, 1, 'calme.design', 19.99, 'FR', true, '+33600000001', 'commande'], 'acheté au prix vu, au nom du vendeur : la commande part');
+    egal([(await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme-paris.com', prix_vu: 11.25 })).code, VC.achats.length], [400, 1], 'un seul domaine en route par maison : pas de second achat');
+    let mDx = await db.one('hq_boutiques', { eq: { id: mD.id } });
+    egal(await DOM.suivre(db, mDx), null, 'la commande est en cours au registre : on attend');
+    VC.commandes.ord_1 = 'completed';
+    await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
+    const nD0 = VC.deploiements.length;
+    mDx = await db.one('hq_boutiques', { eq: { id: mD.id } });
+    egal((await DOM.suivre(db, mDx)).branche, true, 'commande aboutie : le domaine se branche');
+    mDx = await db.one('hq_boutiques', { eq: { id: mD.id } });
+    const nomPj = DOM.nomProjet(mDx), posesD = VC.domaines.filter((x) => x.projet === 'prj_' + nomPj);
+    egal([mDx.dossier.domaine.etat, !!VC.maisons[nomPj], posesD.map((x) => x.name + (x.redirect ? '>' + x.redirect : '')).join(',')], ['branche', true, 'calme.design,www.calme.design>calme.design'], 'le projet de la maison, public, avec son domaine (www y renvoie)');
+    const depsD = VC.deploiements.slice(nD0), depMaison = depsD.find((x) => x.projet === 'prj_' + nomPj), depMain = depsD.find((x) => x.projet === 'prj_boutiques');
+    const fD = (ch) => { const f = depMaison && depMaison.files.find((x) => x.file === ch); return f ? VC.fichiers.get(f.sha).toString('utf8') : null; };
+    egal([!!depMain, !!depMaison, /href="\/table-dune-calme\/"/.test(fD('index.html') || ''), !!fD('table-dune-calme/index.html'), /Sitemap: https:\/\/calme\.design\/sitemap\.xml/.test(fD('robots.txt') || ''), depMaison && depMaison.files.some((x) => x.file === 'table-dune-calme/img/' + imgsD[0].sha + '.png'), depMaison && depMaison.files.some((x) => /^_c\/vitrine\./.test(x.file)), /"redirects"/.test(fD('vercel.json') || '')],
+      [true, true, true, true, true, true, true, false], 'la publication : les boutiques comme avant, et la maison sur son projet, à la racine de son domaine, avec ses photos et son programme');
+    await PUB.suivre(db);
+    egal(!!((await PUB.lireEtat(db)).domaines['calme.design'] || {}).pret_le, true, 'le déploiement du domaine est prêt');
+    DOM._fetch = async () => ({ ok: true, text: async () => '<!doctype html><title>Calme</title>' });
+    mDx = await db.one('hq_boutiques', { eq: { id: mD.id } });
+    egal((await DOM.suivre(db, mDx)).actif, true, 'le domaine répond avec la maison : il est actif');
+    DOM._fetch = null;
+    await PUB.suivre(db);
+    const depMain2 = VC.deploiements.filter((x) => x.projet === 'prj_boutiques').slice(-1)[0];
+    const etD = await PUB.lireEtat(db), mainVj = JSON.parse(VC.fichiers.get(depMain2.files.find((x) => x.file === 'vercel.json').sha).toString('utf8'));
+    egal([PUB.url(etD, mDx), PUB.url(etD, pD), (mainVj.redirects || []).some((x) => x.source === '/b/calme/:chemin*' && x.destination === 'https://calme.design/:chemin*' && x.permanent), (mainVj.redirects || []).some((x) => x.source === '/b/table-dune-calme/:chemin*' && x.destination === 'https://calme.design/table-dune-calme/:chemin*')],
+      ['https://calme.design/', 'https://calme.design/table-dune-calme/', true, true], 'actif : les adresses de la maison et de ses pièces sont sur le domaine, les anciennes y renvoient (301)');
+    // (un nom tapé, un .fr tapé, une extension que personne ne vend ici ; puis un domaine déjà à Louis, pris ailleurs)
+    r = await api('POST', { op: 'domaine_proposer', id: md0.id, nom: 'Ourse' });
+    const pO = r.d.boutique.maison.domaine.propositions;
+    egal([r.code, pO.filter((x) => !x.ailleurs).map((x) => x.domaine).slice(0, 4).join(','), (pO.find((x) => x.ailleurs) || {}).domaine], [200, 'ourse.com,ourse.design,ourse.studio,ourse.house', 'ourse.fr'], 'un nom tapé : ses extensions vendues ici, et son .fr vu à l\'Afnic');
+    r = await api('POST', { op: 'domaine_proposer', id: md0.id, nom: 'calme.fr' });
+    egal([r.code, r.d.boutique.maison.domaine.propositions.map((x) => x.domaine + ':' + x.libre + ':' + !!x.ailleurs).join(',')], [200, 'calme.fr:true:true'], 'un .fr tapé : libre ou non à l\'Afnic, sans bouton d\'achat');
+    egal([(await api('POST', { op: 'domaine_proposer', id: md0.id, nom: 'calme.eu' })).code, (await api('POST', { op: 'domaine_brancher', id: md0.id, domaine: 'pas un domaine' })).code, (await api('POST', { op: 'domaine_brancher', id: md0.id, domaine: 'x.vercel.app' })).code], [400, 400, 400], 'une extension pas vendue ici, un faux domaine, une adresse de Vercel : refusés');
+    VC.aVerifier = ['maison-calme.fr'];
+    const nVD = VC.domaines.length;
+    r = await api('POST', { op: 'domaine_brancher', id: md0.id, domaine: 'https://www.Maison-Calme.fr/' });
+    const dB = r.d.boutique.maison.domaine, pjB = 'prj_' + DOM.nomProjet(md0);
+    egal([r.code, dB.etat, dB.externe, dB.nom, dB.dns.a, dB.dns.cname, dB.dns.verification.map((x) => x.type + ' ' + x.nom).join(','), dB.dns.bon, VC.domaines.slice(nVD).map((x) => x.projet + ' ' + x.name).join(','), VC.achats.length],
+      [200, 'branche', true, 'maison-calme.fr', '76.76.21.21', 'cname.vercel-dns.com', 'TXT _vercel.maison-calme.fr', false, pjB + ' maison-calme.fr,' + pjB + ' www.maison-calme.fr', 1],
+      'un domaine déjà à Louis : rien n\'est acheté, il est posé sur le projet de la maison, avec les réglages DNS lus chez Vercel pour ce projet (et la preuve TXT)');
+    egal([(await api('POST', { op: 'domaine_brancher', id: md0.id, domaine: 'autre.fr' })).code, VC.lectures.some((x) => x === 'maison-calme.fr@' + pjB)], [400, true], 'un seul domaine en route par maison ; la configuration est lue pour le projet');
+    // (Louis a fait les réglages chez son registrar : la preuve est vérifiée, les enregistrements sont bons)
+    VC.configs['maison-calme.fr'] = { misconfigured: false, recommendedIPv4: [{ rank: 1, value: ['76.76.21.21'] }], recommendedCNAME: [{ rank: 1, value: 'cname.vercel-dns.com.' }] };
+    let m0x = await db.one('hq_boutiques', { eq: { id: md0.id } });
+    egal(await DOM.suivre(db, m0x), null, 'relu il y a moins de dix minutes : la tour attend');
+    await db.update('hq_boutiques', { dossier: Object.assign({}, m0x.dossier, { domaine: Object.assign({}, m0x.dossier.domaine, { dns: Object.assign({}, m0x.dossier.domaine.dns, { lu_le: new Date(Date.now() - 11 * 60000).toISOString() }) }) }) }, { eq: { id: md0.id } });
+    m0x = await db.one('hq_boutiques', { eq: { id: md0.id } });
+    await DOM.suivre(db, m0x);
+    m0x = await db.one('hq_boutiques', { eq: { id: md0.id } });
+    const pubB = DOM.publique(m0x);
+    egal([VC.verifies.indexOf('maison-calme.fr') >= 0, pubB.dns.bon, pubB.dns.verification.length, pubB.etat], [true, true, 0, 'branche'], 'dix minutes plus tard : la preuve vérifiée, les réglages bons ; la maison passera dessus dès qu\'elle sera publiée et qu\'il répondra');
+    VC.aVerifier = [];
+    // f) Sofia et Jeanne pour la maison : le mot-clé de chaque collection, puis le journal relié aux pièces
+    const mS = Object.assign({}, mD, { dossier: { assortiment: { collections: [{ cle: 'tables', nom: 'Tables' }], produits: [{ pid: 'K1', nom_fr: 'Table Dune', collection: 'tables' }], retenus: ['K1'] } } });
+    CLAUDE.suite = [(body, outil) => (outil !== 'strategie_seo_maison' ? null : { content: [{ name: outil, input: { principal: { mot_cle: 'Mobilier design', intention: 'commerciale' }, collections: [{ cle: 'tables', mot_cle: 'Table basse travertin', title: 'Table basse travertin | Calme', description: 'Des tables.', h1: 'Tables' }, { cle: 'inventee', mot_cle: 'x', title: 'x', description: 'x', h1: 'x' }], questions: ['Quelle taille ?'], articles: [{ titre: 'Choisir une table basse', mot_cle: 'choisir table basse', angle: 'Les proportions', pieces: ['K1', 'K9'] }] } }] })];
+    const st = await SEOx.strategieMaison(db, cL, mS);
+    CLAUDE.suite = [(body, outil) => (outil !== 'journal' ? null : { content: [{ name: outil, input: { guides: [{ titre: 'Choisir une table basse', description: 'd', chapo: 'La réponse.', sections: [{ titre: 'Les proportions', paragraphes: ['Comptez 40 cm.'] }], pieces: [] }] } }] })];
+    const jn = await SEOx.journalMaison(db, cL, Object.assign({}, mS, { dossier: Object.assign({}, mS.dossier, { mots_cles: st.dossier }) }));
+    CLAUDE.suite = null;
+    egal([st.dossier.principal.mot_cle, st.dossier.collections.map((x) => x.cle).join(','), st.dossier.guides[0].pieces.join(','), jn.guides[0].slug, jn.guides[0].pieces.join(','), K.rendue(Object.assign({}, mS, { guides: jn.guides }), 'journal')],
+      ['mobilier design', 'tables', 'K1', 'choisir-une-table-basse', 'K1', true], 'Sofia balise chaque collection (pas une collection inventée), Jeanne écrit le journal relié aux vraies pièces');
+    // g) Max et Zoé pour la maison : les budgets de la marge médiane, trois campagnes Google en pause, la mise en avant
+    const psU = [{ offre: { economie: { unite: { cpa_max: 30, marge: 40, roas_seuil: 2 } } } }, { offre: { economie: { unite: { cpa_max: 60, marge: 80, roas_seuil: 1.8 } } } }, { offre: {} }];
+    const u20 = CRx.uniteMaison(psU);
+    CLAUDE.suite = [(body, outil) => (outil !== 'google_ads_maison' ? null : { content: [{ name: outil, input: { strategie: 'Marque, puis collections.', marque: { mots_cles: ['calme mobilier'], titres: ['Calme, mobilier design', 'Pièces au dessin net', 'Livraison suivie'], descriptions: ['Mobilier et luminaires au dessin net.', 'Des matières vraies, livrées chez vous.'] },
+      collections: [{ cle: 'tables', mots_cles: [{ texte: 'Table basse travertin', correspondance: 'exacte' }], titres: ['Table basse travertin', 'Plateau épais', 'Ce titre est vraiment beaucoup trop long pour Google', 'Livraison suivie'], descriptions: ['Un plateau en travertin, des pieds francs.', 'Livrée chez vous, suivie.'] }, { cle: 'fantome', mots_cles: [{ texte: 'x', correspondance: 'exacte' }], titres: ['a', 'b', 'c'], descriptions: ['d', 'e'] }], negatifs: ['occasion'], accroches: ['Livraison suivie'] } }] })];
+    const g20 = await CRx.googleAdsMaison(db, cL, Object.assign({}, mD, { dossier: {} }), [], u20);
+    CLAUDE.suite = null;
+    const csv20 = CRx.csvEditorMaison(g20.dossier, mD, (page) => 'https://calme.fr/' + (page ? page + '/' : ''));
+    egal([u20.cpa_max, g20.dossier.groupes.map((x) => x.cle).join(','), g20.dossier.groupes[0].titres.length, g20.dossier.budgets.marque, /Calme \| Marque,Search,5,Maximize clicks,Paused/.test(csv20), /Calme \| Collections,Search,\d+,Maximize conversions,Paused/.test(csv20), /https:\/\/calme\.fr\/collections\/tables\//.test(csv20)],
+      [30, 'tables', 3, 5, true, true, true], 'Max : la marge médiane des pièces fixe les budgets ; Marque et Collections arrivent EN PAUSE, chaque collection vers sa page');
+    CLAUDE.suite = [(body, outil) => (outil !== 'pub_social' ? null : { content: [{ name: outil, input: sortieDe('pub_social', '') }] })];
+    const s20 = await CRx.socialMaison(db, cL, Object.assign({}, mD, { dossier: { formats: { formats: [{ nom: 'Le salon en trois pièces', structure: ['0-2 s : la pièce vide'], accroche: 'x' }] } } }), [], u20);
+    CLAUDE.suite = null;
+    egal([!!s20.dossier.boost.instagram, /Spark Ads/.test(s20.dossier.boost.tiktok), /Advantage\+ catalogue/.test(s20.dossier.boost.meta_catalogue), /Le salon en trois pièces/.test(CLAUDE.appels.filter((x) => x.outil === 'pub_social').slice(-1)[0].system)],
+      [true, true, true, true], 'Zoé : la mise en avant de ce qui marche (Instagram, Spark Ads, catalogue Meta) et les formats du secteur dans ses angles');
+    // h) le bureau des formats : le compte de référence lu en public, ses vidéos en format, jamais copiées
+    egal([FO.lienVideo('https://www.tiktok.com/@bobochicparis/video/7300000000000000000').plateforme, FO.lienVideo('https://www.instagram.com/reel/AbCdEf12/?x=1').url, FO.lienVideo('https://exemple.com/x'), FO.compteDe('https://www.tiktok.com/@bobochicparis')],
+      ['tiktok', 'https://www.instagram.com/reel/AbCdEf12/', null, '@bobochicparis'], 'les liens de vidéos reconnus (TikTok, Instagram), le compte lu');
+    const oembeds = [];
+    FO._fetch = async (u) => { oembeds.push(u); return { ok: true, json: async () => ({ title: 'Le canapé qu\'on déballe #deco', author_name: 'Réf', author_unique_id: 'bobochicparis', thumbnail_url: 'https://p16.tiktokcdn.com/vignette.jpg' }) }; };
+    CLAUDE.suite = [(body, outil) => (outil !== 'formats' ? null : { content: [{ name: outil, input: { videos: [{ type: 'deballage', accroche: 'Le carton qui s\'ouvre', structure: ['0-2 s : le carton'] }], lecture: 'Des déballages en accéléré.', formats: [{ nom: 'Le salon en trois pièces', type: 'montage', pourquoi: 'On voit l\'intérieur entier.', accroche: 'Trois pièces, un salon', structure: ['0-2 s : la pièce vide', '2-8 s : chaque pièce arrive'], plans: ['film 3D tour', 'scène qui vit'] }], jamais: ['leurs phrases', 'leurs produits'] } }] })];
+    r = await api('POST', { op: 'formats_etudier', id: mD.id, compte: '@bobochicparis', liens: ['https://www.tiktok.com/@bobochicparis/video/7300000000000000001', 'https://www.instagram.com/reel/AbCdEf12/', 'pas un lien'], notes: '2 M de vues' });
+    CLAUDE.suite = null; FO._fetch = null;
+    const fm = (await db.one('hq_boutiques', { eq: { id: mD.id } })).dossier.formats, appF = CLAUDE.appels.filter((x) => x.outil === 'formats').slice(-1)[0];
+    egal([r.code, fm.compte, fm.liens.length, fm.liens[0].lue, fm.liens[1].lue, fm.formats[0].nom, oembeds.length, /jamais leurs phrases/i.test(appF.system), (appF.images || []).length],
+      [200, '@bobochicparis', 2, true, false, 'Le salon en trois pièces', 1, true, 1], 'Kenza lit ce que TikTok montre de chaque vidéo (pas Instagram), en tire nos formats, jamais leurs phrases ni leurs produits');
+    egal([(await api('POST', { op: 'formats_etudier', id: mD.id, compte: '@x', liens: [] })).code, !!K.avecMaison(Object.assign({}, pD, { dossier: {} }), await db.one('hq_boutiques', { eq: { id: mD.id } })).dossier.formats],
+      [400, true], 'sans lien, rien n\'est étudié ; les pièces de la maison lisent ses formats (leurs pubs les reprennent)');
+    await api('POST', { op: 'archiver', id: mD.id }).catch(() => null);
+    await api('POST', { op: 'archiver', id: md0.id }).catch(() => null);
+    // (le dernier déploiement redevient celui des boutiques : la répétition générale le lit)
+    await PUB.suivre(db).catch(() => null);
+    await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
+    await PUB.publier(db, { raison: 'fin des essais des domaines' });
+    egal(VC.deploiements[VC.deploiements.length - 1].projet, 'prj_boutiques', 'la maison archivée, son domaine n\'est plus publié');
+    // h) les prix d'une maison d'architecture : ronds chez Ava, sans centimes sur les pages (le programme de la page aussi)
+    const offreA = (prix) => (body, outil) => (outil !== 'offre' ? null : { content: [{ name: 'offre', input: Object.assign(sortieDe('offre', ''), { prix }) }] });
+    const pieceA = { id: 9901, nom: 'Table Dune', maison_id: 9900, da: { direction: 'architecture' }, produit: { nom_generique: 'Table basse en travertin' }, source: {} };
+    const nA = CLAUDE.appels.length;
+    CLAUDE.suite = [offreA(687.4), offreA(89.6), offreA(39.2)];
+    const oA1 = await AG.offre(db, cL, pieceA, {}), oA2 = await AG.offre(db, cL, pieceA, {});
+    const oA3 = await AG.offre(db, cL, Object.assign({}, pieceA, { maison_id: null, da: { direction: 'galerie' } }), {});
+    CLAUDE.suite = null;
+    egal([oA1.offre.prix, oA2.offre.prix, oA3.offre.prix, /un prix rond, sans centimes/.test(CLAUDE.appels[nA].system), /Les prix finissent par ,90/.test(CLAUDE.appels[nA + 2].system)],
+      [690, 90, 39.9, true, true], 'Ava : une pièce de maison de design a un prix rond (690 €, 90 €), un produit seul garde ses ,90');
+    const { JS: JSA } = require('../lib/comptoir/vitrine/client');
+    egal([/data-prix>690\u00a0€</.test(htPA), /690,00/.test(htPA), /RONDS\?s\.replace/.test(JSA)], [true, false, true],
+      'la page d\'une pièce affiche 690 €, pas 690,00 € ; le programme de la page garde les prix ronds quand on change de lot');
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');

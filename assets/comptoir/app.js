@@ -229,6 +229,8 @@
       '<p class="doux sous">Donne un secteur. Nils cherche dans le catalogue de ton fournisseur les produits qui vont ensemble (le produit phare, ce qui l\'accompagne, ce qui remplit le panier), les chiffre et les classe par potentiel. Tu coches ceux que tu gardes : chacun devient une page de la maison, avec un panier commun.</p>' +
       '<form data-form="maison" novalidate><label class="champ"><span>Le secteur</span><input name="secteur" type="text" maxlength="80" placeholder="Ex. poêles et cheminées au bioéthanol" autocomplete="off" required></label>' +
       '<fieldset class="champ gammes-choix"><legend>La gamme</legend><div class="segment">' + [['petit', 'Petit prix'], ['classique', 'Classique'], ['premium', 'Premium'], ['prestige', 'Très haut de gamme']].map(([v, n]) => '<label><input type="radio" name="gamme" value="' + v + '"' + (v === 'classique' ? ' checked' : '') + '><span>' + n + '</span></label>').join('') + '</div></fieldset>' +
+      '<fieldset class="champ gammes-choix"><legend>Combien de pièces</legend><div class="segment">' + [8, 12, 16, 20].map((n) => '<label><input type="radio" name="pieces" value="' + n + '"' + (n === 12 ? ' checked' : '') + '><span>' + n + '</span></label>').join('') + '</div><small>Nils en propose quelques-unes de plus, classées par potentiel : tu gardes celles que tu veux.</small></fieldset>' +
+      '<fieldset class="champ gammes-choix"><legend>La direction artistique</legend><div class="segment">' + [['auto', 'L\'équipe choisit'], ['architecture', 'Architecture']].map(([v, n]) => '<label><input type="radio" name="style" value="' + v + '"' + (v === 'auto' ? ' checked' : '') + '><span>' + n + '</span></label>').join('') + '</div><small>Architecture : le site d\'un studio, blanc de galerie et noir de plan, très grands titres, un index des pièces. Pour le mobilier et les luminaires de designer.</small></fieldset>' +
       '<label class="champ"><span>Consignes <em>facultatif</em></span><textarea name="notes" rows="2" maxlength="900" placeholder="Ex. un style chaleureux et naturel, pas de produits à moins de 20 €."></textarea></label>' +
       '<button class="btn grand" type="submit"' + (S.creation ? ' disabled' : '') + '>Composer la maison</button>' +
       '<p class="note doux">Rien n\'est acheté. Nils lit le catalogue (une recherche sur ta clé CJ) et choisit avec Claude, quelques centimes sur ta clé ; tu valides avant que les produits partent en fabrication.</p></form></section>' +
@@ -334,10 +336,11 @@
   async function creerMaison(form) {
     if (S.creation) return;
     const secteur = form.secteur.value.trim(), gamme = (form.querySelector('input[name="gamme"]:checked') || {}).value || 'classique', notes = form.notes.value.trim();
+    const pieces = Number((form.querySelector('input[name="pieces"]:checked') || {}).value) || 12, style = (form.querySelector('input[name="style"]:checked') || {}).value || 'auto';
     if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); form.secteur.focus(); return; }
     S.creation = true; majDetail();
     try {
-      const r = await agir('maison_creer', { secteur, gamme, notes });
+      const r = await agir('maison_creer', { secteur, gamme, notes, pieces, style });
       S.creation = false; S.onglet = 'maison';
       await charger(); majCoquille();
       location.hash = '#/b/' + r.boutique.id;
@@ -362,7 +365,7 @@
     }
     if (!a.valide_le) {
       const cartes = a.produits.map((p, k) => {
-        const e = p.chiffres || {}, v = PUB_VERDICT[e.pub] || null, coche = p.potentiel >= 50 || k < 3;
+        const e = p.chiffres || {}, v = PUB_VERDICT[e.pub] || null, coche = k < (m.pieces || a.cible || 12) && (p.potentiel >= 40 || k < 3);
         return '<label class="assort' + (coche ? ' coche' : '') + '"><input type="checkbox" data-assort value="' + esc(p.pid) + '"' + (coche ? ' checked' : '') + '>' +
           '<span class="assort-image">' + (p.image ? '<img src="' + esc(p.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '') + '<span class="assort-rang">' + (k + 1) + '</span></span>' +
           '<span class="assort-corps"><span class="assort-tags"><span class="pill contour">' + esc(ROLE_NOM[p.role] || p.role) + '</span>' + (p.collection_nom ? '<span class="pill gris">' + esc(p.collection_nom) + '</span>' : '') + '</span>' +
@@ -376,11 +379,13 @@
       return '<div class="maison-panneau"><div class="maison-intro"><p class="surtitre">L\'assortiment proposé par Nils</p><h2>' + esc(m.secteur || b.nom) + '</h2>' + (a.resume ? '<p>' + esc(a.resume) + '</p>' : '') +
         '<p class="petit doux">' + a.produits.length + ' produits retenus sur ' + (a.candidats || '?') + ' fiches lues chez le fournisseur. Les chiffres sont ceux du catalogue (port estimé tant que le fournisseur ne l\'a pas confirmé). Coche ceux que tu gardes.</p></div>' +
         '<div class="assort-grille">' + cartes + '</div>' +
+        ((a.ensembles || []).length ? '<div class="assort-compos"><p class="surtitre">Les compositions de Nils</p><ul class="liste-simple">' + a.ensembles.map((x) => '<li><strong>' + esc(x.nom) + '</strong> <span class="doux petit">' + esc((x.pids || []).map((pid) => { const p = a.produits.find((y) => y.pid === pid); return p ? (p.nom_fr || p.nom) : null; }).filter(Boolean).join(', ')) + '</span>' + (x.idee ? '<br><span class="petit">' + esc(x.idee) + '</span>' : '') + '</li>').join('') + '</ul><p class="petit doux">Le site les montre comme des intérieurs complets : la scène, les pièces, le prix de l\'ensemble.</p></div>' : '') +
         ((a.ecartes || []).length ? '<details class="assort-ecartes"><summary class="petit">' + a.ecartes.length + ' produit' + (a.ecartes.length > 1 ? 's' : '') + ' écarté' + (a.ecartes.length > 1 ? 's' : '') + ' par Nils</summary><ul class="liste-simple">' + a.ecartes.map((x) => '<li><strong>' + esc(x.nom) + '</strong> <span class="doux petit">' + esc(x.raison) + '</span></li>').join('') + '</ul></details>' : '') +
         '<div class="barre-valider"><span class="doux" data-assort-compte></span><button type="button" class="btn noir" data-action="maison-valider">Valider l\'assortiment</button></div></div>';
     }
     const ps = m.produits || [];
     const enFab = ps.filter((p) => p.statut === 'fabrication').length, prets = ps.filter((p) => p.statut === 'prete').length, enLigne = ps.filter((p) => p.statut === 'en_ligne').length;
+    const domaine = blocDomaine(b);
     const photos = ps.filter((p) => p.studio_possible);
     return '<div class="maison-panneau"><div class="maison-intro"><p class="surtitre">Les produits de la maison</p><h2>' + esc((b.marque || {}).nom || b.nom) + '</h2>' +
       '<p class="petit doux">' + [enLigne ? enLigne + ' en ligne' : null, prets ? prets + ' prêt' + (prets > 1 ? 's' : '') + ' (ils ouvrent avec la maison)' : null, enFab ? enFab + ' en fabrication' : null].filter(Boolean).join(' · ') + (m.marque_prete ? '' : ' · Les textes, l\'offre et les photos de chaque produit attendent la marque de la maison (son nom, sa plateforme, sa charte).') + '</p></div>' +
@@ -388,7 +393,38 @@
         '<span class="carte-infos"><strong>' + esc(p.produit_nom || p.nom) + '</strong><span class="carte-pied"><span class="pill ' + (STATUT_CLASSE[p.statut] || '') + '">' + esc(p.statut_nom) + '</span>' + (p.prix ? '<span class="mono">' + eur(p.prix) + '</span>' : '') + (p.role ? '<span class="doux petit">' + esc(ROLE_NOM[p.role] || p.role) + '</span>' : '') + '</span>' +
         (p.statut === 'fabrication' ? '<span class="progression" aria-label="' + p.avancement.faites + ' étapes sur ' + p.avancement.total + '"><i style="width:' + Math.round((p.avancement.faites / Math.max(1, p.avancement.total)) * 100) + '%"></i></span>' : '') + '</span></a>').join('') + '</div>' +
       (photos.length ? '<div class="devis-videos"><div><p class="surtitre">Les photos du studio, pour tous les produits</p><p class="petit doux">Iris met en scène chacun des ' + photos.length + ' produit' + (photos.length > 1 ? 's' : '') + ' prêt' + (photos.length > 1 ? 's' : '') + ' (le vrai produit, contrôlé contre ses photos), un par un : environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ' au plus en tout, ' + dollars(m.photos_devis || 3.45) + ' par produit, sur ton budget IA du jour.</p></div>' +
-        '<div class="video-actions"><button type="button" class="btn" data-action="maison-photos" data-n="' + photos.length + '" data-devis="' + esc(photos.length * (m.photos_devis || 3.45)) + '">Faire les photos (environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ')</button></div></div>' : '') + '</div>';
+        '<div class="video-actions"><button type="button" class="btn" data-action="maison-photos" data-n="' + photos.length + '" data-devis="' + esc(photos.length * (m.photos_devis || 3.45)) + '">Faire les photos (environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ')</button></div></div>' : '') + domaine + '</div>';
+  }
+  // Le domaine de la maison : chercher (gratuit), acheter sur ton clic (le prix est celui du registre), suivre
+  function exempleDomaine(b) {
+    const nom = String(((b.marque || {}).nom) || b.nom || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return (nom || 'votre-maison') + '.fr';
+  }
+  function blocDomaine(b) {
+    const d = (b.maison || {}).domaine || {};
+    const tete = '<p class="surtitre">Le nom de domaine</p>';
+    if (d.etat === 'actif') return '<div class="devis-videos bloc-domaine"><div>' + tete + '<p><strong>' + esc(d.nom) + '</strong> : la maison y est en ligne. Les anciennes adresses y renvoient, le paiement et les e-mails le prennent.</p></div><div class="video-actions"><a class="btn" href="' + esc(d.url) + '" target="_blank" rel="noopener">Ouvrir ' + esc(d.nom) + '</a></div></div>';
+    if (d.etat && d.etat !== 'propose' && d.etat !== 'erreur') return '<div class="devis-videos bloc-domaine"><div>' + tete + '<p><strong>' + esc(d.nom) + '</strong> : ' + esc((d.etat_nom || '').toLowerCase()) + '.</p>' + (d.externe && d.dns ? reglagesDns(d) : '<p class="petit doux">' + (d.etat === 'branche' ? 'Le domaine est posé sur le projet de la maison ; la tour y publie la maison (elle doit être en ligne) et vérifie qu\'il répond. Un nouveau domaine met parfois quelques heures.' : d.externe ? 'La tour pose le domaine sur le projet de la maison et lit les réglages à faire chez ton registrar.' : 'La tour suit la commande au registre et branche le domaine dès qu\'il est à toi.') + '</p>') + (d.alerte ? '<p class="petit rouge-texte">' + esc(d.alerte) + '</p>' : '') + (d.erreur ? '<p class="petit rouge-texte">' + esc(d.erreur) + '</p>' : '') + '</div></div>';
+    const props = (d.propositions || []).filter((x) => !x.ailleurs), fr = (d.propositions || []).find((x) => x.ailleurs);
+    const libres = props.filter((x) => x.libre && x.prix && x.prix.premiere > 0);
+    return '<div class="devis-videos bloc-domaine"><div>' + tete + '<p class="petit doux">Une adresse à elle (' + esc(exempleDomaine(b)) + ' plutôt que comptoir-boutiques.vercel.app/b/…) : plus simple à dire, à mettre dans une pub, sur un colis, et mieux rangée par Google. La maison y est mise à la racine, ses pièces à leur adresse.</p>' +
+      (d.erreur ? '<p class="petit rouge-texte">' + esc(d.erreur) + '</p>' : '') +
+      (libres.length ? '<ul class="liste-domaines">' + libres.map((x) => '<li><span><strong>' + esc(x.domaine) + '</strong> <span class="petit doux">' + dollars(x.prix.premiere) + ' la première année' + (x.prix.renouvellement ? ', puis ' + dollars(x.prix.renouvellement) + ' par an' : '') + '</span></span><button type="button" class="btn petit" data-action="domaine-acheter" data-domaine="' + esc(x.domaine) + '" data-prix="' + esc(x.prix.premiere) + '" data-renouv="' + esc(x.prix.renouvellement || 0) + '">Acheter (' + dollars(x.prix.premiere) + ')</button></li>').join('') + '</ul>' : '') +
+      (props.length && !libres.length ? '<p class="petit">Aucun des noms essayés n\'est libre (' + esc(props.map((x) => x.domaine).slice(0, 6).join(', ')) + ').</p>' : '') +
+      (props.filter((x) => x.libre === false).length && libres.length ? '<p class="petit doux">Déjà pris : ' + esc(props.filter((x) => x.libre === false).map((x) => x.domaine).slice(0, 6).join(', ')) + '.</p>' : '') +
+      (fr ? '<p class="petit">' + (fr.libre ? '<strong>' + esc(fr.domaine) + '</strong> est libre à l\'Afnic : prends-le chez ton registrar (OVH par exemple), puis branche-le ci-dessous.' : fr.libre === false ? esc(fr.domaine) + ' est déjà pris.' : 'L\'Afnic n\'a pas répondu pour ' + esc(fr.domaine) + '.') + '</p>' : '') +
+      '<div class="ligne-domaine"><input type="text" data-domaine-nom maxlength="80" autocomplete="off" spellcheck="false" aria-label="Le nom voulu" placeholder="Un autre nom ? (facultatif) ' + esc(exempleDomaine(b).replace(/\.fr$/, '')) + ', ' + esc(exempleDomaine(b).replace(/\.fr$/, '.design')) + '…"><button type="button" class="btn" data-action="domaine-proposer">' + (props.length ? 'Chercher à nouveau' : 'Chercher un domaine') + '</button></div>' +
+      '<p class="petit doux">Vercel vend le .com, le .design, le .studio et le .house (le renouvellement est souvent plus cher que la première année : il est affiché). Il ne vend pas le .fr : prends-le chez ton registrar, puis branche-le ici.</p>' +
+      '<details class="domaine-externe"><summary>Tu as déjà un domaine (un .fr pris chez OVH, par exemple)&nbsp;?</summary><div class="ligne-domaine"><input type="text" data-domaine-externe maxlength="120" autocomplete="off" spellcheck="false" aria-label="Ton domaine" placeholder="' + esc(exempleDomaine(b)) + '"><button type="button" class="btn" data-action="domaine-brancher">Brancher ce domaine</button></div><p class="petit doux">Rien n\'est acheté : la tour le pose sur le projet de la maison et te montre les deux réglages à faire chez ton registrar.</p></details>' +
+      '</div></div>';
+  }
+  // Les réglages DNS d'un domaine pris ailleurs (lus chez Vercel), à faire chez le registrar
+  function reglagesDns(d) {
+    const x = d.dns || {}, sous = (n) => { const v = String(n || ''); return v === d.nom ? '(vide)' : v.endsWith('.' + d.nom) ? v.slice(0, -(d.nom.length + 1)) : v; };
+    const lignes = [['A', '(vide)', x.a], ['CNAME', 'www', x.cname]].concat((x.verification || []).map((y) => [y.type || 'TXT', sous(y.nom), y.valeur]));
+    return '<p class="petit">' + (x.bon ? 'Les réglages DNS sont bons : Vercel prépare le certificat, la tour vérifie que le site répond.' : 'À faire chez ton registrar (OVH : Web Cloud, Noms de domaine, ' + esc(d.nom) + ', Zone DNS, Ajouter une entrée) :') + '</p>' +
+      (x.bon ? '' : '<table class="liste-dns"><thead><tr><th>Type</th><th>Sous-domaine</th><th>Cible</th></tr></thead><tbody>' + lignes.map((l) => '<tr><td>' + esc(l[0]) + '</td><td>' + esc(l[1]) + '</td><td><code>' + esc(l[2] || '') + '</code></td></tr>').join('') + '</tbody></table>' +
+      '<p class="petit doux">Supprime d\'abord les anciennes entrées A, AAAA ou CNAME de la racine et de www (OVH en met par défaut vers sa page d\'attente). La tour relit les réglages toutes les dix minutes ; un changement met de quelques minutes à quelques heures.</p>');
   }
 
   /* ── le détail d'une boutique ── */
@@ -727,14 +763,18 @@
     zone.dataset.appareil = S.apercu.appareil;
     const sel = $('[data-page]');
     if (sel) {
-      const gs = (b.guides || []).filter((g) => g && g.slug);
-      const cle = gs.map((g) => g.slug).join(',');
+      // (une maison : ses pages à elle, l'index, l'atelier, ses collections, son journal ; un produit : ses guides)
+      const pm = (b.maison && b.maison.pages) || [];
+      const gs = pm.length ? [] : (b.guides || []).filter((g) => g && g.slug);
+      const cle = pm.map((x) => x.p).concat(gs.map((g) => g.slug)).join(',');
       if (sel.dataset.guides !== cle) {
         $$('option[data-guide]', sel).forEach((o) => o.remove());
+        if (pm.length) sel.querySelector('option[value="accueil"]').insertAdjacentHTML('afterend', pm.map((x) => '<option data-guide value="' + esc(x.p) + '">' + esc(x.n) + '</option>').join(''));
         if (gs.length) sel.insertAdjacentHTML('beforeend', '<option data-guide value="guides">Guides : la liste</option>' + gs.map((g) => '<option data-guide value="guides/' + esc(g.slug) + '">Guide : ' + esc(g.titre) + '</option>').join(''));
         sel.dataset.guides = cle;
       }
       sel.value = S.apercu.page;
+      if (sel.value !== S.apercu.page) { S.apercu.page = 'accueil'; sel.value = 'accueil'; }
     }
     const sig = signature(b);
     if (!force && sig === S.apercu.signature) { ajusterApercu(); return; }
@@ -772,7 +812,7 @@
 
   /* ── les onglets d'édition ── */
   const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['fournisseur', 'Fournisseur'], ['commandes', 'Commandes'], ['avis', 'Avis']];
-  const ONGLETS_MAISON = [['maison', 'Produits'], ['dossier', 'Dossier'], ['marque', 'Marque'], ['design', 'Design'], ['reglages', 'Vente'], ['commandes', 'Commandes'], ['avis', 'Avis']];
+  const ONGLETS_MAISON = [['maison', 'Produits'], ['dossier', 'Dossier'], ['marque', 'Marque'], ['design', 'Design'], ['pub', 'Pub et SEO'], ['reglages', 'Vente'], ['commandes', 'Commandes'], ['avis', 'Avis']];
   function onglets(b) { return b && b.genre === 'maison' ? ONGLETS_MAISON : b && b.maison_id ? ONGLETS.filter(([id]) => id !== 'marque' && id !== 'design') : ONGLETS; }
   function majOnglets() {
     const z = $('.onglets');
@@ -2405,6 +2445,7 @@
     }
     if (t === 'creer') return creer(f);
     if (t === 'maison') return creerMaison(f);
+    if (t === 'formats') return etudierFormats(f);
     if (t === 'maison-regler') {
       const secteur = f.secteur.value.trim(), gamme = (f.querySelector('input[name="gamme"]:checked') || {}).value;
       if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); f.secteur.focus(); return; }
@@ -2575,7 +2616,8 @@
   function compterAssort() {
     const cs = $$('[data-assort]'), n = cs.filter((x) => x.checked).length, z = $('[data-assort-compte]'), bt = $('[data-action="maison-valider"]');
     cs.forEach((x) => x.closest('.assort').classList.toggle('coche', x.checked));
-    if (z) z.textContent = n + ' produit' + (n > 1 ? 's' : '') + ' coché' + (n > 1 ? 's' : '');
+    const dp = (S.b && S.b.maison && S.b.maison.devis_produit) || 0;
+    if (z) z.textContent = n + ' produit' + (n > 1 ? 's' : '') + ' coché' + (n > 1 ? 's' : '') + (dp && n ? ' : environ ' + dollars(n * dp) + ' de Claude pour les fabriquer (fiche, offre, SEO, textes, relecture) ; les photos et la 3D se lancent à part, sur ton clic' : '');
     if (bt) { bt.disabled = !n; bt.textContent = n ? 'Valider l\'assortiment (' + n + ' produit' + (n > 1 ? 's' : '') + ')' : 'Coche au moins un produit'; }
   }
   document.addEventListener('change', async (e) => {
@@ -3047,6 +3089,27 @@
         const r = await agir('maison_valider', { id: b.id, pids });
         await charger(); majCoquille(); S.b = null; appliquer(r.boutique, true); toast(r.boutiques.length + ' produit' + (r.boutiques.length > 1 ? 's partent' : ' part') + ' en fabrication', 'ok'); demarrerSuivi(); return;
       }
+      if (act === 'domaine-proposer') {
+        const champ = a.parentNode && a.parentNode.querySelector('[data-domaine-nom]');
+        a.disabled = true; a.textContent = 'Le registre répond…';
+        const r = await agir('domaine_proposer', { id: b.id, nom: champ ? champ.value.trim() : '' });
+        S.b = null; appliquer(r.boutique, true); return;
+      }
+      if (act === 'domaine-brancher') {
+        const champ = a.parentNode && a.parentNode.querySelector('[data-domaine-externe]'), d = champ ? champ.value.trim() : '';
+        if (!d) { toast('Tape ton domaine, par exemple ' + exempleDomaine(b), 'erreur'); if (champ) champ.focus(); return; }
+        if (!(await confirmer('Brancher ' + d + ' sur la maison ?', 'Rien n\'est acheté. La tour le pose sur le projet Vercel de la maison et te montre les réglages DNS à faire chez ton registrar ; dès qu\'ils répondent, la maison passe sur ce domaine et les anciennes adresses y renvoient.', 'Brancher'))) return;
+        a.disabled = true;
+        const r = await agir('domaine_brancher', { id: b.id, domaine: d });
+        S.b = null; appliquer(r.boutique, true); toast(r.domaine + ' est posé : fais les réglages DNS affichés', 'ok'); demarrerSuivi(); return;
+      }
+      if (act === 'domaine-acheter') {
+        const d = a.dataset.domaine, prix = Number(a.dataset.prix), renouv = Number(a.dataset.renouv) || 0;
+        if (!(await confirmer('Acheter ' + d + ' pour ' + dollars(prix) + ' ?', 'Vercel prend ' + dollars(prix) + ' sur la carte de ton compte Vercel pour la première année' + (renouv ? ', puis ' + dollars(renouv) + ' par an (renouvellement automatique, que tu peux couper dans Vercel)' : '') + '. Le titulaire est ton identité de vendeur. Ensuite la tour branche le domaine et y met la maison : compte quelques heures avant qu\'il réponde partout.', 'Acheter ' + d))) return;
+        a.disabled = true;
+        const r = await agir('domaine_acheter', { id: b.id, domaine: d, prix_vu: prix });
+        S.b = null; appliquer(r.boutique, true); toast(r.attente ? 'Achat envoyé : le registre n\'a pas encore répondu, la tour vérifie au prochain passage' : d + ' est commandé', 'ok'); demarrerSuivi(); return;
+      }
       if (act === 'maison-photos') {
         if (!(await confirmer('Faire les photos des ' + a.dataset.n + ' produits ?', 'Iris met chaque produit en scène, un par un (le vrai produit, contrôlé contre ses photos) : environ ' + dollars(Number(a.dataset.devis)) + ' au plus en tout, chez fal et Claude, sur ton budget du jour. Les images ratées ne sont pas gardées.', 'Lancer'))) return;
         a.disabled = true;
@@ -3205,13 +3268,19 @@
   /* ── pub et SEO : l'audit, les guides, Google Ads, Meta et TikTok, l'audience ── */
   function panneauPub(b) {
     const d = b.dossier || {}, au = d.audit, mc = d.mots_cles, g = d.pub_google, so = d.pub_social;
+    const maison = b.genre === 'maison';
     let h = '<div class="formulaire">';
-    if (au) {
+    if (maison) {
+      // (une maison : la stratégie de Sofia par collection, le journal de Jeanne)
+      if (mc && mc.principal) h += '<h3 class="titre-bloc">Les mots-clés (Sofia)</h3><p class="petit">Accueil : <strong>' + esc(mc.principal.mot_cle) + '</strong></p>' + ((mc.collections || []).length ? '<ul class="liste-simple">' + mc.collections.map((x) => '<li><strong>' + esc(x.h1 || x.cle) + '</strong> : ' + esc(x.mot_cle) + '<br><span class="petit doux">' + esc(x.title) + '</span></li>').join('') + '</ul>' : '');
+      else h += attenteEquipe('Sofia choisit les mots-clés de l\'accueil et de chaque collection après la marque ; Jeanne écrit ensuite le journal.');
+    } else if (au) {
       const ko = au.checks.filter((x) => !x.ok);
       h += '<div class="score-seo"><strong class="mono">' + au.score + '</strong><span>/100</span><p>Score SEO de Hugo, sur les vraies pages' + (mc && mc.principal && mc.principal.mot_cle ? ' · mot-clé « ' + esc(mc.principal.mot_cle) + ' »' : mc ? ' · la stratégie de mots-clés est à refaire' : '') + '</p></div>' +
         (ko.length ? '<ul class="checks">' + ko.map((x) => '<li><strong>' + esc(x.texte) + '</strong><br><span class="petit doux">' + esc(x.conseil || '') + '</span></li>').join('') + '</ul>' : '<p class="petit vert-texte">Tout est en ordre.</p>');
     } else h += attenteEquipe('Sofia, Jeanne et Hugo s\'occupent du SEO après la marque.');
-    if ((b.guides || []).length) h += '<h3 class="titre-bloc">Les guides de Jeanne</h3><ul class="liste-simple">' + b.guides.map((x) => '<li><button type="button" class="lien" data-action="voir-page" data-page="guides/' + esc(x.slug) + '">' + esc(x.titre) + '</button> <span class="doux petit">' + x.mots + ' mots · « ' + esc(x.mot_cle || '') + ' »</span></li>').join('') + '</ul>';
+    if (maison && (b.guides || []).length) h += '<h3 class="titre-bloc">Le journal de Jeanne</h3><ul class="liste-simple">' + b.guides.map((x) => '<li><button type="button" class="lien" data-action="voir-page" data-page="journal/' + esc(x.slug) + '">' + esc(x.titre) + '</button> <span class="petit doux">' + esc(x.mots || 0) + ' mots</span></li>').join('') + '</ul>';
+    else if ((b.guides || []).length) h += '<h3 class="titre-bloc">Les guides de Jeanne</h3><ul class="liste-simple">' + b.guides.map((x) => '<li><button type="button" class="lien" data-action="voir-page" data-page="guides/' + esc(x.slug) + '">' + esc(x.titre) + '</button> <span class="doux petit">' + x.mots + ' mots · « ' + esc(x.mot_cle || '') + ' »</span></li>').join('') + '</ul>';
     if (b.url) {
       const flux = b.url + 'flux/google.xml';
       h += '<h3 class="titre-bloc">Google Shopping</h3><p class="petit doux">Le flux produit se met à jour à chaque publication. Dans Google Merchant Center : Produits, Ajouter une source, Fichier à une URL, colle cette adresse.</p><div class="copie"><code>' + esc(flux) + '</code><button type="button" class="mini" data-action="copier" data-texte="' + esc(flux) + '">Copier</button></div>';
@@ -3225,8 +3294,33 @@
       h += '<h3 class="titre-bloc">Meta et TikTok (Zoé)</h3><div class="regles"><p><strong>Budget de test :</strong> ' + eur(rg.budget_test_jour) + ' par jour</p><p><strong>Couper :</strong> ' + esc(rg.couper || '') + '</p><p><strong>Monter :</strong> ' + esc(rg.monter || '') + '</p></div>' +
         '<ol class="angles">' + (so.angles || []).map((a) => '<li><strong>' + esc(a.nom) + '</strong> <span class="pill contour">' + esc(a.format) + '</span><br>« ' + esc(a.accroche) + ' »<details><summary class="petit">Le script</summary><ul class="petit">' + (a.script || []).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul><p class="petit"><strong>Texte :</strong> ' + esc(a.texte || '') + '</p></details></li>').join('') + '</ol>';
     }
+    if (so && so.boost) h += '<h3 class="titre-bloc">Mettre en avant ce qui marche</h3><div class="regles"><p><strong>Instagram :</strong> ' + esc(so.boost.instagram) + '</p><p><strong>TikTok :</strong> ' + esc(so.boost.tiktok) + '</p><p><strong>Catalogue Meta :</strong> ' + esc(so.boost.meta_catalogue) + '</p></div>' +
+      (b.url ? '<p class="petit doux">Le flux des pièces pour le catalogue Meta (Commerce Manager, Catalogue, Sources de données, Flux de données planifié) : <span class="mono">' + esc(b.url + 'flux/google.xml') + '</span></p>' : '') +
+      '<p class="petit doux">Rien ne se lance seul : tu lances chaque pub dans Meta ou TikTok, avec le budget que tu choisis. Les règles disent quand couper, garder, monter.</p>';
+    h += blocFormats(b);
     h += '<h3 class="titre-bloc">L\'audience (30 jours, sans cookie)</h3><div data-audience class="petit doux">' + (b.statut === 'en_ligne' ? 'Chargement…' : 'Elle se compte dès que la boutique est en ligne.') + '</div>';
     return h + '</div>';
+  }
+  // Le bureau des formats : le compte qui marche le plus dans le secteur, ses vidéos, et nos formats (jamais ses vidéos)
+  function blocFormats(b) {
+    const f = (b.dossier || {}).formats;
+    let h = '<h3 class="titre-bloc">Les formats qui marchent (Kenza et Zoé)</h3><p class="petit doux">Le compte qui a le plus d\'abonnés et de vues dans ton secteur, et les liens de ses vidéos qui ont le plus marché. La tour lit ce que la plateforme montre de chacune (la légende, l\'image d\'ouverture), Kenza en tire les formats (l\'accroche, la structure, le rythme, le texte à l\'écran) et les refait avec tes pièces et ta marque. Elle ne reprend jamais ses vidéos, ses mots, ses produits ni sa musique.</p>';
+    if (f && (f.formats || []).length) {
+      h += '<p class="petit">' + esc(f.compte || '') + (f.lecture ? ' : ' + esc(f.lecture) : '') + '</p><ol class="angles">' + f.formats.map((x) => '<li><strong>' + esc(x.nom) + '</strong>' + (x.frequence ? ' <span class="pill contour">' + esc(x.frequence) + '</span>' : '') + '<br>« ' + esc(x.accroche) + ' »<details><summary class="petit">La structure et les plans</summary><ul class="liste-simple">' + (x.structure || []).map((y) => '<li>' + esc(y) + '</li>').join('') + '</ul><p class="petit doux">Plans : ' + esc((x.plans || []).join(', ')) + (x.texte_ecran ? '. Texte à l\'écran : ' + esc(x.texte_ecran) : '') + (x.son ? '. Son : ' + esc(x.son) : '') + '</p></details></li>').join('') + '</ol>' +
+        ((f.jamais || []).length ? '<p class="petit doux">Jamais : ' + esc(f.jamais.join(' ; ')) + '</p>' : '');
+    }
+    return h + '<form data-form="formats" class="formulaire" novalidate><label class="champ"><span>Le compte de référence</span><input name="compte" type="text" maxlength="60" placeholder="@lecompte" value="' + esc((f && f.compte) || '') + '"></label>' +
+      '<label class="champ"><span>Les liens de ses vidéos qui ont le plus marché <em>huit au plus, un par ligne</em></span><textarea name="liens" rows="4" placeholder="https://www.tiktok.com/@compte/video/…">' + esc(((f && f.liens) || []).map((x) => x.url).join('\n')) + '</textarea></label>' +
+      '<label class="champ"><span>Ce qui t\'a frappé <em>facultatif</em></span><input name="notes" type="text" maxlength="600" placeholder="Ex. 2 M de vues, le canapé qu\'on déballe en accéléré"></label>' +
+      '<div class="video-actions"><button type="submit" class="btn">' + (f ? 'Refaire l\'étude' : 'Étudier les formats') + '</button><span class="petit doux">Quelques centimes sur ta clé Claude.</span></div></form>';
+  }
+  async function etudierFormats(form) {
+    const b = S.b; if (!b) return;
+    const bt = $('button[type="submit"]', form); bt.disabled = true; bt.textContent = 'Kenza regarde les vidéos…';
+    try {
+      const r = await agir('formats_etudier', { id: b.id, compte: form.compte.value.trim(), liens: form.liens.value.split(/\s+/).filter(Boolean), notes: form.notes.value.trim() });
+      S.b = null; appliquer(r.boutique, true); toast('Les formats sont prêts (' + usd(r.cout) + ')', 'ok');
+    } catch (e) { toast(e.message, 'ko'); bt.disabled = false; bt.textContent = 'Étudier les formats'; }
   }
   async function chargerAudience(b) {
     if (b.statut !== 'en_ligne') return;
