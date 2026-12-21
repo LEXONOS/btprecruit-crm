@@ -42,6 +42,7 @@ const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
 const RU = require('../lib/comptoir/equipe/rushes');
 const FI = require('../lib/comptoir/equipe/films');
+const RC = require('../lib/comptoir/recherches-cj');
 const RX = require('../lib/comptoir/equipe/reseaux');
 const WOOP = require('../lib/comptoir/woopsocial');
 const SAV = require('../lib/comptoir/equipe/sav');
@@ -351,6 +352,10 @@ async function lecture(req, res, db, q) {
     const base = { univers: CAT.UNIVERS.map((u) => ({ cle: u.cle, nom: u.nom })), gammes: CAT.GAMMES, pays: CAT.PAYS, tris: CAT.TRIS, traduction: CAT.traductionAllumee(c), claude: PRET.etatClaude(c).etat, selection: CAT.selectionDe(c).length };
     if (q.vue === 'selection') return json(res, 200, Object.assign(base, { branche: CJ.branche(c), filtres: { vue: 'selection' }, produits: await CAT.selection(db, c, { assujetti }), total: CAT.selectionDe(c).length, page: 1, pages: 1, rayons: [] }));
     if (!CJ.branche(c)) return json(res, 200, Object.assign(base, { branche: false, produits: [], total: 0, page: 1, pages: 1, rayons: [], filtres: CAT.filtres(q) }));
+    // les produits que CJ cherche pour Louis (des nouvelles au plus toutes les vingt minutes)
+    await RC.rafraichir(db, c).catch(() => 0);
+    base.recherches = await RC.liste(db, c).catch(() => []);
+    base.recherches_jour = RC.PAR_JOUR;
     try {
       // la recherche de Louis, en anglais pour le fournisseur (seulement s'il a allumé la traduction ; sinon telle quelle)
       let qEn = null;
@@ -652,6 +657,14 @@ async function action(req, res, db, e) {
     catch (x) { if (!(x instanceof CJ.ErreurCj)) throw x; return json(res, 502, { erreur: x.message }); }
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
     return json(res, 200, { ok: true, gamme: r.gamme, prix_vise: r.prix_vise, boutique: await vue(db, c, r.boutique) });
+  }
+  // un produit absent du catalogue : CJ le cherche (gratuit, dix par jour au plus)
+  if (op === 'recherche_cj') {
+    let r;
+    try { r = await RC.creer(db, c, e); }
+    catch (x) { if (!(x instanceof CJ.ErreurCj)) throw x; return json(res, x.code === 'limite' || x.code === 'occupe' ? 429 : 502, { erreur: x.code === 'cle' || x.code === 'jeton' ? 'Le fournisseur refuse ta clé : recolle-la dans Réglages.' : x.message }); }
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, recherche: r.sourcing, recherches: await RC.liste(db, c) });
   }
   if (op === 'catalogue_garder') {
     const r = await CAT.garder(db, c, e);

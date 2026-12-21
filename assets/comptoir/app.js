@@ -2263,7 +2263,28 @@
       '<div class="cat-resume"><span>' + resume + '</span><span class="doux petit">' + [taux, d.assujetti ? 'Chiffres hors TVA' : 'En franchise de TVA, la TVA d\'import est un coût', 'Le port est estimé tant que la fiche n\'est pas ouverte'].filter(Boolean).join('. ') + '.' + '</span></div>' +
       (ps.length ? '<div class="cat-grille">' + ps.map((x, k) => carteCatalogue(x, k)).join('') + '</div>' +
         (d.pages > 1 ? '<nav class="cat-pages" aria-label="Pages"><button class="btn petit" data-action="cat-page" data-page="' + (d.page - 1) + '"' + (d.page <= 1 ? ' disabled' : '') + '>' + ic('gauche') + 'Précédente</button><span class="mono doux">Page ' + d.page + ' sur ' + d.pages + '</span><button class="btn petit" data-action="cat-page" data-page="' + (d.page + 1) + '"' + (d.page >= d.pages ? ' disabled' : '') + '>Suivante' + ic('droite') + '</button></nav>' : '')
-        : erreur ? '' : '<div class="vide-carte grand"><p><strong>' + (f.vue === 'selection' ? 'Ta sélection est vide.' : 'Aucun produit pour ces critères.') + '</strong><span class="doux">' + (f.vue === 'selection' ? 'Sur une fiche ou une carte, le signet garde un produit ici pour décider plus tard.' : (d.traduction ? 'Élargis la gamme ou l\'entrepôt, ou essaie un autre mot.' : 'Le catalogue du fournisseur est en anglais : cherche « wine cooler » plutôt que « cave à vin », ou allume « Noms en français ».')) + '</span></p>' + (f.vue === 'selection' ? '<button class="btn noir" data-action="cat-vue" data-vue="">Parcourir le catalogue</button>' : '<button class="btn" data-action="cat-vider">Enlever les filtres</button>') + '</div>');
+        : erreur ? '' : '<div class="vide-carte grand"><p><strong>' + (f.vue === 'selection' ? 'Ta sélection est vide.' : 'Aucun produit pour ces critères.') + '</strong><span class="doux">' + (f.vue === 'selection' ? 'Sur une fiche ou une carte, le signet garde un produit ici pour décider plus tard.' : (d.traduction ? 'Élargis la gamme ou l\'entrepôt, ou essaie un autre mot.' : 'Le catalogue du fournisseur est en anglais : cherche « wine cooler » plutôt que « cave à vin », ou allume « Noms en français ».')) + '</span></p>' + (f.vue === 'selection' ? '<button class="btn noir" data-action="cat-vue" data-vue="">Parcourir le catalogue</button>' : '<button class="btn" data-action="cat-vider">Enlever les filtres</button>') + '</div>') + (f.vue !== 'selection' && d.branche ? blocRecherchesCj(d) : '');
+  }
+  // Pas dans le catalogue ? CJ le cherche chez ses usines (gratuit, dix par jour) ; ce qu'il trouve s'ouvre ici
+  const ETAT_RECHERCHE = { en_cours: ['gris', 'CJ cherche'], trouve: ['vert', 'Trouvé'], echec: ['rouge', 'Pas trouvé'] };
+  const imageSure = (u) => /^https:\/\/[^/]*(cjdropshipping\.com|aliyuncs\.com|alicdn\.com)\//i.test(String(u || ''));
+  function blocRecherchesCj(d) {
+    const rs = d.recherches || [], pre = S.cat.pre || {};
+    return '<section class="carte cat-recherche" id="cat-recherche"><div class="cat-recherche-tete"><h2>Pas dans le catalogue ?</h2><p class="doux petit">Colle la page où tu l\'as vu (AliExpress, Amazon, TikTok, une boutique) : CJ le cherche chez ses usines et l\'ajoute à son catalogue, en général sous 24 heures. Gratuit, ' + (d.recherches_jour || 10) + ' recherches par jour au plus. Trouvé, il s\'ouvre ici avec ses vrais prix, et tu crées le site.</p></div>' +
+      '<form data-form="cj-chercher" class="cat-recherche-form" novalidate>' +
+      '<label class="champ"><span>Le produit</span><input name="nom" maxlength="200" required placeholder="Ex. : sunset projection lamp" autocomplete="off" value="' + esc(pre.nom || '') + '"></label>' +
+      '<label class="champ"><span>La page où tu l\'as vu</span><input name="lien" type="url" placeholder="https://..." autocomplete="off" value="' + esc(pre.lien || '') + '"></label>' +
+      '<label class="champ"><span>L\'adresse d\'une photo <small class="doux">si la page ne se lit pas</small></span><input name="image" type="url" placeholder="https://....jpg" autocomplete="off"></label>' +
+      '<label class="champ"><span>Prix d\'achat visé <small class="doux">facultatif</small></span><div class="avec-unite"><input name="prix_usd" type="number" min="0" step="0.5" inputmode="decimal"><span>$</span></div></label>' +
+      '<label class="champ cat-recherche-large"><span>Ce qui compte <small class="doux">couleur, taille, matière ; en anglais si tu peux</small></span><input name="remarque" maxlength="200" autocomplete="off" value="' + esc(pre.remarque || '') + '"></label>' +
+      '<label class="case petit"><input type="checkbox" name="similaire" checked> Un produit très proche me va aussi</label>' +
+      '<div class="video-actions"><button class="btn noir" type="submit">Le faire chercher par CJ</button></div></form>' +
+      (rs.length ? '<ul class="cat-recherches">' + rs.map((x) => {
+        const e = ETAT_RECHERCHE[x.statut] || ETAT_RECHERCHE.en_cours;
+        return '<li>' + (imageSure(x.image) ? '<img src="' + esc(x.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span class="cat-recherche-vide" aria-hidden="true">' + ic('catalogue') + '</span>') +
+          '<div><strong>' + esc(x.nom) + '</strong><span class="petit doux">' + (x.statut === 'echec' ? esc(x.raison || 'CJ ne l\'a pas trouvé.') : x.statut === 'trouve' ? 'Dans le catalogue de CJ.' : 'Demandé le ' + esc(dateCourte(String(x.le || '').slice(0, 10))) + '.') + (x.numero ? ' N° ' + esc(x.numero) + '.' : '') + '</span></div>' +
+          '<span class="pill ' + e[0] + '">' + e[1] + '</span>' + (x.statut === 'trouve' && x.pid ? '<button type="button" class="btn petit" data-action="cat-fiche" data-pid="' + esc(x.pid) + '">Voir la fiche</button>' : '') + '</li>';
+      }).join('') + '</ul>' : '') + '</section>';
   }
   // les noms en français, s'ils sont allumés : demandés pour ceux qui manquent, posés sur les cartes quand ils arrivent
   async function traduireCatalogue() {
@@ -3678,7 +3699,8 @@
       ((p.structure_site || []).length ? '<p class="petit"><strong>Le site :</strong> ' + p.structure_site.map(esc).join(' → ') + '</p>' : '') + ((p.idees_pub || []).length ? '<p class="petit"><strong>Pubs :</strong> ' + p.idees_pub.map(esc).join(' ; ') + '</p>' : '') +
       ((p.preuves || []).length ? '<p class="petit"><strong>Preuves :</strong> ' + p.preuves.map(esc).join(' ; ') + '</p>' : '') + ((p.risques || []).length ? '<p class="petit"><strong>Risques :</strong> ' + p.risques.map(esc).join(' ; ') + '</p>' : '') +
       ((p.sources || []).length ? '<p class="petit">' + p.sources.map((s) => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.titre || 'source') + '</a>').join(' · ') + '</p>' : '') + '</details>' +
-      (p.boutique ? '<a class="btn" href="#/b/' + p.boutique + '">Voir la boutique</a>' : '<button type="button" class="btn noir" data-action="radar-lancer" data-idee="' + i.id + '" data-index="' + k + '">Lancer la boutique</button>') + '</article>';
+      (p.boutique ? '<a class="btn" href="#/b/' + p.boutique + '">Voir la boutique</a>' : '<span class="video-actions"><button type="button" class="btn noir" data-action="radar-lancer" data-idee="' + i.id + '" data-index="' + k + '">Lancer la boutique</button>' +
+        (!p.prix_verifie ? '<button type="button" class="btn fantome" data-action="radar-cj" data-idee="' + i.id + '" data-index="' + k + '">Le faire chercher par CJ</button>' : '') + '</span>') + '</article>';
   }
   function rendreIdees() {
     const z = $('#idees');
@@ -3723,6 +3745,16 @@
     try {
       if (act === 'radar-supprimer') { if (!(await confirmer('Retirer cette recherche ?', 'Les boutiques déjà lancées restent.', 'Retirer', true))) return; await agir('radar_supprimer', { idee: id }); S.radar = S.radar.filter((x) => x.id !== id); rendreIdees(); return; }
       if (act === 'radar-relancer') { const r = await agir('radar_relancer', { idee: id }); const k = S.radar.findIndex((x) => x.id === id); if (k >= 0) S.radar[k] = r.idee; rendreIdees(); return; }
+      if (act === 'radar-cj') {
+        // (le produit d'Inès que CJ n'a pas encore : le formulaire du catalogue, déjà rempli)
+        const idee = S.radar.find((x) => x.id === id), pr = idee && ((idee.resultat || {}).produits || [])[Number(a.dataset.index)];
+        if (!pr) return;
+        filtresCat();
+        S.cat.pre = { nom: pr.mots_cles_en || pr.nom, lien: pr.lien_fournisseur || '', remarque: String(pr.nom + (pr.niche ? ' (' + pr.niche + ')' : '')).slice(0, 200), origine: { idee: id, produit: Number(a.dataset.index) } };
+        location.hash = '#/catalogue';
+        setTimeout(() => { const z = $('#cat-recherche'); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 600);
+        return;
+      }
       if (act === 'radar-lancer') {
         a.disabled = true;
         const r = await agir('radar_lancer', { idee: id, index: Number(a.dataset.index) });
@@ -3747,6 +3779,20 @@
         toast(t === 'tb-cle-claude' ? (r.avertissement ? 'Clé Claude branchée : ' + r.avertissement : 'Clé Claude branchée : l\'équipe peut travailler') : 'Fournisseur branché : le catalogue est ouvert', 'ok');
         await apresCle();
       } catch (x) { toast(x.message, 'ko'); if (b.isConnected) b.disabled = false; }
+      return;
+    }
+    if (t === 'cj-chercher') {
+      e.preventDefault();
+      const b = $('button[type="submit"]', f);
+      if (f.nom.value.trim().length < 3) { toast('Donne le nom du produit', 'ko'); f.nom.focus(); return; }
+      b.disabled = true; b.textContent = 'Envoi à CJ…';
+      try {
+        const r = await agir('recherche_cj', { nom: f.nom.value.trim(), lien: f.lien.value.trim(), image: f.image.value.trim(), prix_usd: f.prix_usd.value, remarque: f.remarque.value.trim(), similaire: f.similaire.checked, origine: (S.cat.pre || {}).origine || null });
+        S.cat.pre = null;
+        if (S.cat.d) S.cat.d.recherches = r.recherches;
+        rendreCatalogue();
+        toast('CJ cherche ce produit : réponse en général sous 24 heures', 'ok');
+      } catch (x) { toast(x.message, 'ko'); if (b.isConnected) { b.disabled = false; b.textContent = 'Le faire chercher par CJ'; } }
       return;
     }
     if (t === 'cat-recherche') { e.preventDefault(); filtresCat().q = f.q.value.trim(); if (S.cat.f.vue === 'selection') S.cat.f.vue = ''; chargerCatalogue(); return; }

@@ -457,6 +457,18 @@ CJ.forcer(async (url, o) => {
   const ok = (data) => repJson(200, { code: 200, result: true, message: 'Success', data, success: true });
   if (p === '/authentication/getAccessToken') { const b = JSON.parse(o.body); return /^CJ0+@api@/.test(b.apiKey) ? ok({ accessToken: 'jeton-cj-test', accessTokenExpiryDate: '2027-01-01' }) : repJson(200, { code: 1600001, result: false, message: 'Invalid API key', data: null }); }
   if (o.headers['CJ-Access-Token'] !== 'jeton-cj-test') return repJson(200, { code: 1600001, result: false, message: 'Invalid token', data: null });
+  // la recherche d'un produit absent du catalogue (« sourcing ») : la demande, puis où elle en est
+  if (p === '/product/sourcing/create') {
+    const b = JSON.parse(o.body);
+    if (!b.productName || !b.productImage) return repJson(200, { code: 1600100, result: false, message: 'productName and productImage are required', data: null });
+    CJX.sourcing = CJX.sourcing || []; CJX.sourcing.push(b);
+    return ok({ cjSourcingId: '9' + String(CJX.sourcing.length).padStart(5, '0'), result: 'Sourcing request created' });
+  }
+  if (p === '/product/sourcing/queryList') {
+    const ids = u.searchParams.getAll('sourceIds'), etats = CJX.sourcingEtats || {};
+    const vus = ids.filter((x) => (CJX.sourcing || []).some((_, k) => '9' + String(k + 1).padStart(5, '0') === x)).map((x) => Object.assign({ sourceId: x, sourceNumber: null, sourceStatus: '1', sourceStatusStr: '处理中', cjProductId: null, cjVariantSku: null, failReason: null, failReasonStr: null }, etats[x] || {}));
+    return vus.length ? ok(vus) : repJson(200, { code: 1600300, result: false, message: 'Not found', data: null });
+  }
   if (p === '/product/getCategory') return ok([
     { categoryFirstName: 'Pet Supplies', categoryFirstList: [{ categorySecondName: 'Pet Outdoor Supplies', categorySecondList: [{ categoryId: 'CAT-PET-GATE', categoryName: 'Pet Guardrails' }, { categoryId: 'CAT-PET-BOWL', categoryName: 'Pet Bowls' }] }] },
     { categoryFirstName: 'Home, Garden & Furniture', categoryFirstList: [{ categorySecondName: 'Kitchen, Dining & Bar', categorySecondList: [{ categoryId: 'CAT-KIT', categoryName: 'Kitchen Storage' }] }, { categorySecondName: 'Home Decor', categorySecondList: [{ categoryId: 'CAT-DECO', categoryName: 'Wall Decor' }] }] }]);
@@ -5872,6 +5884,53 @@ async function compte(identifiant, prenom, mdp, avecCle) {
 
     await db.update('hq_createurs', { reglages: cL0.reglages }, { eq: { id: louis.id } });
     await db.update('hq_boutiques', sauve, { eq: { id: lum.id } });
+  }
+
+
+  /* 18. Le catalogue s'ouvre (21 décembre, Louis : « l'appli où l'on se fournit ferme quand même beaucoup les produits,
+     il faut réussir à étendre ça »). Les objets du quotidien ne passent plus pour des produits interdits ; un produit
+     absent du catalogue, CJ le cherche chez ses usines (gratuit, dix par jour) et le met au catalogue. */
+  {
+    const CATx = require('../lib/comptoir/catalogue');
+    const noms = ['Electric Ice Cream Maker', 'Hot Glue Gun 20W', 'Massage Gun Deep Tissue', 'Shoe Rack 5 Tier', 'Knife Sharpener 3 Stage', 'Meat Thermometer Digital', 'Pill Organizer Weekly', 'Coat Hanger Wooden', 'Soap Dispenser Automatic', 'Bra Washing Bag',
+      'Kitchen Knife Set with Knife Sharpener', 'Face Cream Anti Aging', 'Running Shoes Men', 'Pepper Spray Keychain', 'Vitamin Supplements', '18650 Lithium Battery', 'Infrared Thermometer Forehead', 'Power Bank 20000mAh'];
+    egal(noms.map((n) => !!CATx.interdit(n)), [false, false, false, false, false, false, false, false, false, false, true, true, true, true, true, true, true, true],
+      'une sorbetière, un pistolet à colle, un range-chaussures, un pilulier ne sont plus « à éviter » ; un set de couteaux, une crème, des chaussures, une bombe au poivre le restent');
+  }
+  {
+    const RC = require('../lib/comptoir/recherches-cj');
+    const cL0 = await db.one('hq_createurs', { eq: { id: louis.id } });
+    CJX.sourcing = []; CJX.sourcingEtats = {};
+    r = await api('POST', { op: 'recherche_cj', nom: 'Sunset projection lamp' });
+    egal([r.code, /Colle le lien de la page du produit/.test(r.d.erreur), CJX.sourcing.length], [400, true, 0], 'sans page ni image : CJ ne peut rien chercher, Louis sait quoi coller');
+    // la page AliExpress se lit : sa photo part avec la demande
+    r = await api('POST', { op: 'recherche_cj', nom: 'Sunset projection lamp', lien: 'https://fr.aliexpress.com/item/1005009999.html', prix_usd: 6.5, remarque: 'USB, 16 colors', similaire: true, origine: { idee: 3, produit: 1 } });
+    const env = CJX.sourcing[0] || {};
+    egal([r.code, env.productName, /^https:\/\/ae01\.alicdn\.com\/kf\/S\d\.(jpg|png)$/.test(env.productImage), env.productUrl, env.price, env.remark, env.acceptSimilar, r.d.recherche.statut, r.d.recherche.origine.idee],
+      [200, 'Sunset projection lamp', true, 'https://fr.aliexpress.com/item/1005009999.html', 6.5, 'USB, 16 colors', 1, 'en_cours', 3], 'la demande part chez CJ avec le nom, la photo lue sur la page, la page, le prix visé et la remarque');
+    r = await api('POST', { op: 'recherche_cj', nom: 'Sunset projection lamp', lien: 'https://fr.aliexpress.com/item/1005009999.html' });
+    egal([r.code, /CJ cherche déjà ce produit/.test(r.d.erreur), CJX.sourcing.length], [400, true, 1], 'pas deux fois la même recherche');
+    r = await api('POST', { op: 'recherche_cj', nom: 'Magnetic cable organizer', image: 'https://ae01.alicdn.com/kf/cable.jpg', similaire: false });
+    egal([r.code, CJX.sourcing[1].acceptSimilar, CJX.sourcing[1].productUrl], [200, 0, undefined], 'une simple adresse d\'image suffit ; « pas de produit approchant » est transmis');
+    // CJ répond : le premier est trouvé (une fiche du catalogue), le second non
+    const lignes = await db.select('hq_comptoir_sourcing', { eq: { createur_id: louis.id }, order: 'id.asc' });
+    CJX.sourcingEtats[lignes[0].cj_id] = { sourceStatus: '3', cjProductId: 'P1001', cjVariantSku: 'CJLA1-01', sourceNumber: 'SN-1' };
+    CJX.sourcingEtats[lignes[1].cj_id] = { sourceStatus: '5', failReason: 2, failReasonStr: 'No supplier found for this product.', sourceNumber: 'SN-2' };
+    let rq = await api('GET', { op: 'catalogue' });
+    egal(rq.d.recherches.map((x) => x.statut), ['en_cours', 'en_cours'], 'le catalogue montre les recherches (CJ n\'est pas réinterrogé avant vingt minutes)');
+    for (const x of lignes) await db.update('hq_comptoir_sourcing', { verifie_le: new Date(Date.now() - 3600000).toISOString() }, { eq: { id: x.id } });
+    const n = await RC.tick(db, Date.now() + 120000);
+    rq = await api('GET', { op: 'catalogue' });
+    const parNom = Object.fromEntries(rq.d.recherches.map((x) => [x.nom, x]));
+    egal([n, parNom['Sunset projection lamp'].statut, parNom['Sunset projection lamp'].pid, parNom['Sunset projection lamp'].numero, parNom['Magnetic cable organizer'].statut, parNom['Magnetic cable organizer'].raison],
+      [2, 'trouve', 'P1001', 'SN-1', 'echec', 'No supplier found for this product.'], 'le passage régulier rapporte : trouvé (la fiche du catalogue s\'ouvre), ou pas trouvé et pourquoi');
+    rq = await api('GET', { op: 'catalogue_fiche', pid: 'P1001' });
+    egal(rq.code, 200, 'le produit trouvé s\'ouvre dans le catalogue comme les autres (vrais prix, création du site)');
+    // dix par jour au plus
+    for (let k = 0; k < 8; k++) await db.insert('hq_comptoir_sourcing', { createur_id: louis.id, cj_id: 'X' + k, statut: 'echec', nom: 'essai ' + k, image: 'https://ae01.alicdn.com/kf/x.jpg', resultat: {}, origine: {} });
+    r = await api('POST', { op: 'recherche_cj', nom: 'Onzième produit', image: 'https://ae01.alicdn.com/kf/onze.jpg' });
+    egal([r.code, /Déjà 10 recherches/.test(r.d.erreur), CJX.sourcing.length], [400, true, 2], 'dix recherches par jour au plus (CJ les limite selon le niveau du compte)');
+    await db.update('hq_createurs', { reglages: cL0.reglages }, { eq: { id: louis.id } });
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');

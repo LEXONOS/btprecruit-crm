@@ -163,7 +163,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://fbmzlfrwxrzflfkazvmn.supabase.co https://fal.media https://*.fal.media https://*.cjdropshipping.com https://*.aliyuncs.com; media-src 'self' https://fbmzlfrwxrzflfkazvmn.supabase.co https://fal.media https://*.fal.media; font-src 'self'; connect-src 'self' blob: https://fbmzlfrwxrzflfkazvmn.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://fbmzlfrwxrzflfkazvmn.supabase.co https://fal.media https://*.fal.media https://*.cjdropshipping.com https://*.aliyuncs.com https://*.alicdn.com; media-src 'self' https://fbmzlfrwxrzflfkazvmn.supabase.co https://fal.media https://*.fal.media; font-src 'self'; connect-src 'self' blob: https://fbmzlfrwxrzflfkazvmn.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
         }
       ]
     },
@@ -200,7 +200,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://fbmzlfrwxrzflfkazvmn.supabase.co https://fal.media https://*.fal.media https://*.cjdropshipping.com https://*.aliyuncs.com; media-src 'self' https://fbmzlfrwxrzflfkazvmn.supabase.co https://fal.media https://*.fal.media; font-src 'self'; connect-src 'self' blob: https://fbmzlfrwxrzflfkazvmn.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+          "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://fbmzlfrwxrzflfkazvmn.supabase.co https://fal.media https://*.fal.media https://*.cjdropshipping.com https://*.aliyuncs.com https://*.alicdn.com; media-src 'self' https://fbmzlfrwxrzflfkazvmn.supabase.co https://fal.media https://*.fal.media; font-src 'self'; connect-src 'self' blob: https://fbmzlfrwxrzflfkazvmn.supabase.co; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
         }
       ]
     },
