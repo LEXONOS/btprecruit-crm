@@ -396,19 +396,35 @@
         '<div class="video-actions"><button type="button" class="btn" data-action="maison-photos" data-n="' + photos.length + '" data-devis="' + esc(photos.length * (m.photos_devis || 3.45)) + '">Faire les photos (environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ')</button></div></div>' : '') + domaine + '</div>';
   }
   // Le domaine de la maison : chercher (gratuit), acheter sur ton clic (le prix est celui du registre), suivre
+  function exempleDomaine(b) {
+    const nom = String(((b.marque || {}).nom) || b.nom || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+    return (nom || 'votre-maison') + '.fr';
+  }
   function blocDomaine(b) {
     const d = (b.maison || {}).domaine || {};
     const tete = '<p class="surtitre">Le nom de domaine</p>';
     if (d.etat === 'actif') return '<div class="devis-videos bloc-domaine"><div>' + tete + '<p><strong>' + esc(d.nom) + '</strong> : la maison y est en ligne. Les anciennes adresses y renvoient, le paiement et les e-mails le prennent.</p></div><div class="video-actions"><a class="btn" href="' + esc(d.url) + '" target="_blank" rel="noopener">Ouvrir ' + esc(d.nom) + '</a></div></div>';
-    if (d.etat && d.etat !== 'propose' && d.etat !== 'erreur') return '<div class="devis-videos bloc-domaine"><div>' + tete + '<p><strong>' + esc(d.nom) + '</strong> : ' + esc((d.etat_nom || '').toLowerCase()) + '.</p><p class="petit doux">' + (d.etat === 'branche' ? 'Le domaine est posé sur le projet de la maison ; la tour y publie la maison (elle doit être en ligne) et vérifie qu\'il répond. Un nouveau domaine met parfois quelques heures.' : 'La tour suit la commande au registre et branche le domaine dès qu\'il est à toi.') + '</p>' + (d.alerte ? '<p class="petit rouge-texte">' + esc(d.alerte) + '</p>' : '') + (d.erreur ? '<p class="petit rouge-texte">' + esc(d.erreur) + '</p>' : '') + '</div></div>';
-    const props = (d.propositions || []);
+    if (d.etat && d.etat !== 'propose' && d.etat !== 'erreur') return '<div class="devis-videos bloc-domaine"><div>' + tete + '<p><strong>' + esc(d.nom) + '</strong> : ' + esc((d.etat_nom || '').toLowerCase()) + '.</p>' + (d.externe && d.dns ? reglagesDns(d) : '<p class="petit doux">' + (d.etat === 'branche' ? 'Le domaine est posé sur le projet de la maison ; la tour y publie la maison (elle doit être en ligne) et vérifie qu\'il répond. Un nouveau domaine met parfois quelques heures.' : d.externe ? 'La tour pose le domaine sur le projet de la maison et lit les réglages à faire chez ton registrar.' : 'La tour suit la commande au registre et branche le domaine dès qu\'il est à toi.') + '</p>') + (d.alerte ? '<p class="petit rouge-texte">' + esc(d.alerte) + '</p>' : '') + (d.erreur ? '<p class="petit rouge-texte">' + esc(d.erreur) + '</p>' : '') + '</div></div>';
+    const props = (d.propositions || []).filter((x) => !x.ailleurs), fr = (d.propositions || []).find((x) => x.ailleurs);
     const libres = props.filter((x) => x.libre && x.prix && x.prix.premiere > 0);
-    return '<div class="devis-videos bloc-domaine"><div>' + tete + '<p class="petit doux">Une adresse à elle (calme.fr plutôt que comptoir-boutiques.vercel.app/b/…) : plus simple à dire, à mettre dans une pub, sur un colis, et mieux rangée par Google. La maison y est mise à la racine, ses pièces à leur adresse.</p>' +
+    return '<div class="devis-videos bloc-domaine"><div>' + tete + '<p class="petit doux">Une adresse à elle (' + esc(exempleDomaine(b)) + ' plutôt que comptoir-boutiques.vercel.app/b/…) : plus simple à dire, à mettre dans une pub, sur un colis, et mieux rangée par Google. La maison y est mise à la racine, ses pièces à leur adresse.</p>' +
       (d.erreur ? '<p class="petit rouge-texte">' + esc(d.erreur) + '</p>' : '') +
       (libres.length ? '<ul class="liste-domaines">' + libres.map((x) => '<li><span><strong>' + esc(x.domaine) + '</strong> <span class="petit doux">' + dollars(x.prix.premiere) + ' la première année' + (x.prix.renouvellement ? ', puis ' + dollars(x.prix.renouvellement) + ' par an' : '') + '</span></span><button type="button" class="btn petit" data-action="domaine-acheter" data-domaine="' + esc(x.domaine) + '" data-prix="' + esc(x.prix.premiere) + '" data-renouv="' + esc(x.prix.renouvellement || 0) + '">Acheter (' + dollars(x.prix.premiere) + ')</button></li>').join('') + '</ul>' : '') +
       (props.length && !libres.length ? '<p class="petit">Aucun des noms essayés n\'est libre (' + esc(props.map((x) => x.domaine).slice(0, 6).join(', ')) + ').</p>' : '') +
       (props.filter((x) => x.libre === false).length && libres.length ? '<p class="petit doux">Déjà pris : ' + esc(props.filter((x) => x.libre === false).map((x) => x.domaine).slice(0, 6).join(', ')) + '.</p>' : '') +
-      '</div><div class="video-actions"><button type="button" class="btn" data-action="domaine-proposer">' + (props.length ? 'Chercher à nouveau' : 'Chercher un domaine') + '</button></div></div>';
+      (fr ? '<p class="petit">' + (fr.libre ? '<strong>' + esc(fr.domaine) + '</strong> est libre à l\'Afnic : prends-le chez ton registrar (OVH par exemple), puis branche-le ci-dessous.' : fr.libre === false ? esc(fr.domaine) + ' est déjà pris.' : 'L\'Afnic n\'a pas répondu pour ' + esc(fr.domaine) + '.') + '</p>' : '') +
+      '<div class="ligne-domaine"><input type="text" data-domaine-nom maxlength="80" autocomplete="off" spellcheck="false" aria-label="Le nom voulu" placeholder="Un autre nom ? (facultatif) ' + esc(exempleDomaine(b).replace(/\.fr$/, '')) + ', ' + esc(exempleDomaine(b).replace(/\.fr$/, '.design')) + '…"><button type="button" class="btn" data-action="domaine-proposer">' + (props.length ? 'Chercher à nouveau' : 'Chercher un domaine') + '</button></div>' +
+      '<p class="petit doux">Vercel vend le .com, le .design, le .studio et le .house (le renouvellement est souvent plus cher que la première année : il est affiché). Il ne vend pas le .fr : prends-le chez ton registrar, puis branche-le ici.</p>' +
+      '<details class="domaine-externe"><summary>Tu as déjà un domaine (un .fr pris chez OVH, par exemple) ?</summary><div class="ligne-domaine"><input type="text" data-domaine-externe maxlength="120" autocomplete="off" spellcheck="false" aria-label="Ton domaine" placeholder="' + esc(exempleDomaine(b)) + '"><button type="button" class="btn" data-action="domaine-brancher">Brancher ce domaine</button></div><p class="petit doux">Rien n\'est acheté : la tour le pose sur le projet de la maison et te montre les deux réglages à faire chez ton registrar.</p></details>' +
+      '</div></div>';
+  }
+  // Les réglages DNS d'un domaine pris ailleurs (lus chez Vercel), à faire chez le registrar
+  function reglagesDns(d) {
+    const x = d.dns || {}, sous = (n) => { const v = String(n || ''); return v === d.nom ? '(vide)' : v.endsWith('.' + d.nom) ? v.slice(0, -(d.nom.length + 1)) : v; };
+    const lignes = [['A', '(vide)', x.a], ['CNAME', 'www', x.cname]].concat((x.verification || []).map((y) => [y.type || 'TXT', sous(y.nom), y.valeur]));
+    return '<p class="petit">' + (x.bon ? 'Les réglages DNS sont bons : Vercel prépare le certificat, la tour vérifie que le site répond.' : 'À faire chez ton registrar (OVH : Web Cloud, Noms de domaine, ' + esc(d.nom) + ', Zone DNS, Ajouter une entrée) :') + '</p>' +
+      (x.bon ? '' : '<table class="liste-dns"><thead><tr><th>Type</th><th>Sous-domaine</th><th>Cible</th></tr></thead><tbody>' + lignes.map((l) => '<tr><td>' + esc(l[0]) + '</td><td>' + esc(l[1]) + '</td><td><code>' + esc(l[2] || '') + '</code></td></tr>').join('') + '</tbody></table>' +
+      '<p class="petit doux">Supprime d\'abord les anciennes entrées A, AAAA ou CNAME de la racine et de www (OVH en met par défaut vers sa page d\'attente). La tour relit les réglages toutes les dix minutes ; un changement met de quelques minutes à quelques heures.</p>');
   }
 
   /* ── le détail d'une boutique ── */
@@ -3074,9 +3090,18 @@
         await charger(); majCoquille(); S.b = null; appliquer(r.boutique, true); toast(r.boutiques.length + ' produit' + (r.boutiques.length > 1 ? 's partent' : ' part') + ' en fabrication', 'ok'); demarrerSuivi(); return;
       }
       if (act === 'domaine-proposer') {
+        const champ = a.parentNode && a.parentNode.querySelector('[data-domaine-nom]');
         a.disabled = true; a.textContent = 'Le registre répond…';
-        const r = await agir('domaine_proposer', { id: b.id });
+        const r = await agir('domaine_proposer', { id: b.id, nom: champ ? champ.value.trim() : '' });
         S.b = null; appliquer(r.boutique, true); return;
+      }
+      if (act === 'domaine-brancher') {
+        const champ = a.parentNode && a.parentNode.querySelector('[data-domaine-externe]'), d = champ ? champ.value.trim() : '';
+        if (!d) { toast('Tape ton domaine, par exemple ' + exempleDomaine(b), 'erreur'); if (champ) champ.focus(); return; }
+        if (!(await confirmer('Brancher ' + d + ' sur la maison ?', 'Rien n\'est acheté. La tour le pose sur le projet Vercel de la maison et te montre les réglages DNS à faire chez ton registrar ; dès qu\'ils répondent, la maison passe sur ce domaine et les anciennes adresses y renvoient.', 'Brancher'))) return;
+        a.disabled = true;
+        const r = await agir('domaine_brancher', { id: b.id, domaine: d });
+        S.b = null; appliquer(r.boutique, true); toast(r.domaine + ' est posé : fais les réglages DNS affichés', 'ok'); demarrerSuivi(); return;
       }
       if (act === 'domaine-acheter') {
         const d = a.dataset.domaine, prix = Number(a.dataset.prix), renouv = Number(a.dataset.renouv) || 0;
@@ -3284,7 +3309,7 @@
       h += '<p class="petit">' + esc(f.compte || '') + (f.lecture ? ' : ' + esc(f.lecture) : '') + '</p><ol class="angles">' + f.formats.map((x) => '<li><strong>' + esc(x.nom) + '</strong>' + (x.frequence ? ' <span class="pill contour">' + esc(x.frequence) + '</span>' : '') + '<br>« ' + esc(x.accroche) + ' »<details><summary class="petit">La structure et les plans</summary><ul class="liste-simple">' + (x.structure || []).map((y) => '<li>' + esc(y) + '</li>').join('') + '</ul><p class="petit doux">Plans : ' + esc((x.plans || []).join(', ')) + (x.texte_ecran ? '. Texte à l\'écran : ' + esc(x.texte_ecran) : '') + (x.son ? '. Son : ' + esc(x.son) : '') + '</p></details></li>').join('') + '</ol>' +
         ((f.jamais || []).length ? '<p class="petit doux">Jamais : ' + esc(f.jamais.join(' ; ')) + '</p>' : '');
     }
-    return h + '<form data-form="formats" class="formulaire" novalidate><label class="champ"><span>Le compte de référence</span><input name="compte" type="text" maxlength="60" placeholder="@bobochicparis" value="' + esc((f && f.compte) || '') + '"></label>' +
+    return h + '<form data-form="formats" class="formulaire" novalidate><label class="champ"><span>Le compte de référence</span><input name="compte" type="text" maxlength="60" placeholder="@lecompte" value="' + esc((f && f.compte) || '') + '"></label>' +
       '<label class="champ"><span>Les liens de ses vidéos qui ont le plus marché <em>huit au plus, un par ligne</em></span><textarea name="liens" rows="4" placeholder="https://www.tiktok.com/@compte/video/…">' + esc(((f && f.liens) || []).map((x) => x.url).join('\n')) + '</textarea></label>' +
       '<label class="champ"><span>Ce qui t\'a frappé <em>facultatif</em></span><input name="notes" type="text" maxlength="600" placeholder="Ex. 2 M de vues, le canapé qu\'on déballe en accéléré"></label>' +
       '<div class="video-actions"><button type="submit" class="btn">' + (f ? 'Refaire l\'étude' : 'Étudier les formats') + '</button><span class="petit doux">Quelques centimes sur ta clé Claude.</span></div></form>';

@@ -1723,5 +1723,12 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .bloc-domaine{margin-top:18px}
 .liste-domaines{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
 .liste-domaines li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 12px;border:1px solid var(--ligne,#e6e6e6);border-radius:10px}
+.ligne-domaine{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+.ligne-domaine input{flex:1 1 220px;min-width:0}
+.domaine-externe{margin-top:14px}
+.domaine-externe summary{cursor:pointer;font-size:14px}
+.liste-dns{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px}
+.liste-dns th,.liste-dns td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--ligne,#e6e6e6);vertical-align:top}
+.liste-dns code{word-break:break-all;user-select:all}
 .assort-compos{margin:22px 0 6px;padding:16px 18px;border:1px solid var(--ligne,#e6e6e6);border-radius:12px}
 .assort-compos .liste-simple li{margin-bottom:8px}

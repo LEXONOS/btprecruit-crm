@@ -234,6 +234,22 @@ function sortieDe(outil, prompt) {
   if (outil === 'controle_film') return (CLAUDE.filmPour && CLAUDE.filmPour(prompt)) || CLAUDE.film || { identique: true, credible: true, note: 8, pourquoi: 'Le produit ne bouge pas, la lumière vit autour.' };
   if (outil === 'verdict_3d') return CLAUDE.infidele ? Object.assign({ fidele: true, note: 5, ecarts: ['La pince est noire sur les photos, grise sur le modèle'], resume: 'La couleur de la pince ne correspond pas.' }, CLAUDE.reparable ? { reparable: CLAUDE.reparable } : {}) : { fidele: true, note: 8, ecarts: [], resume: 'Forme, couleurs et pince conformes aux photos.' };
   if (outil === 'strategie_seo') return { principal: { mot_cle: 'Lampe de lecture à pince', intention: 'transactionnelle', volume: 'moyen', difficulte: 3, pourquoi: 'Réaliste' }, secondaires: [{ mot_cle: 'lampe pour lire au lit', intention: 'commerciale', volume: 'moyen', difficulte: 2 }], longue_traine: ['lampe lecture sans déranger'], questions: ['Quelle lampe pour lire au lit sans déranger ?'], serp: { resultats: ['Amazon', 'comparatifs'], lecture: 'Des comparatifs : place pour un guide.' }, balises: { title: 'Lampe de lecture à pince rechargeable | Lumo', description: 'Lampe de lecture à pince : une lumière chaude sur la page, 40 h d\'autonomie, sans réveiller votre voisin. Livraison offerte.', h1: 'Lampe de lecture à pince' }, guides: [{ titre: 'Comment lire au lit sans déranger', mot_cle: 'lire au lit sans déranger', angle: 'Le couple', plan: ['La lumière', 'La position'] }, { titre: 'Quelle lampe pour lire le soir', mot_cle: 'lampe pour lire le soir', angle: 'Comparatif', plan: [] }, { titre: 'Lumière chaude ou froide pour lire', mot_cle: 'lumière chaude lecture', angle: 'Les yeux', plan: [] }], sources: [] };
+  // (la maison : Sofia, Jeanne, Max, et le bureau des formats ; les collections et les pièces lues dans la demande)
+  const jsonDe = (re) => { try { return JSON.parse((re.exec(prompt) || [])[1] || '[]'); } catch (e) { return []; } };
+  if (outil === 'strategie_seo_maison') {
+    const cols = jsonDe(/Collections : (\[[^\n]*\])/), ps = jsonDe(/Pièces : (\[[^\n]*\])/);
+    return { principal: { mot_cle: 'Poêle bioéthanol design', intention: 'commerciale', volume: 'moyen', difficulte: 3, pourquoi: 'Ce que tape l\'acheteur prêt à choisir.' }, secondaires: [{ mot_cle: 'cheminée sans conduit', intention: 'commerciale' }],
+      collections: cols.map((x) => ({ cle: x.cle, mot_cle: String(x.nom || x.cle).toLowerCase(), title: String(x.nom || x.cle) + ' | La maison', description: 'Toutes les pièces de la collection ' + String(x.nom || x.cle).toLowerCase() + '.', h1: String(x.nom || x.cle) })),
+      questions: ['Faut-il un conduit ?'], articles: [{ titre: 'Choisir un poêle sans conduit', mot_cle: 'choisir poêle bioéthanol', angle: 'La taille de la pièce', pieces: ps.slice(0, 2).map((x) => String(x.pid)) }] };
+  }
+  if (outil === 'journal') return { guides: [{ titre: 'Choisir un poêle sans conduit', description: 'Nos conseils pour choisir.', chapo: 'La taille de la pièce décide.', sections: [{ titre: 'La taille', paragraphes: ['Comptez la surface avant la puissance.'] }], faq: [{ q: 'Faut-il un conduit ?', r: 'Non.' }], pieces: [] }] };
+  if (outil === 'google_ads_maison') {
+    const cols = jsonDe(/Collections : (\[[^\n]*\])/);
+    return { strategie: 'La marque d\'abord, puis une campagne par collection.', marque: { mots_cles: ['la maison'], titres: ['La maison', 'Des pièces au dessin net', 'Livraison suivie'], descriptions: ['Des pièces choisies une par une.', 'Livrées chez vous, suivies.'] },
+      collections: cols.map((x) => ({ cle: x.cle, mots_cles: [{ texte: String(x.nom || x.cle).toLowerCase(), correspondance: 'expression' }], titres: [String(x.nom || x.cle).slice(0, 30), 'Livraison suivie', 'Des matières vraies'], descriptions: ['Des pièces choisies une par une, livrées chez vous.', 'Trente jours pour changer d\'avis.'], chemins: ['collection'] })),
+      negatifs: ['gratuit', 'occasion'], accroches: ['Livraison suivie', 'Retours 30 jours'], shopping: { conseils: ['Une photo nette par pièce'], etiquettes: ['par collection'] } };
+  }
+  if (outil === 'formats') return { videos: [{ type: 'deballage', accroche: 'Le carton qui s\'ouvre', structure: ['0-2 s : le carton'] }], lecture: 'Des plans courts, la pièce en situation.', formats: [{ nom: 'La pièce dans le salon', type: 'mise_en_scene', duree_s: 12, plans: ['La pièce seule', 'La pièce dans le salon'], texte_ecran: 'Une pièce, une place', pourquoi: 'Le format le plus vu du compte.' }], jamais: ['leurs phrases', 'leurs produits'], calendrier: 'Trois vidéos par semaine.' };
   if (outil === 'guides') { const para = 'Une lampe de lecture bien placée éclaire la page sans inonder la pièce, et votre voisin continue de dormir pendant que vous tournez les pages tranquillement. '; const g = (t) => ({ titre: t, description: 'Nos conseils pour ' + t.toLowerCase() + '.', chapo: 'La réponse courte : une lumière chaude, dirigée vers la page. Voici comment faire.', sections: [1, 2, 3, 4].map((k) => ({ titre: 'Partie ' + k + ' de ' + t, paragraphes: [para.repeat(5), para.repeat(4)], liste: ['Un conseil', 'Un autre'] })), faq: [{ q: 'Combien de lumens ?', r: 'Entre 50 et 100 suffisent.' }], appel: 'Lumo éclaire la page, pas la chambre.' }); return { guides: [g('Comment lire au lit sans déranger'), g('Quelle lampe pour lire le soir'), g('Lumière chaude ou froide pour lire')] }; }
   if (outil === 'google_ads') return { strategie: 'Une campagne Recherche serrée sur la lecture au lit, puis Shopping.', groupes: [{ nom: 'Lampe lecture lit', mots_cles: [{ texte: 'lampe de lecture pince', correspondance: 'exacte' }, { texte: 'lampe pour lire au lit', correspondance: 'expression' }], titres: ['Lampe de lecture à pince', 'Lisez sans réveiller', 'Livraison offerte', 'Ce titre est beaucoup trop long pour Google Ads', '40 h d\'autonomie'], descriptions: ['Une lumière chaude sur la page, pas dans la chambre. 40 h d\'autonomie.', 'Pince 4 cm, 3 teintes, recharge USB-C. 30 jours pour changer d\'avis.'], chemins: ['lampe lecture', 'a-pince'] }], negatifs: ['gratuit', 'occasion'], accroches: ['Livraison offerte', 'Retours 30 jours', 'Une accroche beaucoup trop longue ici'], liens_annexes: [{ texte: 'Nos guides', ligne1: 'Lire au lit', ligne2: 'Sans déranger', page: 'guide' }], shopping: { titre_produit: 'Lampe de lecture à pince rechargeable Lumo, lumière chaude, 40 h', conseils: ['Photo sur fond blanc'] }, calendrier: [{ jour: 'J1', action: 'Lancer en pause, vérifier, activer' }] };
   if (outil === 'pub_social') return { strategie: 'Cinq angles en UGC, tests par angle.', angles: [{ nom: 'Le voisin qui dort', accroche: 'Il dort. Moi je finis mon livre.', probleme: 'La lumière réveille', promesse: 'Lire sans réveiller', preuve: 'Faisceau orienté', format: 'ugc', script: ['0-3 s : plan sur le voisin qui dort', '3-6 s : la lampe s\'allume sur la page'], texte: 'Lire au lit sans réveiller personne.', titre: 'Lumo, la lampe à pince', appel: 'Voir la lampe', cible: 'Claire' }], audiences: [{ nom: 'Booktok', plateforme: 'tiktok', ciblage: 'Intérêts lecture' }], tests: ['Un angle à la fois'], createurs: ['Lectrices booktok'] };
@@ -626,6 +642,9 @@ CJ.forcer(async (url, o) => {
   return repJson(404, { code: 404, result: false, message: 'non simulé ' + p });
 });
 
+// L'Afnic (RDAP) : le .fr de quelques marques est libre (404), les autres sont pris
+require('../lib/comptoir/outils')._rdap = async (u) => ({ status: /\/domain\/(lumo|liseo|calme|ourse|ardenta)\.fr$/.test(u) ? 404 : 200 });
+
 // Vercel : le projet public des boutiques, les fichiers par empreinte, les déploiements
 const VC = { projet: null, fichiers: new Map(), deploiements: [], etat: 'READY' };
 const vrep = (code, d) => ({ ok: code < 300, status: code, text: async () => JSON.stringify(d) });
@@ -637,8 +656,17 @@ V.forcer(async (url, o) => {
   VC.maisons = VC.maisons || {}; VC.domaines = VC.domaines || []; VC.achats = VC.achats || []; VC.commandes = VC.commandes || {};
   if (m === 'GET' && /^\/v9\/projects\/maison-/.test(p)) { const n = decodeURIComponent(p.split('/')[3]); return VC.maisons[n] ? vrep(200, VC.maisons[n]) : vrep(404, { error: { code: 'not_found', message: 'Project not found' } }); }
   if (m === 'POST' && p === '/v11/projects' && /^maison-/.test(JSON.parse(o.body).name)) { const b = JSON.parse(o.body); VC.maisons[b.name] = { id: 'prj_' + b.name, name: b.name, ssoProtection: null }; return vrep(200, VC.maisons[b.name]); }
-  if (m === 'POST' && /^\/v10\/projects\/prj_maison-[^/]+\/domains$/.test(p)) { const b = JSON.parse(o.body); VC.domaines.push(Object.assign({ projet: p.split('/')[3] }, b)); return vrep(200, { name: b.name, verified: true }); }
-  if (m === 'GET' && /^\/v1\/registrar\/domains\/[^/]+\/price$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]); return vrep(200, { purchasePrice: /\.fr$/.test(d) ? 9.99 : 11.25 + (VC.hausse || 0), renewalPrice: /\.fr$/.test(d) ? 12.99 : 13.5, years: 1 }); }
+  // (un domaine pris ailleurs et déjà connu d'un autre compte Vercel demande sa preuve TXT, jusqu'à la vérification)
+  VC.aVerifier = VC.aVerifier || []; VC.verifies = VC.verifies || []; VC.configs = VC.configs || {};
+  const preuveDe = (n) => (VC.aVerifier.indexOf(n) >= 0 && VC.verifies.indexOf(n) < 0 ? { verified: false, verification: [{ type: 'TXT', domain: '_vercel.' + n, value: 'vc-domain-verify=' + n + ',a1b2' }] } : { verified: true });
+  if (m === 'POST' && /^\/v10\/projects\/prj_maison-[^/]+\/domains$/.test(p)) { const b = JSON.parse(o.body); VC.domaines.push(Object.assign({ projet: p.split('/')[3] }, b)); return vrep(200, Object.assign({ name: b.name }, preuveDe(b.name))); }
+  if (m === 'POST' && /^\/v9\/projects\/prj_maison-[^/]+\/domains\/[^/]+\/verify$/.test(p)) { const n = decodeURIComponent(p.split('/')[5]); VC.verifies.push(n); return vrep(200, { name: n, verified: true }); }
+  if (m === 'GET' && /^\/v9\/projects\/prj_maison-[^/]+\/domains\/[^/]+$/.test(p)) { const n = decodeURIComponent(p.split('/')[5]); return vrep(200, Object.assign({ name: n }, preuveDe(n))); }
+  if (m === 'GET' && /^\/v6\/domains\/[^/]+\/config$/.test(p)) { const n = decodeURIComponent(p.split('/')[3]); VC.lectures = (VC.lectures || []).concat([n + (u.searchParams.get('projectIdOrName') ? '@' + u.searchParams.get('projectIdOrName') : '')]); return vrep(200, VC.configs[n] || { misconfigured: true, recommendedIPv4: [{ rank: 1, value: ['76.76.21.21'] }], recommendedCNAME: [{ rank: 1, value: 'cname.vercel-dns.com.' }] }); }
+  // (le registre de Vercel : .com, .design, .studio, .house ; il ne vend pas le .fr)
+  const PRIXX = { com: [11.25, 13.5], design: [19.99, 56.25], studio: [21.99, 45], house: [27.99, 40] };
+  if (/^\/v1\/registrar\/domains\/[^/]+\/(price|availability)$/.test(p) && !PRIXX[decodeURIComponent(p.split('/')[4]).split('.').pop()]) return vrep(400, { error: { code: 'tld_not_supported', message: 'TLD not supported' } });
+  if (m === 'GET' && /^\/v1\/registrar\/domains\/[^/]+\/price$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]), x = PRIXX[d.split('.').pop()]; return vrep(200, { purchasePrice: x[0] + (/\.com$/.test(d) ? VC.hausse || 0 : 0), renewalPrice: x[1], years: 1 }); }
   if (m === 'POST' && /^\/v1\/registrar\/domains\/[^/]+\/buy$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]), b = JSON.parse(o.body); if (VC.refusAchat) return vrep(400, { error: { code: 'invalid_contact', message: 'Contact refusé' } }); VC.achats.push({ domaine: d, corps: b }); const id = 'ord_' + VC.achats.length; VC.commandes[id] = 'purchasing'; return vrep(200, { orderId: id }); }
   if (m === 'GET' && /^\/v1\/registrar\/orders\//.test(p)) { const id = p.split('/').pop(); return vrep(200, { orderId: id, status: VC.commandes[id] || 'failed' }); }
   if (m === 'POST' && p === '/v11/projects') { const b = JSON.parse(o.body); VC.projet = { id: 'prj_boutiques', name: b.name, ssoProtection: { deploymentType: 'all' } }; return vrep(200, VC.projet); }
@@ -654,7 +682,7 @@ V.forcer(async (url, o) => {
     return vrep(200, { id, url: 'comptoir-boutiques-' + id + '.vercel.app' });
   }
   if (m === 'GET' && /^\/v13\/deployments\//.test(p)) return vrep(200, { id: p.split('/').pop(), readyState: VC.etat, errorMessage: VC.etat === 'ERROR' ? 'Build failed' : null });
-  if (m === 'GET' && /^\/v1\/registrar\/domains\/[^/]+\/availability$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]); return vrep(200, { available: ['lumo.fr', 'liseo.fr', 'liseo.com', 'calme.fr', 'calme-paris.com', 'maison-calme.fr'].indexOf(d) >= 0 && (VC.achats || []).every((x) => x.domaine !== d) }); }
+  if (m === 'GET' && /^\/v1\/registrar\/domains\/[^/]+\/availability$/.test(p)) { const d = decodeURIComponent(p.split('/')[4]); return vrep(200, { available: ['liseo.com', 'calme.design', 'calme.studio', 'calme-paris.com', 'maison-calme.com'].indexOf(d) >= 0 && (VC.achats || []).every((x) => x.domaine !== d) }); }
   return vrep(404, { error: { message: 'non simulé ' + m + ' ' + p } });
 });
 function fichierDeploye(chemin, n) {
@@ -6108,14 +6136,17 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const pD = (await db.insert('hq_boutiques', { createur_id: cL.id, slug: 'table-dune-calme', nom: 'Table Dune', statut: 'en_ligne', etape: 'mise_en_ligne', publie_le: new Date().toISOString(), maison_id: mD.id, rang: 1, chaine: {}, source: { maison: { collection: 'tables' }, cj: { pid: 'K1' } }, contenu: psA[0].contenu, produit: psA[0].produit, offre: psA[0].offre, images: imgsD, reglages: Object.assign({}, K.REGLAGES), dossier: {}, guides: [], identite: {} }))[0];
     r = await api('POST', { op: 'domaine_proposer', id: mD.id });
     const props = r.d.boutique.maison.domaine.propositions, libres = props.filter((x) => x.libre).map((x) => x.domaine);
-    egal([r.code, libres.slice(0, 3).join(','), props.find((x) => x.domaine === 'calme.fr').prix.premiere, props.find((x) => x.domaine === 'calme.com').libre, VC.achats.length],
-      [200, 'calme.fr,calme-paris.com,maison-calme.fr', 9.99, false, 0], 'les propositions : libres ou non, avec leur prix au registre ; rien n\'est acheté');
-    r = await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme.fr', prix_vu: 5 });
-    egal([r.code, /a changé : 9\.99 \$ au lieu de 5\.00 \$/.test(r.d.erreur), VC.achats.length], [400, true, 0], 'un prix qui a changé depuis l\'écran : rien n\'est acheté');
+    const frP = props.find((x) => x.ailleurs) || {};
+    egal([r.code, libres.slice(0, 3).join(','), props.find((x) => x.domaine === 'calme.design').prix.premiere, props.find((x) => x.domaine === 'calme.design').prix.renouvellement, props.find((x) => x.domaine === 'calme.com').libre, [frP.domaine, frP.libre, frP.prix], props.some((x) => /\.fr$/.test(x.domaine) && !x.ailleurs), VC.achats.length],
+      [200, 'calme.design,calme.studio,calme-paris.com', 19.99, 56.25, false, ['calme.fr', true, null], false, 0], 'les propositions : ce que Vercel vend (première année et renouvellement), le .fr vu à l\'Afnic, à prendre ailleurs ; rien n\'est acheté');
     r = await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme.fr', prix_vu: 9.99 });
+    egal([r.code, /ne se vend pas ici/.test(r.d.erreur), /Brancher un domaine/.test(r.d.erreur), VC.achats.length], [400, true, true, 0], 'le .fr ne s\'achète pas ici : la tour dit où le prendre et comment le brancher');
+    r = await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme.design', prix_vu: 5 });
+    egal([r.code, /a changé : 19\.99 \$ au lieu de 5\.00 \$/.test(r.d.erreur), VC.achats.length], [400, true, 0], 'un prix qui a changé depuis l\'écran : rien n\'est acheté');
+    r = await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme.design', prix_vu: 19.99 });
     const achat = VC.achats[0] || { corps: { contactInformation: {} } };
-    egal([r.code, VC.achats.length, achat.domaine, achat.corps.expectedPrice, achat.corps.contactInformation.country, achat.corps.contactInformation.additional['X-FR-LOCAL'], achat.corps.contactInformation.phone, r.d.boutique.maison.domaine.etat],
-      [200, 1, 'calme.fr', 9.99, 'FR', '12345678900011', '+33600000001', 'commande'], 'acheté au prix vu, au nom du vendeur (le .fr avec son SIRET) : la commande part');
+    egal([r.code, VC.achats.length, achat.domaine, achat.corps.expectedPrice, achat.corps.contactInformation.country, !achat.corps.contactInformation.additional, achat.corps.contactInformation.phone, r.d.boutique.maison.domaine.etat],
+      [200, 1, 'calme.design', 19.99, 'FR', true, '+33600000001', 'commande'], 'acheté au prix vu, au nom du vendeur : la commande part');
     egal([(await api('POST', { op: 'domaine_acheter', id: mD.id, domaine: 'calme-paris.com', prix_vu: 11.25 })).code, VC.achats.length], [400, 1], 'un seul domaine en route par maison : pas de second achat');
     let mDx = await db.one('hq_boutiques', { eq: { id: mD.id } });
     egal(await DOM.suivre(db, mDx), null, 'la commande est en cours au registre : on attend');
@@ -6126,13 +6157,13 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal((await DOM.suivre(db, mDx)).branche, true, 'commande aboutie : le domaine se branche');
     mDx = await db.one('hq_boutiques', { eq: { id: mD.id } });
     const nomPj = DOM.nomProjet(mDx), posesD = VC.domaines.filter((x) => x.projet === 'prj_' + nomPj);
-    egal([mDx.dossier.domaine.etat, !!VC.maisons[nomPj], posesD.map((x) => x.name + (x.redirect ? '>' + x.redirect : '')).join(',')], ['branche', true, 'calme.fr,www.calme.fr>calme.fr'], 'le projet de la maison, public, avec son domaine (www y renvoie)');
+    egal([mDx.dossier.domaine.etat, !!VC.maisons[nomPj], posesD.map((x) => x.name + (x.redirect ? '>' + x.redirect : '')).join(',')], ['branche', true, 'calme.design,www.calme.design>calme.design'], 'le projet de la maison, public, avec son domaine (www y renvoie)');
     const depsD = VC.deploiements.slice(nD0), depMaison = depsD.find((x) => x.projet === 'prj_' + nomPj), depMain = depsD.find((x) => x.projet === 'prj_boutiques');
     const fD = (ch) => { const f = depMaison && depMaison.files.find((x) => x.file === ch); return f ? VC.fichiers.get(f.sha).toString('utf8') : null; };
-    egal([!!depMain, !!depMaison, /href="\/table-dune-calme\/"/.test(fD('index.html') || ''), !!fD('table-dune-calme/index.html'), /Sitemap: https:\/\/calme\.fr\/sitemap\.xml/.test(fD('robots.txt') || ''), depMaison && depMaison.files.some((x) => x.file === 'table-dune-calme/img/' + imgsD[0].sha + '.png'), depMaison && depMaison.files.some((x) => /^_c\/vitrine\./.test(x.file)), /"redirects"/.test(fD('vercel.json') || '')],
+    egal([!!depMain, !!depMaison, /href="\/table-dune-calme\/"/.test(fD('index.html') || ''), !!fD('table-dune-calme/index.html'), /Sitemap: https:\/\/calme\.design\/sitemap\.xml/.test(fD('robots.txt') || ''), depMaison && depMaison.files.some((x) => x.file === 'table-dune-calme/img/' + imgsD[0].sha + '.png'), depMaison && depMaison.files.some((x) => /^_c\/vitrine\./.test(x.file)), /"redirects"/.test(fD('vercel.json') || '')],
       [true, true, true, true, true, true, true, false], 'la publication : les boutiques comme avant, et la maison sur son projet, à la racine de son domaine, avec ses photos et son programme');
     await PUB.suivre(db);
-    egal(!!((await PUB.lireEtat(db)).domaines['calme.fr'] || {}).pret_le, true, 'le déploiement du domaine est prêt');
+    egal(!!((await PUB.lireEtat(db)).domaines['calme.design'] || {}).pret_le, true, 'le déploiement du domaine est prêt');
     DOM._fetch = async () => ({ ok: true, text: async () => '<!doctype html><title>Calme</title>' });
     mDx = await db.one('hq_boutiques', { eq: { id: mD.id } });
     egal((await DOM.suivre(db, mDx)).actif, true, 'le domaine répond avec la maison : il est actif');
@@ -6140,8 +6171,34 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await PUB.suivre(db);
     const depMain2 = VC.deploiements.filter((x) => x.projet === 'prj_boutiques').slice(-1)[0];
     const etD = await PUB.lireEtat(db), mainVj = JSON.parse(VC.fichiers.get(depMain2.files.find((x) => x.file === 'vercel.json').sha).toString('utf8'));
-    egal([PUB.url(etD, mDx), PUB.url(etD, pD), (mainVj.redirects || []).some((x) => x.source === '/b/calme/:chemin*' && x.destination === 'https://calme.fr/:chemin*' && x.permanent), (mainVj.redirects || []).some((x) => x.source === '/b/table-dune-calme/:chemin*' && x.destination === 'https://calme.fr/table-dune-calme/:chemin*')],
-      ['https://calme.fr/', 'https://calme.fr/table-dune-calme/', true, true], 'actif : les adresses de la maison et de ses pièces sont sur le domaine, les anciennes y renvoient (301)');
+    egal([PUB.url(etD, mDx), PUB.url(etD, pD), (mainVj.redirects || []).some((x) => x.source === '/b/calme/:chemin*' && x.destination === 'https://calme.design/:chemin*' && x.permanent), (mainVj.redirects || []).some((x) => x.source === '/b/table-dune-calme/:chemin*' && x.destination === 'https://calme.design/table-dune-calme/:chemin*')],
+      ['https://calme.design/', 'https://calme.design/table-dune-calme/', true, true], 'actif : les adresses de la maison et de ses pièces sont sur le domaine, les anciennes y renvoient (301)');
+    // (un nom tapé, un .fr tapé, une extension que personne ne vend ici ; puis un domaine déjà à Louis, pris ailleurs)
+    r = await api('POST', { op: 'domaine_proposer', id: md0.id, nom: 'Ourse' });
+    const pO = r.d.boutique.maison.domaine.propositions;
+    egal([r.code, pO.filter((x) => !x.ailleurs).map((x) => x.domaine).slice(0, 4).join(','), (pO.find((x) => x.ailleurs) || {}).domaine], [200, 'ourse.com,ourse.design,ourse.studio,ourse.house', 'ourse.fr'], 'un nom tapé : ses extensions vendues ici, et son .fr vu à l\'Afnic');
+    r = await api('POST', { op: 'domaine_proposer', id: md0.id, nom: 'calme.fr' });
+    egal([r.code, r.d.boutique.maison.domaine.propositions.map((x) => x.domaine + ':' + x.libre + ':' + !!x.ailleurs).join(',')], [200, 'calme.fr:true:true'], 'un .fr tapé : libre ou non à l\'Afnic, sans bouton d\'achat');
+    egal([(await api('POST', { op: 'domaine_proposer', id: md0.id, nom: 'calme.eu' })).code, (await api('POST', { op: 'domaine_brancher', id: md0.id, domaine: 'pas un domaine' })).code, (await api('POST', { op: 'domaine_brancher', id: md0.id, domaine: 'x.vercel.app' })).code], [400, 400, 400], 'une extension pas vendue ici, un faux domaine, une adresse de Vercel : refusés');
+    VC.aVerifier = ['maison-calme.fr'];
+    const nVD = VC.domaines.length;
+    r = await api('POST', { op: 'domaine_brancher', id: md0.id, domaine: 'https://www.Maison-Calme.fr/' });
+    const dB = r.d.boutique.maison.domaine, pjB = 'prj_' + DOM.nomProjet(md0);
+    egal([r.code, dB.etat, dB.externe, dB.nom, dB.dns.a, dB.dns.cname, dB.dns.verification.map((x) => x.type + ' ' + x.nom).join(','), dB.dns.bon, VC.domaines.slice(nVD).map((x) => x.projet + ' ' + x.name).join(','), VC.achats.length],
+      [200, 'branche', true, 'maison-calme.fr', '76.76.21.21', 'cname.vercel-dns.com', 'TXT _vercel.maison-calme.fr', false, pjB + ' maison-calme.fr,' + pjB + ' www.maison-calme.fr', 1],
+      'un domaine déjà à Louis : rien n\'est acheté, il est posé sur le projet de la maison, avec les réglages DNS lus chez Vercel pour ce projet (et la preuve TXT)');
+    egal([(await api('POST', { op: 'domaine_brancher', id: md0.id, domaine: 'autre.fr' })).code, VC.lectures.some((x) => x === 'maison-calme.fr@' + pjB)], [400, true], 'un seul domaine en route par maison ; la configuration est lue pour le projet');
+    // (Louis a fait les réglages chez son registrar : la preuve est vérifiée, les enregistrements sont bons)
+    VC.configs['maison-calme.fr'] = { misconfigured: false, recommendedIPv4: [{ rank: 1, value: ['76.76.21.21'] }], recommendedCNAME: [{ rank: 1, value: 'cname.vercel-dns.com.' }] };
+    let m0x = await db.one('hq_boutiques', { eq: { id: md0.id } });
+    egal(await DOM.suivre(db, m0x), null, 'relu il y a moins de dix minutes : la tour attend');
+    await db.update('hq_boutiques', { dossier: Object.assign({}, m0x.dossier, { domaine: Object.assign({}, m0x.dossier.domaine, { dns: Object.assign({}, m0x.dossier.domaine.dns, { lu_le: new Date(Date.now() - 11 * 60000).toISOString() }) }) }) }, { eq: { id: md0.id } });
+    m0x = await db.one('hq_boutiques', { eq: { id: md0.id } });
+    await DOM.suivre(db, m0x);
+    m0x = await db.one('hq_boutiques', { eq: { id: md0.id } });
+    const pubB = DOM.publique(m0x);
+    egal([VC.verifies.indexOf('maison-calme.fr') >= 0, pubB.dns.bon, pubB.dns.verification.length, pubB.etat], [true, true, 0, 'branche'], 'dix minutes plus tard : la preuve vérifiée, les réglages bons ; la maison passera dessus dès qu\'elle sera publiée et qu\'il répondra');
+    VC.aVerifier = [];
     // f) Sofia et Jeanne pour la maison : le mot-clé de chaque collection, puis le journal relié aux pièces
     const mS = Object.assign({}, mD, { dossier: { assortiment: { collections: [{ cle: 'tables', nom: 'Tables' }], produits: [{ pid: 'K1', nom_fr: 'Table Dune', collection: 'tables' }], retenus: ['K1'] } } });
     CLAUDE.suite = [(body, outil) => (outil !== 'strategie_seo_maison' ? null : { content: [{ name: outil, input: { principal: { mot_cle: 'Mobilier design', intention: 'commerciale' }, collections: [{ cle: 'tables', mot_cle: 'Table basse travertin', title: 'Table basse travertin | Calme', description: 'Des tables.', h1: 'Tables' }, { cle: 'inventee', mot_cle: 'x', title: 'x', description: 'x', h1: 'x' }], questions: ['Quelle taille ?'], articles: [{ titre: 'Choisir une table basse', mot_cle: 'choisir table basse', angle: 'Les proportions', pieces: ['K1', 'K9'] }] } }] })];
@@ -6186,6 +6243,19 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
     await PUB.publier(db, { raison: 'fin des essais des domaines' });
     egal(VC.deploiements[VC.deploiements.length - 1].projet, 'prj_boutiques', 'la maison archivée, son domaine n\'est plus publié');
+    // h) les prix d'une maison d'architecture : ronds chez Ava, sans centimes sur les pages (le programme de la page aussi)
+    const offreA = (prix) => (body, outil) => (outil !== 'offre' ? null : { content: [{ name: 'offre', input: Object.assign(sortieDe('offre', ''), { prix }) }] });
+    const pieceA = { id: 9901, nom: 'Table Dune', maison_id: 9900, da: { direction: 'architecture' }, produit: { nom_generique: 'Table basse en travertin' }, source: {} };
+    const nA = CLAUDE.appels.length;
+    CLAUDE.suite = [offreA(687.4), offreA(89.6), offreA(39.2)];
+    const oA1 = await AG.offre(db, cL, pieceA, {}), oA2 = await AG.offre(db, cL, pieceA, {});
+    const oA3 = await AG.offre(db, cL, Object.assign({}, pieceA, { maison_id: null, da: { direction: 'galerie' } }), {});
+    CLAUDE.suite = null;
+    egal([oA1.offre.prix, oA2.offre.prix, oA3.offre.prix, /un prix rond, sans centimes/.test(CLAUDE.appels[nA].system), /Les prix finissent par ,90/.test(CLAUDE.appels[nA + 2].system)],
+      [690, 90, 39.9, true, true], 'Ava : une pièce de maison de design a un prix rond (690 €, 90 €), un produit seul garde ses ,90');
+    const { JS: JSA } = require('../lib/comptoir/vitrine/client');
+    egal([/data-prix>690\u00a0€</.test(htPA), /690,00/.test(htPA), /RONDS\?s\.replace/.test(JSA)], [true, false, true],
+      'la page d\'une pièce affiche 690 €, pas 690,00 € ; le programme de la page garde les prix ronds quand on change de lot');
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');

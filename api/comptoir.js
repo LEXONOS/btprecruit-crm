@@ -767,11 +767,12 @@ async function action(req, res, db, e) {
   }
   // Le domaine d'une maison : les propositions (libres, avec leur prix ; rien n'est acheté), puis l'achat sur le clic de
   // Louis, au prix qu'il a vu (Vercel le prend sur la carte du compte)
-  if (op === 'domaine_proposer' || op === 'domaine_acheter') {
+  if (op === 'domaine_proposer' || op === 'domaine_acheter' || op === 'domaine_brancher') {
     const m = await maBoutique(db, c, e.id);
     if (!m) return json(res, 404, { erreur: 'boutique introuvable' });
     const DOM = require('../lib/comptoir/domaines');
-    const r = op === 'domaine_proposer' ? await DOM.proposer(db, c, m) : await DOM.acheter(db, c, m, e);
+    // (proposer : le nom tapé, s'il y en a un ; brancher : un domaine déjà à lui, rien n'est acheté)
+    const r = op === 'domaine_proposer' ? await DOM.proposer(db, c, m, typeof e.nom === 'string' ? e.nom.slice(0, 80) : '') : op === 'domaine_brancher' ? await DOM.brancher(db, c, m, e) : await DOM.acheter(db, c, m, e);
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
     return json(res, 200, { ok: true, domaine: r.domaine || null, attente: !!r.attente, boutique: await vue(db, c, (await maBoutique(db, c, m.id)) || m) });
   }
