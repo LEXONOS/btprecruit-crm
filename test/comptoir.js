@@ -205,6 +205,17 @@ function sortieDe(outil, prompt) {
     { numero: 2, note: 6, force: 'Net et lisible.', probleme: 'Les minuscules sont trop serrées.', verdict: 'a_corriger', corrections: { approche: 0.03 } },
     { numero: 3, note: 7, force: 'Le sceau est juste.', probleme: 'aucun', verdict: 'retenue' }], meilleure: 1, avis: 'Je retiens la piste 1 : elle dit la lecture du soir sans en faire trop.' };
   if (outil === 'vues_3d') return { possible: true, raison: 'Deux photos nettes du produit seul, de face et de trois-quarts.', vues: [{ image: 0, angle: 'face' }, { image: 1, angle: 'trois_quarts' }, { image: 0, angle: 'dos' }, { image: 9, angle: 'droite' }], matiere: 'plastique mat, col flexible en métal' };
+  // Oscar : trois territoires (le deuxième sans idée : le code l'écarte) ; le jury garde le premier et l'aiguise
+  if (outil === 'concept_creatif') return CLAUDE.conceptVide ? { territoires: [] } : { territoires: [
+    { nom: 'Le voisin dort', idee: 'Lire tard sans réveiller personne : la lumière reste sur la page.', insight: 'Il se plaint dès que j\'allume la lumière.', tension: 'Le plafonnier qui réveille toute la chambre', rituel: 'Les vingt minutes de lecture avant de dormir', totem: 'Le cercle de lumière sur la page, filmé du dessus', manifeste: 'La nuit est à deux. La lumière est à toi. Tourne la page.',
+      serie: { nom: 'Chapitre de nuit', format: '15 secondes, une page, un cercle de lumière, quelqu\'un qui dort à côté', episodes: ['Le polar qu\'on ne lâche pas', 'Le bébé qui dort', 'Le train de nuit'] }, offre_signature: 'Le rituel du soir : la lampe et trois marque-pages', coup: 'Un club de lecture de minuit en direct', preuve: 'Faisceau dirigé, trois températures de couleur', difference: 'Les concurrents vendent une lampe, pas la paix du couple', mots: ['page', 'nuit', 'voisin'], jamais: ['révolutionnaire'] },
+    { nom: 'Vide' },
+    { nom: 'La bibliothèque de poche', idee: 'Partout où tu lis, ta lumière te suit, pincée en deux secondes.', insight: 'Je lis dans le train, au lit, dans le bain.', tension: 'Les lieux où il fait toujours trop sombre', rituel: 'La lecture dans les transports', totem: 'La pince sur la couverture du livre', manifeste: 'Un livre. Une pince. Partout.', serie: { nom: 'Où je lis', format: 'Un lieu par vidéo', episodes: ['Le train', 'La tente', 'Le canapé'] }, offre_signature: 'Le duo voyage', coup: 'Des lampes dans des boîtes à livres', preuve: 'Pince de 4 cm, 40 heures', difference: 'Personne ne parle du nomadisme du lecteur' }] };
+  if (outil === 'jury_concept') return CLAUDE.juryMuet ? {} : { notes: [
+    { numero: 1, surprise: 7, verite: 9, difference: 8, contenu: 8, credibilite: 9, simplicite: 9, remarque: 'Une vraie gêne du couple, qui se filme en trois secondes.' },
+    { numero: 2, surprise: 6, verite: 7, difference: 6, contenu: 7, credibilite: 8, simplicite: 8, remarque: 'Juste, mais déjà vu.' }], choisi: 1, avis: 'Le premier part d\'une gêne vécue et se filme sans rien inventer.', faiblesses: ['Le coup de lancement manquait d\'une date'],
+    concept: { nom: 'Le voisin dort', idee: 'Lire tard sans réveiller personne : ta lumière reste sur ta page.', insight: 'Il se plaint dès que j\'allume la lumière.', tension: 'Le plafonnier qui réveille toute la chambre', rituel: 'Les vingt minutes de lecture avant de dormir', totem: 'Le cercle de lumière sur la page, filmé du dessus', manifeste: 'La nuit est à deux. La lumière est à toi. Tourne la page.',
+      serie: { nom: 'Chapitre de nuit', format: '15 secondes, une page, un cercle de lumière', episodes: ['Le polar', 'Le bébé', 'Le train de nuit'] }, offre_signature: 'Le rituel du soir', coup: 'Un club de lecture de minuit en direct, le premier vendredi du mois', preuve: 'Faisceau dirigé, trois températures', difference: 'Les concurrents vendent une lampe, pas la paix du couple', mots: ['page', 'nuit', 'voisin'], jamais: ['révolutionnaire', 'miracle'] } };
   if (outil === 'plan_photo') return JSON.parse(JSON.stringify(CLAUDE.planPhoto || PLAN_PHOTO));
   if (outil === 'controle_photos') {
     // Salomé : le bandeau a changé le produit la première fois (refait, chez Bria) ; la main est notée 6 (la règle la
@@ -1138,7 +1149,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r = await api('POST', { op: 'creer', lien: 'https://fr.aliexpress.com/item/1005001.html', notes: 'Vise les lecteurs du soir, prix autour de 30 €.' });
   egal(r.code, 200, 'boutique créée');
   const id = r.d.boutique.id;
-  egal([r.d.boutique.statut, r.d.boutique.etape, r.d.boutique.chaine.length], ['fabrication', 'produit', 27], 'la chaîne commence par Nils (27 missions affichées, dont les bientôt)');
+  egal([r.d.boutique.statut, r.d.boutique.etape, r.d.boutique.chaine.length], ['fabrication', 'produit', 28], 'la chaîne commence par Nils (28 missions affichées, dont les bientôt et le concept d\'Oscar)');
   const debutAppels = CLAUDE.appels.length;
   // Nils : la page, les photos, la fiche
   r = await api('POST', { op: 'avancer', id });
@@ -1190,10 +1201,21 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const pAva = CLAUDE.appels[CLAUDE.appels.length - 1].prompt;
   vrai(/Grille de la tour/.test(pAva) && /"prix":29\.9/.test(pAva) && /Lecteurs du soir en couple/.test(pAva), 'Ava choisit son prix sur la grille calculée et les études');
   egal([b.offre.prix, b.offre.economie.unite.marge, b.offre.economie.unite.roas_seuil, b.offre.economie.verdict, b.offre.economie.prix_rentable_moyen], [29.9, 21.42, 1.4, 'serre', 31.9], 'l\'économie de l\'offre : marge, ROAS de rentabilité, verdict, prix rentable');
+  // Oscar : trois territoires (un sans idée tombe), le jury note, garde le premier et l'aiguise
+  r = await api('POST', { op: 'avancer', id });
+  b = await db.one('hq_boutiques', { eq: { id } });
+  const kc = b.dossier.concept;
+  const pOscar = CLAUDE.appels[CLAUDE.appels.length - 2], pJury = CLAUDE.appels[CLAUDE.appels.length - 1];
+  egal([b.etape, kc.territoires.map((t) => t.nom), kc.jury.choisi, kc.jury.notes.map((n) => n.score), kc.concept.idee, kc.concept.coup, kc.concept.jamais, kc.jury.faiblesses.length],
+    ['plateforme', ['Le voisin dort', 'La bibliothèque de poche'], 0, [83, 70], 'Lire tard sans réveiller personne : ta lumière reste sur ta page.', 'Un club de lecture de minuit en direct, le premier vendredi du mois', ['révolutionnaire', 'miracle'], 1],
+    'Oscar : deux territoires gardés (un sans idée tombe), le jury note sur six critères (la vérité du client et la crédibilité pèsent plus), garde le premier et l\'aiguise');
+  vrai(pOscar.outil === 'concept_creatif' && /Lecteurs du soir en couple/.test(pOscar.prompt) && /"prix":29\.9/.test(pOscar.prompt) && pJury.outil === 'jury_concept' && /1\. \{"nom":"Le voisin dort"/.test(pJury.prompt) && /Soyez durs/.test(pJury.system),
+    'Oscar part des études et de l\'offre ; le jury relit ses territoires');
   // la marque : Léna, Arthur (noms vérifiés), Salomé, Clémence (deux passages), Élise (trois passages)
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.etape, b.dossier.plateforme.niche.nom, b.dossier.plateforme.archetype], ['naming', 'Les lecteurs du soir', 'soignant'], 'Léna : la plateforme de marque');
+  vrai(/"concept":\{"nom":"Le voisin dort","idee":"Lire tard sans réveiller personne/.test(CLAUDE.appels[CLAUDE.appels.length - 1].prompt), 'Léna construit la plateforme sur le concept d\'Oscar (il est dans les études que tout le monde lit)');
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
   egal([b.marque.nom, b.slug, b.dossier.naming.candidats.length, b.dossier.naming.domaines_verifies], ['Lumo', 'lumo', 3, true], 'Arthur : Lumina écartée (marque proche), Lumo retenu, doublons retirés, domaines vérifiés');
@@ -1418,7 +1440,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // le suivi voit le déploiement prêt
   r = await api('POST', { op: 'avancer', id });
   egal([r.d.boutique.chaine.find((x) => x.id === 'mise_en_ligne').etat, !!r.d.boutique.en_ligne, r.d.boutique.url], ['fait', true, 'https://comptoir-boutiques.vercel.app/b/lumo/'], 'la boutique est en ligne');
-  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'plateforme', 'naming', 'charte', 'pistes_marque', 'critique_marque', 'vues_3d', 'verdict_3d', 'strategie_seo', 'textes', 'guides', 'relecture'], 'dix-huit appels à Claude : un par mission qui écrit ou cherche, deux pour le studio de marque (les pistes, le jugement des planches), deux pour le studio 3D (choisir les photos, contrôler le modèle)');
+  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'concept_creatif', 'jury_concept', 'plateforme', 'naming', 'charte', 'pistes_marque', 'critique_marque', 'vues_3d', 'verdict_3d', 'strategie_seo', 'textes', 'guides', 'relecture'], 'vingt appels à Claude : un par mission qui écrit ou cherche, deux pour le concept (les idées d\'Oscar, le jury), deux pour le studio de marque (les pistes, le jugement des planches), deux pour le studio 3D (choisir les photos, contrôler le modèle)');
   vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.filter((x) => !x.bientot && !x.apres && ['mise_en_ligne', 'audit', 'photos'].indexOf(x.id) < 0).every((x) => x.cout > 0) && r.d.boutique.chaine.find((x) => x.id === 'photos').cout === 0, 'le coût de chaque mission est noté (le studio photo, qui attend le clic de Louis, n\'a rien coûté)');
   // la croissance, une fois en ligne : Max (Google Ads), Zoé (Meta et TikTok), Margaux (le rapport)
   egal(r.d.boutique.prochaine, 'pub_google', 'la boutique en ligne passe à la croissance');
@@ -4412,7 +4434,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await RX.tick(db, Date.now() + 120000, urlDe); await RX.tick(db, Date.now() + 120000, urlDe);
     UPX.refus = null;
     pp = (await etatR()).posts.find((x) => x.id === p2.id);
-    egal([pp.etat, /compte TikTok est privé/.test(pp.erreur), UPX.envois.length, r.d.boutique.chaine.length], ['erreur', true, 2, 27], 'un refus net d\'upload-post : la publication s\'arrête, la raison est dite en clair, rien ne repart tout seul');
+    egal([pp.etat, /compte TikTok est privé/.test(pp.erreur), UPX.envois.length, r.d.boutique.chaine.length], ['erreur', true, 2, 28], 'un refus net d\'upload-post : la publication s\'arrête, la raison est dite en clair, rien ne repart tout seul');
     egal([(await require('../lib/comptoir/ville').etat(db)).agents.find((a) => a.name === 'Yann').status, (await api('GET', { op: 'boutique', id })).d.boutique.chaine.find((x) => x.id === 'reseaux').etat], ['error', 'erreur'], 'la ville et la chaîne montrent la publication ratée');
     // une panne de réseau pendant l'envoi : on ne sait pas si upload-post l'a reçu. La tour vérifie, puis renvoie avec la même pub.
     r = await api('POST', { op: 'reseaux_programmer', id, posts: [{ cle: serie + '-2', maintenant: true, reseaux: ['youtube'] }] });
@@ -4739,10 +4761,11 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal([cpt.vues, cpt['src:google'], cpt['src:tiktok_ads'], cpt.paniers, cpt['page:accueil']], [2, 1, 1, 1, 1], 'vues, sources, paniers, par jour');
   vrai(!JSON.stringify(db.tables.hq_comptoir_stats).match(/91\.1\.1/), 'aucune adresse gardée dans les compteurs');
 
-  /* 8 ter. la ville de la tour : le Comptoir a son bâtiment et ses vingt-quatre agents */
+  /* 8 ter. la ville de la tour : le Comptoir a son bâtiment et ses vingt-sept agents */
   const VI = require('../lib/comptoir/ville');
   const vi = await VI.etat(db);
-  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name)], ['comptoir', 25, []], 'le Comptoir dans la ville : 25 agents, tous au travail (plus aucun fantôme)');
+  egal([vi.company.id, vi.agents.length, vi.agents.filter((a) => a.kind === 'attente').map((a) => a.name), vi.agents.find((a) => a.id === 'cpt_oscar').parent_id, vi.agents.find((a) => a.id === 'cpt_jade').parent_id], ['comptoir', 27, [], 'cpt_lena', 'cpt_margaux'],
+    'le Comptoir dans la ville : 27 agents, tous au travail (Oscar, le directeur de création, avec la marque ; Jade, les niches cachées, avec la chasse)');
   egal([vi.resume.en_ligne, vi.agents.find((a) => a.id === 'cpt_margaux').parent_id, vi.agents.find((a) => a.id === 'cpt_basile').parent_id], [1, 'pdg', 'cpt_sofia'], 'les chiffres réels, la hiérarchie par pôle');
   b = await db.one('hq_boutiques', { eq: { id } });
   b.chaine.pub_social = { etat: 'en_cours', depuis: new Date().toISOString() };
@@ -5931,6 +5954,67 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     r = await api('POST', { op: 'recherche_cj', nom: 'Onzième produit', image: 'https://ae01.alicdn.com/kf/onze.jpg' });
     egal([r.code, /Déjà 10 recherches/.test(r.d.erreur), CJX.sourcing.length], [400, true, 2], 'dix recherches par jour au plus (CJ les limite selon le niveau du compte)');
     await db.update('hq_createurs', { reglages: cL0.reglages }, { eq: { id: louis.id } });
+  }
+
+
+  /* 19. Le concept d'Oscar sur une boutique déjà en ligne (née avant lui), et le bureau des tendances : trois cellules
+     (la demande qui existe, les niches cachées, la demande à créer), le même calcul derrière. */
+  {
+    const lum = await db.one('hq_boutiques', { eq: { slug: 'lumo', createur_id: louis.id } });
+    const sauve = { chaine: JSON.parse(JSON.stringify(lum.chaine || {})), dossier: JSON.parse(JSON.stringify(lum.dossier || {})), statut: lum.statut, contenu: JSON.parse(JSON.stringify(lum.contenu || {})) };
+    // (une boutique née avant Oscar : pas de concept, en ligne)
+    const ch0 = Object.assign({}, lum.chaine); delete ch0.concept;
+    const d0 = Object.assign({}, lum.dossier); delete d0.concept;
+    await db.update('hq_boutiques', { chaine: ch0, dossier: d0, statut: 'en_ligne' }, { eq: { id: lum.id } });
+    r = await api('GET', { op: 'boutique', id: lum.id });
+    egal([r.d.boutique.chaine.find((x) => x.id === 'concept').etat, r.d.boutique.prochaine, r.d.boutique.concept_devis > 0], ['attente', null, true], 'en ligne, la chaîne ne revient pas d\'elle-même au concept (rien ne se dépense sans Louis)');
+    const appelsC = CLAUDE.appels.length;
+    r = await api('POST', { op: 'concept_refaire', id: lum.id });
+    egal([r.code, r.d.boutique.prochaine, r.d.boutique.statut], [200, 'concept', 'en_ligne'], 'sur son clic : le concept se fait seul, la boutique reste en ligne');
+    egal((await api('POST', { op: 'concept_refaire', id: lum.id })).code, 409, 'pas deux fois');
+    for (let k = 0; k < 3 && ((await db.one('hq_boutiques', { eq: { id: lum.id } })).chaine.concept || {}).etat !== 'fait'; k++) await api('POST', { op: 'avancer', id: lum.id });
+    const bC = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    egal([bC.chaine.concept.etat, bC.dossier.concept.concept.nom, bC.statut, JSON.stringify(bC.contenu) === JSON.stringify(sauve.contenu), CLAUDE.appels.slice(appelsC).map((x) => x.outil)],
+      ['fait', 'Le voisin dort', 'en_ligne', true, ['concept_creatif', 'jury_concept']], 'le concept est fait, rien d\'autre n\'a bougé (ses textes resteront jusqu\'à ce qu\'il les refasse)');
+    vrai(/"concept":\{"idee":"Lire tard sans réveiller personne/.test(require('../lib/comptoir/equipe/commun').marque(bC)), 'les agents qui écrivent pour la marque lisent le concept (les textes, les photos, les pubs)');
+    // un jury qui ne répond rien : le meilleur territoire d'Oscar reste, sans être aiguisé ; une réponse vide n'est pas gardée
+    CLAUDE.juryMuet = true;
+    const CO = require('../lib/comptoir/equipe/concept');
+    const cL = await db.one('hq_createurs', { eq: { id: louis.id } });
+    let rc = await CO.concevoir(db, cL, bC);
+    egal([rc.dossier.concept.nom, rc.dossier.jury.notes.map((n) => n.score)], ['Le voisin dort', [50, 50]], 'sans jury, le premier territoire d\'Oscar reste (notes neutres)');
+    CLAUDE.juryMuet = false; CLAUDE.conceptVide = true;
+    rc = await CO.concevoir(db, cL, bC);
+    CLAUDE.conceptVide = false;
+    egal(rc.dossier, null, 'Oscar sans idée : rien n\'est gardé (la mission revient vide)');
+    await db.update('hq_boutiques', sauve, { eq: { id: lum.id } });
+  }
+  {
+    // le bureau des tendances : Jade cherche des niches cachées (une communauté, ses lieux, ce qui lui manque), Oscar des
+    // produits dont une idée crée la demande ; leurs trouvailles passent à l'équipe comme celles d'Inès
+    const RD = require('../lib/comptoir/radar');
+    r = await api('POST', { op: 'radar', theme: 'métiers de nuit', cellule: 'niches' });
+    egal([r.code, r.d.idee.demande.cellule], [200, 'niches'], 'Jade reçoit la demande');
+    CLAUDE.suite = [(body, outil) => (outil !== 'radar' ? null : { content: [{ name: 'radar', input: Object.assign(sortieDe('radar', ''), { produits: sortieDe('radar', '').produits.map((p, k) => Object.assign({}, p, k === 0 ? { communaute: { nom: 'Les infirmières de nuit', lieux: ['Groupe Facebook Infirmières de nuit (40 000 membres)', 'r/infirmiers'], taille: 'Environ 150 000 en France (DREES 2025)', manque: 'Une lumière qui n\'aveugle pas le patient' } } : {})) }) }] })];
+    r = await api('POST', { op: 'radar_avancer', idee: r.d.idee.id });
+    CLAUDE.suite = null;
+    const pj = r.d.idee.resultat.produits.find((p) => p.communaute);
+    const sysJ = CLAUDE.appels.filter((x) => x.outil === 'radar').slice(-1)[0].system;
+    egal([r.d.idee.statut, !!pj, pj && pj.communaute.nom, pj && pj.cellule, /Tu es Jade, chasseuse de niches cachées/.test(sysJ), /les avis 1 à 3 étoiles|avis 1 à 3 étoiles/.test(sysJ)],
+      ['fait', true, 'Les infirmières de nuit', 'niches', true, true], 'Jade : une communauté que personne ne sert bien, ses lieux, ce qui lui manque, chiffrée comme les autres');
+    const idx = r.d.idee.resultat.produits.indexOf(pj);
+    const rl = await api('POST', { op: 'radar_lancer', idee: r.d.idee.id, index: idx });
+    const bj = await db.one('hq_boutiques', { eq: { id: rl.d.boutique.id } });
+    egal([bj.source.radar.cellule, bj.source.radar.communaute.nom, /Produit repéré par Jade \(niches cachées\)/.test(bj.source.notes), /Communauté : Les infirmières de nuit/.test(bj.source.notes), /"communaute":\{"nom":"Les infirmières de nuit"/.test(require('../lib/comptoir/equipe/commun').etudes(bj))],
+      ['niches', 'Les infirmières de nuit', true, true, true], 'lancée, la boutique emporte la communauté : toute l\'équipe la lit (Oscar le premier)');
+    await api('POST', { op: 'archiver', id: bj.id });
+    r = await api('POST', { op: 'radar', theme: '', cellule: 'creer' });
+    CLAUDE.suite = [(body, outil) => (outil !== 'radar' ? null : { content: [{ name: 'radar', input: Object.assign(sortieDe('radar', ''), { produits: sortieDe('radar', '').produits.map((p, k) => Object.assign({}, p, k === 0 ? { concept: { idee: 'La lampe du dernier chapitre', serie: 'Chaque soir, la dernière page d\'un livre', coup: 'Un marathon de lecture de nuit en direct' } } : {})) }) }] })];
+    r = await api('POST', { op: 'radar_avancer', idee: r.d.idee.id });
+    CLAUDE.suite = null;
+    const po = r.d.idee.resultat.produits.find((p) => p.concept);
+    egal([!!po, po && po.concept.idee, /Tu es Oscar, directeur de création/.test(CLAUDE.appels.filter((x) => x.outil === 'radar').slice(-1)[0].system), RD.demandePropre({ cellule: 'autre' }).cellule],
+      [true, 'La lampe du dernier chapitre', true, 'demande'], 'Oscar : des produits dont une idée crée l\'envie, avec la série et le coup ; une cellule inconnue revient à Inès');
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');

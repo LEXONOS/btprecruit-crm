@@ -162,7 +162,7 @@ async function vue(db, c, b) {
   const out = K.publique(b, {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b), relations: K.estMaison(b) ? null : await REL.vueBoutique(db, c, b, vendeur) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
-    reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
+    reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null, concept_devis: CH.devisReprise(c, ['concept']),
     // les photos gardées que Nils n'a jamais regardées (elles peuvent porter du texte), et ce que les relire coûte
     photos_non_vues: (function () { const n = K.photosNonVues(b).length; return n ? { n, devis: CH.devisPhotos(c, n) } : null; })(),
     import: (b.source || {}).import ? TF.diffDe(b) : null,
@@ -1323,6 +1323,12 @@ async function action(req, res, db, e) {
   }
   // refaire la marque seule : trois nouvelles pistes et leurs planches, au prix affiché sur le bouton (la boutique reste
   // telle qu'elle est jusqu'à ce que Louis choisisse une des nouvelles pistes)
+  // le concept d'Oscar, cherché (ou cherché à nouveau) seul : la boutique reste telle qu'elle est ; ses textes, photos et
+  // pubs s'en serviront quand Louis les refera
+  if (op === 'concept_refaire') {
+    try { b = await CH.refaireSeule(db, b, 'concept'); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+    return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
+  }
   if (op === 'marque_refaire') {
     try { b = await CH.refaireSeule(db, b, 'logo'); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });

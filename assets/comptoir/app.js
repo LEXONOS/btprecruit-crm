@@ -140,7 +140,7 @@
     return '<a class="marque" href="#/" aria-label="Le Comptoir, accueil"><span class="logo-signe" aria-hidden="true"></span><span>Le Comptoir</span></a>' +
       '<nav class="menu" aria-label="Sections">' + lien('accueil', '#/', 'accueil', 'Accueil') +
       '<p class="menu-titre">Vendre</p>' + lien('catalogue', '#/catalogue', 'catalogue', 'Catalogue', d.moi.selection ? '<span class="compte discret" title="Produits gardés dans ta sélection">' + d.moi.selection + '</span>' : '') +
-      lien('sites', '#/sites', 'sites', 'Sites', d.boutiques.length ? '<span class="compte discret">' + d.boutiques.length + '</span>' : '') + lien('radar', '#/radar', 'radar', 'Radar') +
+      lien('sites', '#/sites', 'sites', 'Sites', d.boutiques.length ? '<span class="compte discret">' + d.boutiques.length + '</span>' : '') + lien('radar', '#/radar', 'radar', 'Tendances') +
       '<p class="menu-titre">Suivre</p>' + lien('commandes', '#/commandes', 'commandes', 'Commandes', nb(c.a_preparer, '', 'Commandes à préparer') + nb(c.retractations, 'rouge', 'Rétractations à traiter')) +
       lien('messages', '#/messages', 'messages', 'Service client', nb(c.messages, '', 'Messages à traiter')) + lien('pilotage', '#/pilotage', 'chiffres', 'Chiffres') + '</nav>' +
       '<div class="rail-bas">' + lien('reglages', '#/reglages', 'reglages', 'Réglages', nb(reste, 'rouge', reste > 1 ? reste + ' points à régler avant de vendre' : 'Un point à régler avant de vendre')) +
@@ -1922,7 +1922,7 @@
     const titre = b.arretee ? 'La chaîne est arrêtée' : b.en_panne ? (b.en_panne > 1 ? b.en_panne + ' services en panne' : 'Un service en panne') : 'La chaîne tourne';
     return '<span class="pouls-point ' + etat + '" aria-hidden="true"></span><span class="pouls-texte"><strong>' + titre + '</strong><small>' + (b.age_min < 1 ? 'à l\'instant' : 'il y a ' + b.age_min + ' min') + ', ' + b.services + ' services</small></span>';
   }
-  const TITRES = { accueil: ['Accueil', ''], catalogue: ['Catalogue', 'Les produits que tu peux vendre'], sites: ['Sites', 'Tes boutiques en ligne'], radar: ['Radar', 'Les idées d\'Inès'], commandes: ['Commandes', ''], messages: ['Service client', ''], pilotage: ['Chiffres', ''], reglages: ['Réglages', ''], boutiques: ['Sites', ''] };
+  const TITRES = { accueil: ['Accueil', ''], catalogue: ['Catalogue', 'Les produits que tu peux vendre'], sites: ['Sites', 'Tes boutiques en ligne'], radar: ['Tendances', 'Inès, Jade et Oscar cherchent tes prochains produits'], commandes: ['Commandes', ''], messages: ['Service client', ''], pilotage: ['Chiffres', ''], reglages: ['Réglages', ''], boutiques: ['Sites', ''] };
   function majTitre() {
     const z = $('#barre-titre');
     if (!z) return;
@@ -2879,7 +2879,7 @@
     if (act === 'fermer-dossier') { fermerDossier(); return; }
     if (act === 'imprimer-dossier') { const f = $('.dossier-voile iframe'); if (f && f.contentWindow) f.contentWindow.print(); return; }
     if (act === 'copier') { try { await navigator.clipboard.writeText(a.dataset.texte); toast('Copié', 'ok'); } catch (x) { toast('Copie impossible : sélectionne le texte.', 'ko'); } return; }
-    if (act === 'radar-lancer' || act === 'radar-relancer' || act === 'radar-supprimer') return actionRadar(act, a);
+    if (act === 'radar-lancer' || act === 'radar-relancer' || act === 'radar-supprimer' || act === 'radar-cj') return actionRadar(act, a);
     const b = S.b;
     if (!b) return;
     try {
@@ -2998,6 +2998,12 @@
         const r = await agir('decor_lancer', { id: b.id, saison: a.dataset.saison });
         appliquer(r.boutique); toast(r.note || 'Iris prépare le décor', 'ok'); if (!r.note) demarrerSuivi(); return;
       }
+      if (act === 'concept-refaire') {
+        if (!(await confirmer('Chercher le concept ?', 'Oscar imagine trois grandes idées pour la marque, un jury les note sur six critères et aiguise la meilleure. Environ ' + dollars(b.concept_devis || 0.3) + ' sur ta clé Claude. La boutique ne change pas : ses textes, photos et pubs s\'en serviront quand tu les referas.', 'Chercher'))) return;
+        a.disabled = true;
+        const r = await agir('concept_refaire', { id: b.id });
+        appliquer(r.boutique); demarrerSuivi(); toast('Oscar cherche la grande idée', 'ok'); return;
+      }
       if (act === 'modele3d-retoucher') {
         const px = (((b.modele3d || {}).prix_retouche) || 0.3) + 0.05;
         if (!(await confirmer('Repeindre le modèle 3D ?', 'Élise repeint le modèle d\'après la vraie photo : environ ' + dollars(px) + ' sur ton budget IA du jour, puis l\'usine refait les rendus (gratuit) et le contrôle recommence. Fidèle, ses vidéos vont sur la fiche ; sinon rien ne change sur la boutique.', 'Repeindre'))) return;
@@ -3073,7 +3079,7 @@
   window.addEventListener('beforeunload', (e) => { if (S.sale || S.creation) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ── le dossier de la marque : tout ce que l'équipe a produit ── */
-  const PARTIES = [['fournisseurs', 'Fournisseurs', 'sami'], ['marche', 'Marché et niche', 'camille'], ['concurrents', 'Veille', 'victor'], ['analyse', 'Concurrence', 'victor'], ['voix_client', 'Voix du client', 'chloe'], ['plateforme', 'Plateforme', 'lena'], ['naming', 'Nom et voix', 'arthur'], ['charte', 'Charte', 'salome'], ['mots_cles', 'SEO', 'sofia'], ['audit', 'Audit SEO', 'hugo'], ['pub_google', 'Google Ads', 'max'], ['pub_social', 'Meta et TikTok', 'zoe'], ['rapport', 'Rapport', 'margaux']];
+  const PARTIES = [['fournisseurs', 'Fournisseurs', 'sami'], ['marche', 'Marché et niche', 'camille'], ['concurrents', 'Veille', 'victor'], ['analyse', 'Concurrence', 'victor'], ['voix_client', 'Voix du client', 'chloe'], ['concept', 'Le concept', 'oscar'], ['plateforme', 'Plateforme', 'lena'], ['naming', 'Nom et voix', 'arthur'], ['charte', 'Charte', 'salome'], ['mots_cles', 'SEO', 'sofia'], ['audit', 'Audit SEO', 'hugo'], ['pub_google', 'Google Ads', 'max'], ['pub_social', 'Meta et TikTok', 'zoe'], ['rapport', 'Rapport', 'margaux']];
   function panneauDossier(b) {
     const d = b.dossier || {}, e = (b.offre || {}).economie, r = d.rapport || {};
     const faites = PARTIES.filter(([k]) => d[k]);
@@ -3134,11 +3140,42 @@
     return '';
   }
 
+  /* ── le concept d'Oscar : la grande idée, ce qui la fait vivre, et le jugement du jury ── */
+  const CRITERES_CONCEPT = { surprise: 'Surprise', verite: 'Vérité du client', difference: 'Différence', contenu: 'Contenu', credibilite: 'Crédibilité', simplicite: 'Simplicité' };
+  function blocConcept(b) {
+    const k = (b.dossier || {}).concept, m = (b.chaine || []).find((x) => x.id === 'concept') || {};
+    const enCours = m.etat === 'en_cours' || (m.reprise && m.etat !== 'fait');
+    if (!k || !k.concept) {
+      if (enCours) return '<div class="concept concept-vide"><p class="surtitre">Le concept</p><p><span class="pulse" aria-hidden="true"></span> Oscar cherche la grande idée de la marque ; le jury la note ensuite.</p></div>';
+      if (b.statut !== 'en_ligne') return '';
+      return '<div class="concept concept-vide"><p class="surtitre">Le concept</p><p>Cette marque est née avant Oscar : elle n\'a pas encore sa grande idée. Il en imagine trois (la vérité du client, le rituel, le signe qui revient, la série de contenus, l\'offre qui porte un nom, le coup de lancement), le jury les note et aiguise la meilleure. Les textes, les photos, les pubs et les réseaux que tu referas s\'en serviront.</p>' +
+        '<div class="video-actions"><button type="button" class="btn" data-action="concept-refaire">Trouver le concept (environ ' + dollars(b.concept_devis || 0.3) + ')</button></div></div>';
+    }
+    const c = k.concept, j = k.jury || {}, n = (j.notes || [])[j.choisi] || {};
+    const ligne = (titre, txt) => (txt ? '<div><dt>' + titre + '</dt><dd>' + esc(txt) + '</dd></div>' : '');
+    const se = c.serie || {};
+    let h = '<div class="concept"><p class="surtitre">Le concept' + (n.score ? ' <span class="pill vert">' + n.score + '/100 au jury</span>' : '') + '</p><p class="grand-texte">' + esc(c.nom) + '</p><p class="concept-idee">' + esc(c.idee) + '</p>' +
+      (c.manifeste ? '<blockquote class="concept-manifeste">' + esc(c.manifeste) + '</blockquote>' : '') +
+      '<dl class="concept-grille">' + ligne('La vérité du client', c.insight) + ligne('Contre', c.tension) + ligne('Le rituel', c.rituel) + ligne('Le signe qui revient', c.totem) +
+      (se.nom ? '<div><dt>La série</dt><dd><strong>' + esc(se.nom) + '</strong> : ' + esc(se.format || '') + ((se.episodes || []).length ? '<ul>' + se.episodes.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</dd></div>' : '') +
+      ligne('L\'offre qui porte un nom', c.offre_signature) + ligne('Le coup de lancement', c.coup) + ligne('La preuve', c.preuve) + ligne('Ce que personne d\'autre ne peut dire', c.difference) + ligne('Toute la collection', c.collection) + '</dl>' +
+      ((c.mots || []).length ? '<p class="petit"><strong>Nos mots :</strong> ' + c.mots.map(esc).join(', ') + ((c.jamais || []).length ? ' · <strong>jamais :</strong> ' + c.jamais.map(esc).join(', ') : '') + '</p>' : '') +
+      (j.avis ? '<div class="note-margaux"><strong>Le jury</strong><p>' + esc(j.avis) + '</p>' + ((j.faiblesses || []).length ? '<p class="petit doux">Aiguisé : ' + j.faiblesses.map(esc).join(' ; ') + '</p>' : '') + '</div>' : '');
+    if ((k.territoires || []).length > 1) {
+      h += '<details class="concept-autres"><summary class="petit">Les trois idées d\'Oscar et leurs notes</summary><ol>' + k.territoires.map((t, i) => {
+        const nt = (j.notes || [])[i] || {};
+        return '<li' + (i === j.choisi ? ' class="choisi"' : '') + '><strong>' + esc(t.nom) + '</strong>' + (nt.score ? ' <span class="mono">' + nt.score + '/100</span>' : '') + '<p>' + esc(t.idee) + '</p>' +
+          '<p class="petit doux">' + Object.keys(CRITERES_CONCEPT).map((cr) => CRITERES_CONCEPT[cr] + ' ' + (nt[cr] || '?')).join(' · ') + (nt.remarque ? '. ' + esc(nt.remarque) : '') + '</p></li>';
+      }).join('') + '</ol></details>';
+    }
+    if (!enCours && b.statut === 'en_ligne') h += '<div class="video-actions"><button type="button" class="btn fantome petit" data-action="concept-refaire">Chercher un autre concept (environ ' + dollars(b.concept_devis || 0.3) + ')</button></div>';
+    return h + '</div>';
+  }
   /* ── la marque : le logo choisi, le nom, la plateforme, la palette ── */
   function panneauMarque(b) {
     const d = b.dossier || {}, id = b.identite || {}, lg = id.logos || [], n = d.naming, p = d.plateforme, ch = d.charte, L = b.liens || {};
-    if (!p && !n && !lg.length) return attenteEquipe('Léna, Arthur, Salomé, Clémence et Élise construisent la marque après les études et l\'offre.');
-    let h = '<div class="formulaire">';
+    if (!p && !n && !lg.length && !d.concept) return attenteEquipe('Oscar, Léna, Arthur, Salomé, Clémence et Élise construisent la marque après les études et l\'offre.');
+    let h = '<div class="formulaire">' + blocConcept(b);
     if (p) h += '<div class="plateforme"><p class="surtitre">La niche</p><p class="grand-texte">' + esc((p.niche || {}).nom || '') + '</p><p>' + esc(p.promesse || '') + '</p><p class="petit doux">Contre : ' + esc((p.niche || {}).ennemi || '') + ' · Archétype : ' + esc(p.archetype || '') + ' · ' + esc((p.personnalite || []).join(', ')) + '</p></div>';
     if (lg.length && Number(id.version) === 2) h += pistesMarque(b);
     else if (lg.length) {
@@ -3652,11 +3689,18 @@
   }
 
   /* ── le radar d'Inès : les produits qui se vendent, avec leurs chiffres ── */
+  // le bureau des tendances : trois cellules, le même calcul derrière
+  const RADAR_CELLULES = [
+    ['demande', 'La demande qui existe', 'Inès', 'Ce qui se vend et monte en ce moment : TikTok, Amazon, AliExpress, Google.'],
+    ['niches', 'Les niches cachées', 'Jade', 'Des communautés passionnées que personne ne sert bien : un métier, une passion, une situation de vie.'],
+    ['creer', 'La demande à créer', 'Oscar', 'Des produits dont l\'envie naît d\'une idée : un effet qui se voit, un rituel nouveau, un usage détourné.']
+  ];
   function vueRadar() {
     const m = S.d.moi;
-    return '<div class="page radar"><div class="page-tete"><h1>Le radar</h1><p class="doux">Inès cherche ce qui se vend et monte en ce moment (TikTok, Amazon, AliExpress, Google), construit une niche autour de chaque produit, et la tour calcule tout : coût rendu en France, marge, coût par vente maximum, ROAS de rentabilité, score sur 100.' + (m.cj ? ' Avec ta clé CJ, les trois meilleurs ont leur vrai prix fournisseur.' : ' <a href="#/reglages">Branche CJ</a> pour avoir les vrais prix fournisseur.') + (m.pouls ? ' Le pouls est branché : chaque produit est mesuré sur les 30 derniers jours (TikTok, pubs Meta, TikTok Shop).' : ' <a href="#/reglages">Branche le pouls</a> pour mesurer chaque produit sur les 30 derniers jours au lieu de l\'estimer.') + '</p></div>' +
-      '<form data-form="radar" class="carte-blanche formulaire radar-form"><div class="grille-3"><label class="champ"><span>Un thème (ou rien)</span><input name="theme" maxlength="200" placeholder="ex. sommeil, cuisine, animaux, sport à la maison"></label><label class="champ"><span>Prix de vente visé</span><div class="grille-2"><div class="avec-unite"><input name="prix_min" type="number" min="0" max="1000" placeholder="20"><span>€</span></div><div class="avec-unite"><input name="prix_max" type="number" min="0" max="2000" placeholder="60"><span>€</span></div></div></label><label class="champ"><span>Budget de pub</span><div class="avec-unite"><input name="budget" type="number" min="0" max="10000" value="20"><span>€ / jour</span></div></label></div>' +
-      '<label class="champ"><span>À éviter</span><input name="exclure" maxlength="300" placeholder="ex. électronique, tailles, produits de beauté"></label><button class="btn noir" type="submit">Lancer Inès</button></form><div id="idees"><div class="chargement">Chargement…</div></div></div>';
+    return '<div class="page radar"><div class="page-tete"><h1>Le bureau des tendances</h1><p class="doux">Trois cellules cherchent des produits, chacune à sa façon, et construisent une niche autour de chacun ; la tour calcule tout : coût rendu en France, marge, coût par vente maximum, ROAS de rentabilité, score sur 100.' + (m.cj ? ' Avec ta clé CJ, les trois meilleurs ont leur vrai prix fournisseur.' : ' <a href="#/reglages">Branche CJ</a> pour avoir les vrais prix fournisseur.') + (m.pouls ? ' Le pouls est branché : chaque produit est mesuré sur les 30 derniers jours (TikTok, pubs Meta, TikTok Shop).' : ' <a href="#/reglages">Branche le pouls</a> pour mesurer chaque produit sur les 30 derniers jours au lieu de l\'estimer.') + '</p></div>' +
+      '<form data-form="radar" class="carte-blanche formulaire radar-form">' + '<fieldset class="radar-cellules"><legend class="sr">Qui cherche</legend>' + RADAR_CELLULES.map(([cle, nom, qui, txt], k) => '<label class="radar-cellule"><input type="radio" name="cellule" value="' + cle + '"' + (k === 0 ? ' checked' : '') + '><span><strong>' + nom + '</strong><small>' + qui + '</small><span class="petit doux">' + txt + '</span></span></label>').join('') + '</fieldset>' +
+      '<div class="grille-3"><label class="champ"><span>Un thème (ou rien)</span><input name="theme" maxlength="200" placeholder="ex. sommeil, cuisine, animaux, sport à la maison"></label><label class="champ"><span>Prix de vente visé</span><div class="grille-2"><div class="avec-unite"><input name="prix_min" type="number" min="0" max="1000" placeholder="20"><span>€</span></div><div class="avec-unite"><input name="prix_max" type="number" min="0" max="2000" placeholder="60"><span>€</span></div></div></label><label class="champ"><span>Budget de pub</span><div class="avec-unite"><input name="budget" type="number" min="0" max="10000" value="20"><span>€ / jour</span></div></label></div>' +
+      '<label class="champ"><span>À éviter</span><input name="exclure" maxlength="300" placeholder="ex. électronique, tailles, produits de beauté"></label><button class="btn noir" type="submit">Lancer la recherche</button></form><div id="idees"><div class="chargement">Chargement…</div></div></div>';
   }
   async function chargerRadar() {
     try { S.radar = (await lire('radar')).idees; } catch (x) { S.radar = []; toast(x.message, 'ko'); }
@@ -3691,6 +3735,8 @@
     const V = { rentable: 'vert', serre: 'jaune', difficile: 'rouge', perte: 'rouge' }[p.economie.verdict] || '';
     return '<article class="produit-radar"><div class="pr-tete"><div class="pr-score" style="--s:' + p.score.total + '"><strong>' + p.score.total + '</strong><small>/100</small></div><div><h3>' + esc(p.nom) + '</h3><p class="petit"><strong>Niche :</strong> ' + esc(p.niche) + '</p></div></div>' +
       '<p>' + esc(p.probleme || p.description || '') + '</p>' + ((p.pourquoi || []).length ? '<ul class="petit">' + p.pourquoi.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+      (p.communaute ? '<div class="pr-cellule"><p class="petit"><strong>La communauté :</strong> ' + esc(p.communaute.nom) + (p.communaute.taille ? ' (' + esc(p.communaute.taille) + ')' : '') + '</p>' + (p.communaute.manque ? '<p class="petit"><strong>Ce qui lui manque :</strong> ' + esc(p.communaute.manque) + '</p>' : '') + ((p.communaute.lieux || []).length ? '<p class="petit doux">Où elle se retrouve : ' + p.communaute.lieux.map(esc).join(' ; ') + '</p>' : '') + '</div>' : '') +
+      (p.concept ? '<div class="pr-cellule"><p class="petit"><strong>L\'idée qui crée la demande :</strong> ' + esc(p.concept.idee) + '</p>' + (p.concept.serie ? '<p class="petit"><strong>La série :</strong> ' + esc(p.concept.serie) + '</p>' : '') + (p.concept.coup ? '<p class="petit"><strong>Le coup :</strong> ' + esc(p.concept.coup) + '</p>' : '') + '</div>' : '') +
       '<div class="pr-chiffres"><div><span>Prix conseillé</span><strong class="mono">' + eur(u.prix) + '</strong></div><div><span>Coût rendu' + (p.prix_verifie ? ' (CJ)' : '') + '</span><strong class="mono">' + eur(u.cout_rendu.total) + '</strong></div><div><span>Marge</span><strong class="mono">' + eur(u.marge) + '</strong></div><div><span>ROAS seuil</span><strong class="mono">' + (u.roas_seuil ? String(u.roas_seuil).replace('.', ',') : 'perte') + '</strong></div></div>' +
       '<p class="petit"><span class="pill ' + V + '">' + esc({ rentable: 'rentable', serre: 'serré', difficile: 'difficile', perte: 'perte' }[p.economie.verdict] || '') + '</span> Avec une pub moyenne (' + eur(sc[1].cpa) + ' par vente), il reste ' + eur(sc[1].benefice_vente) + ' par vente' + (p.economie.prix_rentable_moyen && p.economie.prix_rentable_moyen > u.prix ? ' ; rentable dès ' + eur(p.economie.prix_rentable_moyen) : '') + '.</p>' +
       blocPouls(p) +
@@ -3706,11 +3752,12 @@
     const z = $('#idees');
     if (!z) return;
     const l = S.radar || [];
-    if (!l.length) { z.innerHTML = '<div class="vide"><p>Lance une première recherche : Inès revient avec huit à dix produits chiffrés.</p></div>'; return; }
+    if (!l.length) { z.innerHTML = '<div class="vide"><p>Lance une première recherche : la cellule choisie revient avec huit à dix produits chiffrés.</p></div>'; return; }
     z.innerHTML = l.map((i) => {
       const d = i.demande || {}, r = i.resultat || {};
-      const tete = '<div class="idee-tete"><div><strong>' + esc(d.theme || 'Recherche libre') + '</strong><span class="doux petit"> · ' + esc(quand(i.created_at)) + (d.prix_min || d.prix_max ? ' · ' + (d.prix_min || 0) + ' à ' + (d.prix_max || '…') + ' €' : '') + (i.cout_usd ? ' · IA ' + usd(i.cout_usd) : '') + '</span></div><button type="button" class="mini" data-action="radar-supprimer" data-idee="' + i.id + '">Retirer</button></div>';
-      if (i.statut === 'attente' || i.statut === 'en_cours') return '<section class="idee carte-blanche">' + tete + '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>Inès cherche : tendances, preuves de traction, fournisseurs. Une à deux minutes.</p></div></section>';
+      const cel = RADAR_CELLULES.find((x) => x[0] === (d.cellule || 'demande')) || RADAR_CELLULES[0];
+      const tete = '<div class="idee-tete"><div><strong>' + esc(d.theme || 'Recherche libre') + '</strong><span class="doux petit"> · ' + esc(cel[2] + ', ' + cel[1].toLowerCase()) + ' · ' + esc(quand(i.created_at)) + (d.prix_min || d.prix_max ? ' · ' + (d.prix_min || 0) + ' à ' + (d.prix_max || '…') + ' €' : '') + (i.cout_usd ? ' · IA ' + usd(i.cout_usd) : '') + '</span></div><button type="button" class="mini" data-action="radar-supprimer" data-idee="' + i.id + '">Retirer</button></div>';
+      if (i.statut === 'attente' || i.statut === 'en_cours') return '<section class="idee carte-blanche">' + tete + '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>' + ({ demande: 'Inès cherche : tendances, preuves de traction, fournisseurs.', niches: 'Jade lit les communautés : forums, groupes, avis, ce qui leur manque.', creer: 'Oscar cherche les produits dont une idée peut créer l\'envie.' }[d.cellule || 'demande']) + ' Une à deux minutes.</p></div></section>';
       if (i.statut === 'erreur') return '<section class="idee carte-blanche">' + tete + '<div class="bandeau rouge"><p>' + esc(i.erreur || 'Erreur') + '</p><button type="button" class="btn" data-action="radar-relancer" data-idee="' + i.id + '">Relancer</button></div></section>';
       const po = r.pouls || {};
       const pouls = po.branche ? '<p class="petit doux">Le pouls : ' + (po.mesures || 0) + ' produit' + ((po.mesures || 0) > 1 ? 's' : '') + ' mesuré' + ((po.mesures || 0) > 1 ? 's' : '') + ', ' + (po.credits || 0) + ' crédits ScrapeCreators (environ ' + usd(po.cout_usd || 0) + ')' + (po.restants != null ? ', il en reste ' + nb(po.restants) : '') + '.' + (po.erreur ? ' <span class="rouge-texte">' + esc(po.erreur) + '</span>' : '') + '</p>' +
@@ -3735,7 +3782,8 @@
   async function lancerRadar(f) {
     const b = $('button[type="submit"]', f); b.disabled = true;
     try {
-      const r = await agir('radar', { theme: f.theme.value.trim(), prix_min: f.prix_min.value, prix_max: f.prix_max.value, budget: f.budget.value, exclure: f.exclure.value.trim() });
+      const ce = f.querySelector('input[name="cellule"]:checked');
+      const r = await agir('radar', { theme: f.theme.value.trim(), prix_min: f.prix_min.value, prix_max: f.prix_max.value, budget: f.budget.value, exclure: f.exclure.value.trim(), cellule: ce ? ce.value : 'demande' });
       S.radar = [r.idee].concat(S.radar || []); rendreIdees(); f.reset(); pomperRadar();
     } catch (x) { toast(x.message, 'ko'); }
     b.disabled = false;

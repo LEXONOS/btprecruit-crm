@@ -1692,3 +1692,29 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .cat-recherches li div { display: grid; gap: 2px; min-width: 0; }
 .cat-recherches strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 640px) { .cat-recherches li { grid-template-columns: 48px minmax(0, 1fr); } .cat-recherches li .pill, .cat-recherches li .btn { grid-column: 2; justify-self: start; } }
+
+/* ── le concept d'Oscar (onglet Marque) ── */
+.concept { display: grid; gap: 12px; padding: 20px; border: 1px solid var(--ligne); border-radius: 14px; background: var(--surface); margin-bottom: 22px; }
+.concept .surtitre { display: flex; align-items: center; gap: 8px; margin: 0; }
+.concept .grand-texte { margin: 0; }
+.concept-idee { margin: 0; font-size: 17px; line-height: 1.5; max-width: 62ch; }
+.concept-manifeste { margin: 0; padding-left: 14px; border-left: 3px solid var(--accent, #A21CAF); font-style: italic; color: var(--doux); max-width: 62ch; }
+.concept-grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px 20px; margin: 0; }
+.concept-grille dt { font-size: 12px; font-weight: 600; color: var(--doux); margin-bottom: 2px; }
+.concept-grille dd { margin: 0; font-size: 14px; line-height: 1.5; }
+.concept-grille dd ul { margin: 6px 0 0; padding-left: 18px; }
+.concept-autres ol { margin: 10px 0 0; padding-left: 20px; display: grid; gap: 10px; }
+.concept-autres li p { margin: 4px 0 0; }
+.concept-autres li.choisi strong { color: var(--accent, #A21CAF); }
+.concept-vide p { margin: 0; max-width: 70ch; }
+
+/* ── le bureau des tendances : trois cellules au choix ── */
+.radar-cellules { border: 0; margin: 0 0 14px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; }
+.radar-cellule { position: relative; display: block; cursor: pointer; }
+.radar-cellule input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.radar-cellule > span { display: grid; gap: 3px; height: 100%; padding: 12px 14px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--surface); transition: border-color .15s ease, box-shadow .15s ease; }
+.radar-cellule small { color: var(--doux); font-size: 12px; }
+.radar-cellule input:checked + span { border-color: var(--encre, #111); box-shadow: inset 0 0 0 1px var(--encre, #111); }
+.radar-cellule input:focus-visible + span { outline: 2px solid var(--encre, #111); outline-offset: 2px; }
+.pr-cellule { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 4px; }
+.pr-cellule p { margin: 0; }
