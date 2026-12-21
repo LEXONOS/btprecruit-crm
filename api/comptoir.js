@@ -41,6 +41,8 @@ const CRO = require('../lib/comptoir/equipe/croissance');
 const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
 const RU = require('../lib/comptoir/equipe/rushes');
+const FI = require('../lib/comptoir/equipe/films');
+const RC = require('../lib/comptoir/recherches-cj');
 const RX = require('../lib/comptoir/equipe/reseaux');
 const WOOP = require('../lib/comptoir/woopsocial');
 const SAV = require('../lib/comptoir/equipe/sav');
@@ -145,7 +147,7 @@ async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
   // (un produit d'une maison se montre avec la marque de sa maison)
   if (K.dansMaison(b)) { const m0 = await db.one('hq_boutiques', { eq: { id: b.maison_id, createur_id: c.id } }).catch(() => null); if (m0) b = K.avecMaison(b, m0); }
-  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b), PH.chemins(b)), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b), PH.chemins(b), FI.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
@@ -160,11 +162,13 @@ async function vue(db, c, b) {
   const out = K.publique(b, {
     liens, url: urlBoutique, en_ligne: !!b.publie_le && b.statut === 'en_ligne', reseaux, appro: Object.assign(AP.vueBoutique(b, c), { retour: await RS.vueBoutique(db, b), relations: K.estMaison(b) ? null : await REL.vueBoutique(db, c, b, vendeur) }),
     publication: { en_cours: !!pub.en_cours && (pub.en_cours.boutiques || []).indexOf(b.id) >= 0, erreur: pub.erreur || null, hote: pub.hote || null },
-    reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null,
+    reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null, concept_devis: CH.devisReprise(c, ['concept']),
+    // les photos gardées que Nils n'a jamais regardées (elles peuvent porter du texte), et ce que les relire coûte
+    photos_non_vues: (function () { const n = K.photosNonVues(b).length; return n ? { n, devis: CH.devisPhotos(c, n) } : null; })(),
     import: (b.source || {}).import ? TF.diffDe(b) : null,
     tiktok_shop: TT.etat(b, vendeur),
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
-    verifs: psMaison ? AG.verifierMaison(b, vendeur, psMaison.filter((p) => ['prete', 'en_ligne'].indexOf(p.statut) >= 0)) : AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c)
+    verifs: psMaison ? AG.verifierMaison(b, vendeur, psMaison.filter((p) => ['prete', 'en_ligne'].indexOf(p.statut) >= 0)) : AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), films: FI.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c)
   });
   if (psMaison) {
     const ps = psMaison;
@@ -196,13 +200,16 @@ async function contexteApercu(db, c, b, autres) {
   const pub = await PUB.lireEtat(db);
   const imgs = (b.images || []).concat(...(autres || []).map((p) => p.images || [])).filter((i) => i && i.chemin);
   const w3 = ((b.modele3d || {}).etat === 'pret' && (b.modele3d || {}).web) || {};
-  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean)), 6 * 3600).catch(() => ({}));
+  // (les films de la fiche et leurs affiches : des liens signés, comme les photos)
+  const films = VT.filmsDe(b);
+  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean), films.map((f) => f.video.chemin), films.map((f) => f.poster.chemin)), 6 * 3600).catch(() => ({}));
   const k = P.cleDe(c);
   return {
     mode: 'apercu', base: '/b/' + b.slug + '/', origine: 'https://' + (pub.hote || PUB.nomProjet() + '.vercel.app'), api: '/api/comptoir',
     urlImage: (img) => liens[img.chemin] || '', urlImageAbsolue: (img) => liens[img.chemin] || '', urlMarque: (ch) => liens[ch] || '',
     urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f), urlJs: '/api/comptoir?op=vitrine_js&v=' + CLIENT.VERSION,
     urlModele3d: (f) => (f && f.chemin ? liens[f.chemin] || '' : ''), urlMv: '/api/comptoir?op=mv&v=' + PUB.MV.version, urlMo: '/api/comptoir?op=meshopt',
+    urlVideo: (v) => (v && v.chemin ? liens[v.chemin] || '' : ''),
     urlImageDe: (p, img) => liens[img.chemin] || '', urlImageAbsolueDe: (p, img) => liens[img.chemin] || '',
     vendeur: await PUB.vendeurDe(db, c), test: !!(k && k.mode === 'test'), ventes: K.reglagesDe(b).ventes && !!k, date: new Date()
   };
@@ -345,6 +352,10 @@ async function lecture(req, res, db, q) {
     const base = { univers: CAT.UNIVERS.map((u) => ({ cle: u.cle, nom: u.nom })), gammes: CAT.GAMMES, pays: CAT.PAYS, tris: CAT.TRIS, traduction: CAT.traductionAllumee(c), claude: PRET.etatClaude(c).etat, selection: CAT.selectionDe(c).length };
     if (q.vue === 'selection') return json(res, 200, Object.assign(base, { branche: CJ.branche(c), filtres: { vue: 'selection' }, produits: await CAT.selection(db, c, { assujetti }), total: CAT.selectionDe(c).length, page: 1, pages: 1, rayons: [] }));
     if (!CJ.branche(c)) return json(res, 200, Object.assign(base, { branche: false, produits: [], total: 0, page: 1, pages: 1, rayons: [], filtres: CAT.filtres(q) }));
+    // les produits que CJ cherche pour Louis (des nouvelles au plus toutes les vingt minutes)
+    await RC.rafraichir(db, c).catch(() => 0);
+    base.recherches = await RC.liste(db, c).catch(() => []);
+    base.recherches_jour = RC.PAR_JOUR;
     try {
       // la recherche de Louis, en anglais pour le fournisseur (seulement s'il a allumé la traduction ; sinon telle quelle)
       let qEn = null;
@@ -647,6 +658,14 @@ async function action(req, res, db, e) {
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
     return json(res, 200, { ok: true, gamme: r.gamme, prix_vise: r.prix_vise, boutique: await vue(db, c, r.boutique) });
   }
+  // un produit absent du catalogue : CJ le cherche (gratuit, dix par jour au plus)
+  if (op === 'recherche_cj') {
+    let r;
+    try { r = await RC.creer(db, c, e); }
+    catch (x) { if (!(x instanceof CJ.ErreurCj)) throw x; return json(res, x.code === 'limite' || x.code === 'occupe' ? 429 : 502, { erreur: x.code === 'cle' || x.code === 'jeton' ? 'Le fournisseur refuse ta clé : recolle-la dans Réglages.' : x.message }); }
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, recherche: r.sourcing, recherches: await RC.liste(db, c) });
+  }
   if (op === 'catalogue_garder') {
     const r = await CAT.garder(db, c, e);
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
@@ -698,6 +717,13 @@ async function action(req, res, db, e) {
   // Les maisons : une boutique de secteur (Nils compose l'assortiment dans le catalogue du fournisseur, Louis valide)
   if (op === 'maison_creer') {
     const r = await MS.creer(db, c, e);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
+  }
+  if (op === 'maison_regler') {
+    const m = await maBoutique(db, c, e.id);
+    if (!m) return json(res, 404, { erreur: 'boutique introuvable' });
+    const r = await MS.regler(db, m, e);
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
     return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
   }
@@ -1194,9 +1220,11 @@ async function action(req, res, db, e) {
     }
   }
   // Le studio 3D d'Élise : refaire le modèle (le vrai produit, depuis ses photos), suivre sa construction
-  if (op === 'modele3d_refaire' || op === 'modele3d_avancer') {
+  if (op === 'modele3d_refaire' || op === 'modele3d_avancer' || op === 'modele3d_retoucher') {
     try {
       if (op === 'modele3d_refaire') b = await M3.refaire(db, b);
+      // (repeindre un modèle écarté d'après la vraie photo : sur le clic de Louis, au prix affiché)
+      if (op === 'modele3d_retoucher') b = await M3.retoucher(db, b);
       const r = await M3.horsChaine(db, c, b);
       return json(res, 200, { ok: true, avance: !!(r && r.avance), boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
     } catch (x) {
@@ -1247,11 +1275,60 @@ async function action(req, res, db, e) {
     const r = Object.assign({}, c.reglages || {});
     if (e.auto != null) r.comptoir_photos_auto = e.auto === true;
     if (e.plafond != null) { const n = Number(e.plafond); if (!Number.isFinite(n) || n < 1 || n > 20) return json(res, 400, { erreur: 'Le plafond va de 1 à 20 $ par boutique.' }); r.comptoir_photos_max = Math.round(n * 100) / 100; }
-    await db.update('hq_createurs', { reglages: r, journal: C.ligneJournal(c, 'Studio photo : ' + (r.comptoir_photos_auto ? 'automatique' : 'sur ton clic') + ', ' + (r.comptoir_photos_max || PH.reglagesDe({}).plafond) + ' $ au plus par boutique'), updated_at: iso() }, { eq: { id: c.id } });
-    return json(res, 200, { ok: true, reglages: PH.reglagesDe({ reglages: r }) });
+    // les films en contexte et les décors de saison automatiques, et leur plafond du mois (ensemble)
+    if (e.films != null) r.comptoir_films_auto = e.films === true;
+    if (e.saisons != null) r.comptoir_saisons_auto = e.saisons === true;
+    if (e.saisons_max != null) { const n = Number(e.saisons_max); if (!Number.isFinite(n) || n < 5 || n > 200) return json(res, 400, { erreur: 'Le plafond du mois va de 5 à 200 $.' }); r.comptoir_saisons_max = Math.round(n * 100) / 100; }
+    const g = PH.reglagesDe({ reglages: r });
+    await db.update('hq_createurs', { reglages: r, journal: C.ligneJournal(c, 'Studio photo : ' + (g.auto ? 'automatique' : 'sur ton clic') + ', ' + g.plafond + ' $ au plus par boutique ; films ' + (g.films ? 'automatiques' : 'sur ton clic') + ', décors de saison ' + (g.saisons ? 'automatiques' : 'sur ton clic') + ', ' + g.saisons_max + ' $ par mois au plus'), updated_at: iso() }, { eq: { id: c.id } });
+    return json(res, 200, { ok: true, reglages: g });
+  }
+  // les films en contexte : animer les scènes (au prix affiché), garder un film que Louis a regardé, en écarter un ; et un
+  // décor de saison lancé à la main (au prix affiché), sous le verrou de la boutique
+  if (op === 'films_demander' || op === 'film_garder' || op === 'film_ecarter' || op === 'decor_lancer' || op === 'films_avancer') {
+    const R = require('../lib/runtime');
+    const jeton = require('crypto').randomBytes(6).toString('hex');
+    if (!(await R.verrouiller(db, 'comptoir:b:' + b.id, 280, jeton))) return json(res, 409, { erreur: 'L\'équipe travaille sur cette boutique en ce moment : réessaie dans une minute.' });
+    try {
+      b = (await maBoutique(db, c, b.id)) || b;
+      const sha = typeof e.sha === 'string' && /^[a-f0-9]{8,64}$/.test(e.sha) ? e.sha : null;
+      if (op === 'films_avancer') {
+        // (Louis regarde la boutique : ses films avancent d'un pas, sans attendre le passage régulier)
+        const r = await CL.avecDepense({ total: 0 }, () => FI.avancer(db, c, b)).catch(() => null);
+        if (r && r.pret && (b.statut === 'en_ligne' || b.statut === 'pause')) await PUB.demander(db, 'films ' + b.slug).catch(() => null);
+      } else if (op === 'films_demander') {
+        await FI.demander(db, c, b, 'louis', sha ? [sha] : null);
+        // (ils partent tout de suite chez fal)
+        await CL.avecDepense({ total: 0 }, async () => FI.avancer(db, c, (await maBoutique(db, c, b.id)) || b)).catch(() => null);
+      } else if (op === 'film_garder') {
+        if (!sha) return json(res, 400, { erreur: 'image inconnue' });
+        await FI.garder(db, b, sha);
+        if (b.statut === 'en_ligne' || b.statut === 'pause') await PUB.demander(db, 'film gardé ' + b.slug).catch(() => null);
+      } else if (op === 'film_ecarter') {
+        if (!sha) return json(res, 400, { erreur: 'image inconnue' });
+        await FI.ecarter(db, b, sha);
+        if (b.statut === 'en_ligne' || b.statut === 'pause') await PUB.demander(db, 'film écarté ' + b.slug).catch(() => null);
+      } else {
+        const SA = require('../lib/comptoir/saisons');
+        const cle = typeof e.saison === 'string' && SA.PAR_CLE[e.saison] ? e.saison : null;
+        if (!cle) return json(res, 400, { erreur: 'saison inconnue' });
+        if (PH.ACTIFS.indexOf((b.studio_photo || {}).etat) >= 0) return json(res, 409, { erreur: 'Le studio photo travaille déjà sur cette boutique.' });
+        const r = await PH.lancer(db, c, b, 'louis', { saison: cle });
+        if (r && r.refus) return json(res, 200, { ok: true, note: r.note, boutique: await vue(db, c, (await maBoutique(db, c, b.id)) || b) });
+      }
+      b = (await maBoutique(db, c, b.id)) || b;
+    } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+    finally { await R.deverrouiller(db, 'comptoir:b:' + b.id, jeton); }
+    return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
   }
   // refaire la marque seule : trois nouvelles pistes et leurs planches, au prix affiché sur le bouton (la boutique reste
   // telle qu'elle est jusqu'à ce que Louis choisisse une des nouvelles pistes)
+  // le concept d'Oscar, cherché (ou cherché à nouveau) seul : la boutique reste telle qu'elle est ; ses textes, photos et
+  // pubs s'en serviront quand Louis les refera
+  if (op === 'concept_refaire') {
+    try { b = await CH.refaireSeule(db, b, 'concept'); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+    return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
+  }
   if (op === 'marque_refaire') {
     try { b = await CH.refaireSeule(db, b, 'logo'); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
@@ -1260,6 +1337,12 @@ async function action(req, res, db, e) {
   if (op === 'reprendre') {
     try { b = await CH.reprendre(db, b); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
+  }
+  // Nils regarde les photos gardées que personne n'a regardées : celles qui portent du texte quittent la page
+  if (op === 'photos_relire') {
+    if (!K.photosNonVues(b).length) return json(res, 200, { ok: true, vues: 0, boutique: await vue(db, c, b) });
+    try { const r = await CH.relirePhotos(db, c, b); return json(res, 200, { ok: true, vues: r.vues, texte: r.texte, boutique: await vue(db, c, r.b) }); }
+    catch (x) { return json(res, x instanceof CL.ErreurStudio ? 409 : 502, { erreur: court(x.message, 300) }); }
   }
   if (op === 'relancer') {
     b = await CH.relancer(db, b);

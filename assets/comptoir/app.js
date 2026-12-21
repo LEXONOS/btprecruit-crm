@@ -140,7 +140,7 @@
     return '<a class="marque" href="#/" aria-label="Le Comptoir, accueil"><span class="logo-signe" aria-hidden="true"></span><span>Le Comptoir</span></a>' +
       '<nav class="menu" aria-label="Sections">' + lien('accueil', '#/', 'accueil', 'Accueil') +
       '<p class="menu-titre">Vendre</p>' + lien('catalogue', '#/catalogue', 'catalogue', 'Catalogue', d.moi.selection ? '<span class="compte discret" title="Produits gardés dans ta sélection">' + d.moi.selection + '</span>' : '') +
-      lien('sites', '#/sites', 'sites', 'Sites', d.boutiques.length ? '<span class="compte discret">' + d.boutiques.length + '</span>' : '') + lien('radar', '#/radar', 'radar', 'Radar') +
+      lien('sites', '#/sites', 'sites', 'Sites', d.boutiques.length ? '<span class="compte discret">' + d.boutiques.length + '</span>' : '') + lien('radar', '#/radar', 'radar', 'Tendances') +
       '<p class="menu-titre">Suivre</p>' + lien('commandes', '#/commandes', 'commandes', 'Commandes', nb(c.a_preparer, '', 'Commandes à préparer') + nb(c.retractations, 'rouge', 'Rétractations à traiter')) +
       lien('messages', '#/messages', 'messages', 'Service client', nb(c.messages, '', 'Messages à traiter')) + lien('pilotage', '#/pilotage', 'chiffres', 'Chiffres') + '</nav>' +
       '<div class="rail-bas">' + lien('reglages', '#/reglages', 'reglages', 'Réglages', nb(reste, 'rouge', reste > 1 ? reste + ' points à régler avant de vendre' : 'Un point à régler avant de vendre')) +
@@ -348,7 +348,18 @@
   const ROLE_NOM = { phare: 'Produit phare', complement: 'Complément', accessoire: 'Accessoire', entree: 'Prix d\'entrée', premium: 'Haut de gamme' };
   function panneauMaison(b) {
     const m = b.maison || {}, a = m.assortiment;
-    if (!a || !(a.produits || []).length) return attenteEquipe('Nils compose l\'assortiment dans le catalogue de ton fournisseur : secteur « ' + (m.secteur || b.nom) + ' ».');
+    if (!a || !(a.produits || []).length) {
+      // (Nils arrêté : le panneau le dit au lieu de montrer un travail en cours ; le bandeau d'en haut dit quoi faire)
+      const x = (b.chaine || []).find((e) => e.id === 'assortiment') || {};
+      if (x.etat === 'erreur') {
+        const g = (m.gamme || 'classique');
+        return '<div class="formulaire"><p><strong>Nils s\'est arrêté avant de proposer l\'assortiment.</strong></p><p class="petit doux">' + esc(x.erreur || 'Le catalogue n\'a pas donné assez de produits pour ce secteur.') + '</p>' +
+          '<form data-form="maison-regler" class="formulaire" novalidate><label class="champ"><span>Le secteur</span><input name="secteur" type="text" maxlength="80" value="' + esc(m.secteur || b.nom || '') + '" required></label>' +
+          '<fieldset class="champ gammes-choix"><legend>La gamme</legend><div class="segment">' + [['petit', 'Petit prix'], ['classique', 'Classique'], ['premium', 'Premium'], ['prestige', 'Très haut de gamme']].map(([v, n]) => '<label><input type="radio" name="gamme" value="' + v + '"' + (v === g ? ' checked' : '') + '><span>' + n + '</span></label>').join('') + '</div></fieldset>' +
+          '<div class="video-actions"><button class="btn noir" type="submit">Relancer Nils avec ce secteur</button></div><p class="petit doux">Un secteur plus large (« cheminées et poêles » plutôt que « poêles au bioéthanol ») ou une autre gamme trouve plus de produits.</p></form></div>';
+      }
+      return attenteEquipe('Nils compose l\'assortiment dans le catalogue de ton fournisseur : secteur « ' + (m.secteur || b.nom) + ' ».');
+    }
     if (!a.valide_le) {
       const cartes = a.produits.map((p, k) => {
         const e = p.chiffres || {}, v = PUB_VERDICT[e.pub] || null, coche = p.potentiel >= 50 || k < 3;
@@ -410,7 +421,7 @@
     const resume = { id: b.id, slug: b.slug, nom: b.nom, genre: b.genre, maison_id: b.maison_id, secteur: b.secteur, statut: b.statut, statut_nom: b.statut_nom, produit_nom: b.produit_nom, prix: b.prix, avancement: b.avancement, couleurs: b.couleurs, ventes: b.ventes, image_url: b.image ? (b.liens || {})[b.image] : null, url: b.url };
     if (i >= 0) S.d.boutiques[i] = Object.assign({}, S.d.boutiques[i], resume); else S.d.boutiques.unshift(resume);
     majListe();
-    suivreVideos(); suivre3d(); suivreRushes(); suivreReseaux();
+    suivreVideos(); suivre3d(); suivreFilms(); suivreRushes(); suivreReseaux();
     if (force || !avant || avant.id !== b.id) { majDetail(); return; }
     majTete(); majChaine(); majBandeau(); majAlertes();
     if (((b.reseaux || {}).attente || 0) !== ((avant.reseaux || {}).attente || 0)) majOnglets();
@@ -1010,13 +1021,66 @@
     h += '<details class="studio-reglages"><summary class="petit">Réglages du studio photo</summary><div class="studio-reglages-corps">' +
       '<label class="case petit"><input type="checkbox" data-photos-auto' + (s.auto ? ' checked' : '') + '> Faire les photos pendant la fabrication des prochaines boutiques, sans attendre mon clic</label>' +
       '<label class="champ"><span>Au plus, par boutique</span><div class="avec-unite"><input type="number" min="1" max="20" step="0.5" value="' + esc(s.plafond || 6) + '" data-photos-plafond><span>$</span></div><small>Au-dessus, Iris laisse tomber les images les moins utiles (photos nettoyées, moments, produit posé) avant de lancer.</small></label>' +
+      '<label class="case petit"><input type="checkbox" data-films-auto' + (s.films_auto ? ' checked' : '') + '> Animer le bandeau et l\'ouverture des boutiques en ligne, sans attendre mon clic (environ 1,20 $ le film)</label>' +
+      '<label class="case petit"><input type="checkbox" data-saisons-auto' + (s.saisons_auto ? ' checked' : '') + '> Faire le décor de chaque saison quelques jours avant (Noël, l\'hiver, la fête des mères...), sans attendre mon clic</label>' +
+      '<label class="champ"><span>Au plus, par mois, pour les décors et les films automatiques</span><div class="avec-unite"><input type="number" min="5" max="200" step="1" value="' + esc(s.saisons_max || 25) + '" data-saisons-max><span>$</span></div><small>Tous comptes faits sur le mois. Au-dessus, rien ne part tout seul : tu peux toujours lancer à la main.</small></label>' +
       '<div class="video-actions"><button type="button" class="btn" data-action="photos-reglages">Enregistrer</button></div></div></details>';
     return h + '</div>';
   }
+  // Les scènes qui vivent (films en contexte) et le décor du moment (Noël en décembre, l'hiver en janvier...)
+  const ETAT_FILM = { demande: ['gris', 'Part chez fal'], envoye: ['gris', 'Chez fal'], controle: ['bleu', 'Au contrôle'], a_voir: ['jaune', 'À regarder'], pret: ['vert', 'Sur la boutique'], rejete: ['rouge', 'Écarté'], erreur: ['rouge', 'Raté'] };
+  const FILMS_ACTIFS = ['demande', 'envoye', 'controle'];
+  function blocFilmsDecors(b) {
+    const f = b.films || {}, s = b.studio_photo || {}, L = b.liens || {}, d = s.decors || {};
+    const imgs = {}; (b.images || []).forEach((i) => { imgs[i.sha] = i; });
+    const films = f.films || [];
+    if (s.etat !== 'fait' && !films.length) return '';
+    let h = '<div class="rx-bloc studio-films"><h3 class="titre-bloc">Les scènes qui vivent</h3>' +
+      '<p class="petit doux">Le bandeau et l\'ouverture deviennent des films de ' + (f.duree || 5) + ' secondes en boucle (' + esc(f.modele || 'Kling') + ', en 1080p) : la photo au début et à la fin, ce qui bouge c\'est le décor, jamais le produit. Salomé compare l\'image du milieu du film à la photo : si le produit a changé, le film est écarté et la photo reste. Sur la boutique, la photo s\'affiche d\'abord, le film s\'y fond quand il est à l\'écran, jamais lu chez un visiteur qui demande moins d\'animations.</p>';
+    if (films.length) {
+      h += '<div class="studio-plans">' + films.map((x) => {
+        const e = ETAT_FILM[x.etat] || ETAT_FILM.demande, im = imgs[x.sha] || {};
+        const media = x.video && L[x.video] && ['pret', 'a_voir'].indexOf(x.etat) >= 0
+          ? '<video src="' + esc(L[x.video]) + '" muted loop playsinline controls preload="metadata"' + (im.chemin && L[im.chemin] ? ' poster="' + esc(L[im.chemin]) + '"' : '') + '></video>'
+          : (im.chemin && L[im.chemin] ? '<img src="' + esc(L[im.chemin]) + '" alt="" loading="lazy">' : '<span class="studio-vide doux petit">' + esc(PLACE_STUDIO[x.place] || x.place || '') + '</span>');
+        const actions = x.etat === 'a_voir' ? '<span class="video-actions"><button type="button" class="btn petit" data-action="film-garder" data-sha="' + esc(x.sha) + '">Il est bon, il part</button><button type="button" class="btn fantome petit" data-action="film-ecarter" data-sha="' + esc(x.sha) + '">L\'écarter</button></span>'
+          : x.etat === 'pret' ? '<span class="video-actions"><button type="button" class="btn fantome petit" data-action="film-ecarter" data-sha="' + esc(x.sha) + '">Le retirer de la boutique</button></span>'
+          : x.etat === 'erreur' || (x.etat === 'rejete' && (f.retentables || []).indexOf(x.sha) >= 0) ? '<span class="video-actions"><button type="button" class="btn fantome petit" data-action="films-demander" data-sha="' + esc(x.sha) + '">' + (x.etat === 'erreur' ? 'Relancer' : 'Retenter') + ' (environ ' + dollars(f.prix) + ')</button></span>' : '';
+        return '<figure class="studio-plan film-plan ' + esc(x.etat) + '"><div class="studio-img">' + media + '</div><figcaption><span class="studio-ligne"><span class="pill ' + e[0] + '">' + e[1] + (x.note != null ? ' · ' + x.note + '/10' : '') + '</span><strong>' + esc(PLACE_STUDIO[x.place] || x.place || '') + (x.saison ? ' · ' + esc((d.noms || {})[x.saison] || x.saison) : '') + '</strong></span>' +
+          (x.pourquoi || x.erreur ? '<span class="petit ' + (x.etat === 'pret' ? 'doux' : 'rouge-texte') + '">' + esc(x.pourquoi || x.erreur) + '</span>' : '') + actions + '</figcaption></figure>';
+      }).join('') + '</div>';
+    }
+    const n = (f.a_filmer || []).length;
+    if (n) {
+      h += '<div class="devis-videos"><div><p class="surtitre">Animer ' + (n > 1 ? 'les ' + n + ' scènes' : 'la scène') + '</p><p class="petit doux">Environ ' + dollars(f.devis) + ' (' + dollars(f.prix) + ' le film, contrôle compris), sur ton budget IA du jour.</p></div>' +
+        (!s.fal ? '<p class="petit rouge-texte">Il faut la clé fal (studio, Réglages, Connexions).</p>' : '<div class="video-actions"><button type="button" class="btn" data-action="films-demander">Animer (environ ' + dollars(f.devis) + ')</button></div>') + '</div>';
+    }
+    // le décor du moment
+    if (s.etat === 'fait' || (d.faites || []).length) {
+      const nom = (k) => (d.noms || {})[k] || k;
+      const du = d.du_jour ? nom(d.du_jour) : null, pro = d.prochain;
+      h += '<h3 class="titre-bloc">Le décor du moment</h3><p class="petit doux">La même prise de vue dans le décor de la saison : Noël en décembre, l\'hiver en janvier, la fête des mères, l\'été... L\'ouverture, le bandeau, deux moments et le produit posé changent de décor tout seuls le jour venu, puis reviennent à ceux de toujours. Iris dit d\'abord si le décor va au produit (une perceuse pour la Saint-Valentin, non).</p>' +
+        '<p class="petit">' + (du ? 'Aujourd\'hui : <strong>' + esc(du) + '</strong>' + ((d.faites || []).indexOf(d.du_jour) >= 0 ? ', décor fait.' : ', pas encore de décor.') : 'Pas de décor de saison aujourd\'hui.') +
+        (pro && pro.cle !== d.du_jour ? ' Prochain : <strong>' + esc(pro.nom) + '</strong> (' + (pro.des_maintenant ? 'dès maintenant' : 'sur la boutique à partir du ' + esc(dateCourte(pro.visible || pro.debut))) + ').' : '') + '</p>' +
+        ((d.refus || []).length ? '<p class="petit doux">Décors écartés : ' + d.refus.map((x) => esc(x.nom) + (x.pourquoi ? ' (' + esc(x.pourquoi) + ')' : '')).join(' ; ') + '</p>' : '');
+      const cible = pro && (d.faites || []).indexOf(pro.cle) < 0 ? pro : (d.du_jour && (d.faites || []).indexOf(d.du_jour) < 0 ? { cle: d.du_jour, nom: nom(d.du_jour) } : null);
+      if (cible && s.etat !== 'prise' && s.etat !== 'controle') h += '<div class="devis-videos"><div><p class="surtitre">Faire le décor « ' + esc(cible.nom) + ' »</p><p class="petit doux">Environ ' + dollars(s.devis_saison) + ' au plus (cinq scènes, contrôlées comme les autres), sur ton budget IA du jour.' + (s.films_auto ? ' Le bandeau et l\'ouverture deviendront des films ensuite.' : '') + '</p></div>' +
+        (!s.fal ? '' : '<div class="video-actions"><button type="button" class="btn" data-action="decor-lancer" data-saison="' + esc(cible.cle) + '">Faire le décor (environ ' + dollars(s.devis_saison) + ')</button></div>') + '</div>';
+    }
+    return h + '</div>';
+  }
+  const dateCourte = (iso) => { try { return new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }); } catch (e) { return iso; } };
+  // les photos gardées que Nils n'a jamais regardées : elles peuvent porter du texte ou la marque d'un autre vendeur
+  function blocPhotosNonVues(b) {
+    const x = b.photos_non_vues;
+    if (!x || !x.n) return '';
+    return '<div class="photos-a-relire"><p><strong>' + (x.n > 1 ? x.n + ' photos gardées n\'ont' : '1 photo gardée n\'a') + ' jamais été regardée' + (x.n > 1 ? 's' : '') + '</strong> : ' + (x.n > 1 ? 'elles peuvent' : 'elle peut') + ' porter du texte en anglais ou la marque d\'un autre vendeur. Tant que Nils ne les a pas vues, la page ne s\'en sert pas pour illustrer ses rubriques.</p>' +
+      '<div class="video-actions"><button type="button" class="btn" data-action="photos-relire">Les faire regarder par Nils (environ ' + dollars(x.devis) + ')</button></div></div>';
+  }
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
-    return blocStudioPhoto(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
-      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
+    return blocStudioPhoto(b) + blocFilmsDecors(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
+      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.vu === false ? '<span class="pill gris" title="Nils ne l\'a pas encore regardée">Pas regardée</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + (i.garde && i.sur_site === false && !i.genere && !i.rendu3d && !i.texte ? '<span class="pill gris" title="Le studio a fait mieux : cette photo du fournisseur reste dans le dossier mais n\'est plus montrée sur la boutique">Pas sur le site</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
         '<span class="photo-ordre"><button type="button" class="mini" data-action="photo-haut" aria-label="Monter"' + (k === 0 ? ' disabled' : '') + '>↑</button><button type="button" class="mini" data-action="photo-bas" aria-label="Descendre"' + (k === imgs.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
@@ -1056,8 +1120,8 @@
   }
   // La sécurité du produit (règlement (UE) 2023/988) : ce que le fournisseur donne, affiché sur la fiche du produit
   function messageFournisseur(b) {
-    const ap = b.appro || {}, nom = (b.produit || {}).nom_generique || (b.contenu || {}).titre_produit || b.nom;
-    return 'Hello,\n\nI sell this product to consumers in the European Union: ' + nom + (ap.pid ? ' (CJ product ID: ' + ap.pid + ')' : '') + '.\n\nUnder Regulation (EU) 2023/988 on general product safety (Article 19), my online offer must show:\n1. the manufacturer\'s name (or registered trade name or trade mark), postal address and e-mail address;\n2. if the manufacturer is not established in the EU: the name, postal address and e-mail address of the responsible person established in the EU (authorised representative, importer or fulfilment service provider);\n3. the product type, model or batch reference;\n4. any warnings and safety information that come with the product.\n\nCould you send me this information? Thank you.';
+    const ap = b.appro || {}, nom = (b.produit || {}).nom_generique || (b.contenu || {}).titre_produit || b.nom, pid = ap.pid || ap.pressentie;
+    return 'Hello,\n\nI sell this product to consumers in the European Union: ' + nom + (pid ? ' (CJ product ID: ' + pid + ')' : '') + '.\n\nUnder Regulation (EU) 2023/988 on general product safety (Article 19), my online offer must show:\n1. the manufacturer\'s name (or registered trade name or trade mark), postal address and e-mail address;\n2. if the manufacturer is not established in the EU: the name, postal address and e-mail address of the responsible person established in the EU (authorised representative, importer or fulfilment service provider);\n3. the product type, model or batch reference;\n4. any warnings and safety information that come with the product.\n\nCould you send me this information? Thank you.';
   }
   function blocSecurite(b) {
     const s = (b.reglages || {}).securite || { fabricant: {}, responsable: {}, hors_ue: true }, manque = b.securite_manque || [];
@@ -1281,7 +1345,7 @@
     return (suite ? '' : '<h3 class="titre-bloc">Réclamation au fournisseur</h3>') + '<form data-form="reclamation" data-id="' + c.id + '" class="formulaire rec-form">' +
       '<label class="champ"><span>Le problème</span><select name="probleme" data-rec-change>' + p.problemes.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.nom) + '</option>').join('') + '</select></label>' +
       '<fieldset class="champ rec-lignes"><legend>Les articles en cause</legend>' + p.produits.map((l) => '<label class="case"><input type="checkbox" name="ligne" value="' + esc(l.ligne) + '" checked> <span>' + esc(l.nom || l.sku || 'Article') + (l.prix_usd != null ? ' <span class="doux petit mono">' + usd2(l.prix_usd) + '</span>' : '') + '</span>' + (l.quantite > 1 ? ' <select name="q_' + esc(l.ligne) + '" aria-label="Combien sont en cause">' + Array.from({ length: Math.min(l.quantite, 20) }, (_, k) => '<option value="' + (k + 1) + '"' + (k + 1 === l.quantite ? ' selected' : '') + '>' + (k + 1) + ' sur ' + l.quantite + '</option>').join('') + '</select>' : '') + '</label>').join('') + '</fieldset>' +
-      '<label class="champ"><span>La raison, dans la liste de CJ</span><select name="raison" required><option value="">À choisir</option>' + p.raisons.map((x) => '<option value="' + x.id + '">' + esc(x.nom) + '</option>').join('') + '</select></label>' +
+      '<label class="champ"><span>La raison, dans la liste de CJ</span><select name="raison" required data-rec-raison><option value="">À choisir</option>' + p.raisons.map((x) => '<option value="' + x.id + '"' + (x.id === p.problemes[0].raison ? ' selected' : '') + '>' + esc(x.nom) + '</option>').join('') + '</select></label>' +
       '<fieldset class="champ"><legend>Ce que tu demandes</legend>' + issues.map((x) => '<label class="case"><input type="radio" name="issue" value="' + esc(x) + '" data-rec-change' + (x === issue0 ? ' checked' : '') + '> ' + esc(ISSUE_NOM[x] || x) + '</label>').join('') + '</fieldset>' +
       '<fieldset class="champ" data-rec-vers' + (issue0 === 'renvoi' ? ' hidden' : '') + '><legend>Le remboursement</legend><label class="case"><input type="radio" name="vers" value="solde" checked> Sur mon solde CJ <span class="doux">(le plus rapide)</span></label><label class="case"><input type="radio" name="vers" value="plateforme"> Sur le moyen de paiement d\'origine</label></fieldset>' +
       '<label class="champ"><span>Le message à CJ <span class="doux">en anglais, lu par leur support</span></span><textarea name="message" rows="5" maxlength="500" required>' + esc(br.en) + '</textarea><span class="compteur doux petit">' + br.en.length + '/500</span></label>' +
@@ -1305,6 +1369,9 @@
       const fr = $('[data-rec-fr]', f); if (fr) fr.textContent = 'En français : ' + br.fr;
     }
     const v = $('[data-rec-vers]', f); if (v) v.hidden = issue === 'renvoi';
+    // la raison de CJ suit le problème, tant que Louis ne l'a pas choisie lui-même
+    const sel = f.raison;
+    if (sel && (!sel.dataset.main || !sel.value)) sel.value = pb.raison != null ? String(pb.raison) : '';
   }
   // les photos d'une preuve : déposées dans le stockage de la boutique (JPEG), sans entrer dans ses images
   async function deposerPreuves(id, fichiers) {
@@ -1385,7 +1452,8 @@
       h += '<div class="rx-bloc"><h3 class="titre-bloc">Relier le produit à sa fiche CJ</h3>' + (a.pressentie ? '<p class="petit">Le comparatif de Sami a retenu une fiche CJ pour ce produit.</p><div class="video-actions"><button type="button" class="btn noir" data-action="ap-lier" data-pid="' + esc(a.pressentie) + '">Relier cette fiche</button></div>' : '<p class="petit">Cherche le produit dans le catalogue de CJ (en anglais, comme le catalogue).</p>') +
         '<form data-form="ap-chercher" class="ap-recherche" data-sans-sale><label class="champ"><span>Mots-clés en anglais</span><input name="mots" value="' + esc((S.apFiches && S.apFiches.mots) || a.mots_cles || '') + '" maxlength="80" required></label><button class="btn" type="submit">Chercher</button></form>';
       if (S.apFiches && S.apFiches.id === b.id) h += S.apFiches.fiches.length ? '<ul class="ap-fiches">' + S.apFiches.fiches.map((f) => '<li><span><strong>' + esc(f.nom) + '</strong><br><span class="doux petit">' + (f.prix_usd ? usd2(f.prix_usd) : '') + (f.listes ? ' · ' + milliers(f.listes) + ' boutiques la vendent' : '') + ' · <a href="' + esc(f.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a></span></span><button type="button" class="btn petit" data-action="ap-lier" data-pid="' + esc(f.pid) + '">Relier</button></li>').join('') + '</ul>' : '<p class="petit doux">Rien dans le catalogue pour ces mots.</p>';
-      return h + '</div></div>';
+      // (pas encore reliée : les messages au fournisseur servent déjà ; l'échantillon attend les variantes de la fiche)
+      return h + '</div></div>' + blocsRelations(b, a, true);
     }
     // reliée : la fiche, la correspondance, les réglages
     h += '<div class="rx-bloc"><h3 class="titre-bloc">La fiche chez CJ ' + (a.pret ? '<span class="pill vert">Prête</span>' : '<span class="pill jaune">À confirmer</span>') + '</h3><div class="ap-fiche"><span><strong>' + esc(a.nom || 'Fiche ' + a.pid) + '</strong><br><span class="doux petit">' + (a.url ? '<a href="' + esc(a.url) + '" target="_blank" rel="noopener noreferrer">voir chez CJ</a>' : esc(a.pid)) + '</span></span><button type="button" class="btn petit" data-action="ap-delier">Délier</button></div>';
@@ -1416,9 +1484,10 @@
   }
   const ECH_CLASSE = { creation: 'jaune', a_payer: 'jaune', paiement: 'jaune', payee: 'vert', expediee: 'vert', livree: 'vert-plein', annulee: 'gris', erreur: 'rouge' };
   const PAYS_ECH = ['FR', 'BE', 'CH', 'LU', 'DE', 'ES', 'IT', 'NL', 'PT', 'GP', 'MQ', 'GF', 'RE', 'YT'];
-  function blocsRelations(b, a) {
+  function blocsRelations(b, a, sansFiche) {
     const rel = a.relations;
     if (!rel) return '';
+    if (sansFiche) return '<div class="rx-bloc" id="echantillon"><h3 class="titre-bloc">Recevoir un échantillon</h3><p class="petit doux">Relie d\'abord le produit à sa fiche CJ (ci-dessus) : le prix de l\'échantillon et son port viennent des variantes de la fiche.</p></div>' + blocMessagesFournisseur(rel);
     const ligne = (x, y) => '<div class="fiche-ligne"><span class="doux">' + x + '</span><span>' + y + '</span></div>';
     const dv = S.echDevis && S.echDevis.id === b.id ? S.echDevis.devis : null;
     const ad = (dv && dv.adresse) || (S.echAdresse && S.echAdresse.id === b.id ? S.echAdresse.adresse : null) || rel.adresse || {};
@@ -1435,7 +1504,11 @@
       '<div class="video-actions"><button type="button" class="btn noir" data-action="ech-commander">Commander l\'échantillon</button></div><p class="petit doux">Créer la commande chez CJ ne coûte rien : tu vois ensuite le montant exact (avec la TVA d\'import s\'il y en a), puis tu paies avec ton solde CJ.</p>';
     if (rel.echantillons.length) h += '<ul class="ech-liste">' + rel.echantillons.map(carteEchantillon).join('') + '</ul>';
     h += '</div>';
+    return h + blocMessagesFournisseur(rel);
+  }
+  function blocMessagesFournisseur(rel) {
     const ms = rel.messages;
+    let h = '';
     h += '<div class="rx-bloc"><h3 class="titre-bloc">Écrire au fournisseur</h3><p class="petit doux">' + esc(ms.ou) + ' Les messages reprennent les chiffres de ta boutique ; c\'est toi qui les envoies.</p>' +
       ms.messages.map((m) => '<details class="groupe"><summary>' + esc(m.titre) + '</summary><p class="petit doux">' + esc(m.pourquoi) + '</p><pre class="modale-extrait" id="msg-f-' + esc(m.id) + '">' + esc(m.en) + '</pre><p class="petit doux">En français : ' + esc(m.fr) + '</p><div class="video-actions"><button type="button" class="btn" data-action="copier-bloc" data-cible="msg-f-' + esc(m.id) + '">Copier le message</button></div></details>').join('') + '</div>';
     return h;
@@ -1504,7 +1577,8 @@
       (t.commandes ? '<div class="pi-graphe" id="pi-graphe" tabindex="-1"></div><details class="pi-table-vue"><summary>Voir les chiffres</summary><div class="table-defile"><table class="table"><thead><tr><th>' + (bl.jours > 30 ? 'Semaine' : 'Jour') + '</th><th class="droite">Commandes</th><th class="droite">Ventes</th><th class="droite">Coûts</th><th class="droite">Marge</th><th class="droite">Pub</th></tr></thead><tbody>' +
         serie.filter((j) => j.commandes || j.pub).map((j) => '<tr><td>' + esc(j.nom) + '</td><td class="droite mono">' + j.commandes + '</td><td class="droite mono">' + eur(j.ca) + '</td><td class="droite mono">' + eur(j.couts) + '</td><td class="droite mono">' + eur(j.marge) + '</td><td class="droite mono">' + (j.pub ? eur(j.pub) : '') + '</td></tr>').join('') + '</tbody></table></div></details>' : '<p class="doux">Pas encore de commande sur cette période.</p>') + '</section>';
     // l'entonnoir
-    if (t.vues) h += '<section class="carte-blanche pi-bloc"><h2>Du visiteur à la commande</h2><ol class="pi-entonnoir">' + [['Visites', t.vues], ['Paniers', t.paniers], ['Paiements ouverts', t.paiements], ['Commandes', t.commandes]].map(([nom, n], k, xs) => '<li><span class="pi-label">' + nom + '</span><strong class="pi-valeur">' + milliers(n) + '</strong><span class="pi-note">' + (k ? (xs[0][1] ? pct1(Math.round((n / xs[0][1]) * 1000) / 10) + ' des visites' : '') : 'sur la période') + '</span></li>').join('') + '</ol></section>';
+    if (t.vues) h += '<section class="carte-blanche pi-bloc"><h2>Du visiteur à la commande</h2><ol class="pi-entonnoir">' + [['Visites', t.vues], ['Paniers', t.paniers], ['Paiements ouverts', t.paiements], ['Commandes', t.commandes]].map(([nom, n], k, xs) => '<li><span class="pi-label">' + nom + '</span><strong class="pi-valeur">' + milliers(n) + '</strong><span class="pi-note">' + (k ? (xs[0][1] && n <= xs[0][1] ? pct1(Math.round((n / xs[0][1]) * 1000) / 10) + ' des visites' : xs[0][1] ? 'plus que de visites comptées' : '') : 'sur la période') + '</span></li>').join('') + '</ol>' +
+      (t.commandes > t.vues ? '<p class="petit doux">Plus de commandes que de visites : une partie des visites n\'est pas comptée (comptage récent, bloqueur de publicité, achat depuis un lien direct vers le paiement). Les taux de passage reviendront quand les deux se suivront.</p>' : '') + '</section>';
     // boutique par boutique
     h += '<section class="carte-blanche pi-bloc"><h2>Par boutique</h2>' + (bl.boutiques.length ? '<div class="table-defile"><table class="table pi-boutiques"><thead><tr><th>Boutique</th><th class="droite">Commandes</th><th class="droite">Ventes</th><th class="droite">Marge</th><th class="droite">Pub</th><th class="droite">Résultat</th><th>Livraison</th></tr></thead><tbody>' +
       bl.boutiques.map((x) => '<tr><td><a href="#/b/' + x.id + '"><strong>' + esc(x.nom) + '</strong></a>' + (x.vues ? '<br><span class="doux petit">' + milliers(x.vues) + ' visites' + (x.conversion != null ? ' · ' + pct1(x.conversion) + ' achètent' : '') + '</span>' : '') + '</td><td class="droite mono">' + x.commandes + '</td><td class="droite mono">' + eur(x.ca) + '</td>' +
@@ -1763,7 +1837,7 @@
       '<section class="carte-blanche" id="rg-stripe"><div class="section-tete"><h2>Le paiement (Stripe)</h2><p class="doux">' + (st.branche ? 'Branché : ' + (st.source === 'tour' ? 'la clé Stripe de la tour' : 'ta clé') + ', mode ' + (st.mode === 'test' ? 'test' : 'réel') + ', se termine par ' + esc(st.fin) + '.' : 'Pas encore branché.') + '</p></div>' +
       '<p class="petit doux">Conseil : un compte Stripe à part pour tes boutiques (dans Stripe, « Nouveau compte », même entreprise) garde tes ventes e-commerce séparées de Studio Novalem. Colle sa clé secrète (sk_…) ou une clé limitée (rk_…, droit « Checkout Sessions : écriture »). Une clé de test (sk_test_…) permet d\'essayer un achat sans être débité.</p>' +
       '<form data-form="stripe" class="formulaire ligne-form"><label class="champ"><span class="sr">Clé Stripe</span><input name="cle" type="password" autocomplete="off" placeholder="sk_live_… ou rk_live_…"></label><button class="btn noir" type="submit">Brancher</button>' + (st.branche && st.source === 'compte' ? '<button class="btn fantome" type="button" data-action="stripe-retirer">Retirer ma clé</button>' : '') + '</form></section>' +
-      '<section class="carte-blanche" id="rg-ia"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude_etat === 'ok' ? ' (branchée)' : m.claude_etat === 'refusee' ? ' (refusée par Claude : recolle-la ci-dessous)' : m.claude_etat === 'credit' ? ' (plus de crédit sur ton compte Claude)' : ' (pas branchée : colle-la ci-dessous)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' Une boutique complète coûte environ 2 à 4 $ d\'IA (recherches web comprises), un radar environ 0,30 $.</p></div>' +
+      '<section class="carte-blanche" id="rg-ia"><div class="section-tete"><h2>L\'équipe IA</h2><p class="doux">Elle travaille sur ta clé Claude' + (m.claude_etat === 'ok' ? ' (branchée)' : m.claude_etat === 'refusee' ? ' (refusée par Claude : recolle-la ci-dessous)' : m.claude_etat === 'credit' ? ' (plus de crédit sur ton compte Claude)' : ' (pas branchée : colle-la ci-dessous)') + (m.fal ? ', et sur ta clé fal pour les logos et les photos.' : '. Sans clé fal, pas de symbole de logo ni de photo d\'ambiance.') + ' ' + coutsIa() + '</p></div>' +
       '<form data-form="tb-cle-claude" class="formulaire ligne-form"><label class="champ"><span>Clé Claude' + (m.claude_etat === 'ok' ? ' <em class="doux">branchée' + (m.claude_fin ? ', se termine par ' + esc(m.claude_fin) : '') + '</em>' : m.claude_etat === 'refusee' ? ' <em class="rouge-texte">refusée par Claude : à recoller</em>' : m.claude_etat === 'credit' ? ' <em class="rouge-texte">plus de crédit</em>' : ' <em class="rouge-texte">pas branchée</em>') + '</span><input name="cle" type="password" autocomplete="off" placeholder="sk-ant-…" required><small>Sur platform.claude.com, « API keys », « Create key ». La même clé sert au studio vidéo.</small></label><button class="btn noir" type="submit">' + (m.claude ? 'Remplacer' : 'Brancher') + '</button></form>' +
       '<form data-form="budget" class="formulaire ligne-form"><label class="champ"><span>Budget IA du jour</span><div class="avec-unite"><input name="budget_jour" type="number" min="0.05" max="' + esc(m.budget_max || 200) + '" step="0.5" value="' + esc(m.budget_jour) + '"><span>$</span></div><small>Dépensé aujourd\'hui : ' + usd(m.depense_jour || 0) + '. Partagé avec le studio vidéo.</small></label><button class="btn noir" type="submit">Enregistrer</button></form></section>' +
       '<section class="carte-blanche" id="rg-videos"><div class="section-tete"><h2>Les pubs vidéo</h2><p class="doux">Kenza écrit trois pubs par boutique et fait le devis (environ 2 à 4 $). ' + (m.usine ? '' : 'L\'usine de montage n\'est pas branchée : les vidéos ne pourront pas être montées. ') + '</p></div>' +
@@ -1848,7 +1922,7 @@
     const titre = b.arretee ? 'La chaîne est arrêtée' : b.en_panne ? (b.en_panne > 1 ? b.en_panne + ' services en panne' : 'Un service en panne') : 'La chaîne tourne';
     return '<span class="pouls-point ' + etat + '" aria-hidden="true"></span><span class="pouls-texte"><strong>' + titre + '</strong><small>' + (b.age_min < 1 ? 'à l\'instant' : 'il y a ' + b.age_min + ' min') + ', ' + b.services + ' services</small></span>';
   }
-  const TITRES = { accueil: ['Accueil', ''], catalogue: ['Catalogue', 'Les produits que tu peux vendre'], sites: ['Sites', 'Tes boutiques en ligne'], radar: ['Radar', 'Les idées d\'Inès'], commandes: ['Commandes', ''], messages: ['Service client', ''], pilotage: ['Chiffres', ''], reglages: ['Réglages', ''], boutiques: ['Sites', ''] };
+  const TITRES = { accueil: ['Accueil', ''], catalogue: ['Catalogue', 'Les produits que tu peux vendre'], sites: ['Sites', 'Tes boutiques en ligne'], radar: ['Tendances', 'Inès, Jade et Oscar cherchent tes prochains produits'], commandes: ['Commandes', ''], messages: ['Service client', ''], pilotage: ['Chiffres', ''], reglages: ['Réglages', ''], boutiques: ['Sites', ''] };
   function majTitre() {
     const z = $('#barre-titre');
     if (!z) return;
@@ -2030,7 +2104,9 @@
     const tb = S.tb, ch = tb.chiffres, t = ch.total, av = ch.avant, es = tb.demarrage.etapes;
     const faites = es.filter((x) => x.fait).length, reste = es.length - faites, urgents = (tb.alertes || []).filter((a) => a.niveau === 'urgent').length;
     const h = new Date().getHours();
-    const phrase = reste ? (reste > 1 ? 'Encore ' + reste + ' étapes avant ta première vente.' : 'Plus qu\'une étape avant ta première vente.') : urgents ? (urgents > 1 ? urgents + ' points demandent ton attention.' : 'Un point demande ton attention.') : 'Tout tourne.';
+    // (« avant ta première vente » seulement tant qu'il n'y en a pas : une boutique qui vend déjà a d'autres priorités)
+    const vendu = Number(t.commandes) > 0;
+    const phrase = reste && !vendu ? (reste > 1 ? 'Encore ' + reste + ' étapes avant ta première vente.' : 'Plus qu\'une étape avant ta première vente.') : urgents ? (urgents > 1 ? urgents + ' points demandent ton attention.' : 'Un point demande ton attention.') : reste ? (reste > 1 ? 'Encore ' + reste + ' étapes du démarrage à finir.' : 'Une étape du démarrage à finir.') : 'Tout tourne.';
     // la semaine : les sept derniers jours, aujourd'hui marqué
     const sem = ch.serie.slice(-7), maxS = Math.max.apply(null, sem.map((j) => j.ca).concat(0));
     const barres = sem.map((j, k) => {
@@ -2187,7 +2263,28 @@
       '<div class="cat-resume"><span>' + resume + '</span><span class="doux petit">' + [taux, d.assujetti ? 'Chiffres hors TVA' : 'En franchise de TVA, la TVA d\'import est un coût', 'Le port est estimé tant que la fiche n\'est pas ouverte'].filter(Boolean).join('. ') + '.' + '</span></div>' +
       (ps.length ? '<div class="cat-grille">' + ps.map((x, k) => carteCatalogue(x, k)).join('') + '</div>' +
         (d.pages > 1 ? '<nav class="cat-pages" aria-label="Pages"><button class="btn petit" data-action="cat-page" data-page="' + (d.page - 1) + '"' + (d.page <= 1 ? ' disabled' : '') + '>' + ic('gauche') + 'Précédente</button><span class="mono doux">Page ' + d.page + ' sur ' + d.pages + '</span><button class="btn petit" data-action="cat-page" data-page="' + (d.page + 1) + '"' + (d.page >= d.pages ? ' disabled' : '') + '>Suivante' + ic('droite') + '</button></nav>' : '')
-        : erreur ? '' : '<div class="vide-carte grand"><p><strong>' + (f.vue === 'selection' ? 'Ta sélection est vide.' : 'Aucun produit pour ces critères.') + '</strong><span class="doux">' + (f.vue === 'selection' ? 'Sur une fiche ou une carte, le signet garde un produit ici pour décider plus tard.' : (d.traduction ? 'Élargis la gamme ou l\'entrepôt, ou essaie un autre mot.' : 'Le catalogue du fournisseur est en anglais : cherche « wine cooler » plutôt que « cave à vin », ou allume « Noms en français ».')) + '</span></p>' + (f.vue === 'selection' ? '<button class="btn noir" data-action="cat-vue" data-vue="">Parcourir le catalogue</button>' : '<button class="btn" data-action="cat-vider">Enlever les filtres</button>') + '</div>');
+        : erreur ? '' : '<div class="vide-carte grand"><p><strong>' + (f.vue === 'selection' ? 'Ta sélection est vide.' : 'Aucun produit pour ces critères.') + '</strong><span class="doux">' + (f.vue === 'selection' ? 'Sur une fiche ou une carte, le signet garde un produit ici pour décider plus tard.' : (d.traduction ? 'Élargis la gamme ou l\'entrepôt, ou essaie un autre mot.' : 'Le catalogue du fournisseur est en anglais : cherche « wine cooler » plutôt que « cave à vin », ou allume « Noms en français ».')) + '</span></p>' + (f.vue === 'selection' ? '<button class="btn noir" data-action="cat-vue" data-vue="">Parcourir le catalogue</button>' : '<button class="btn" data-action="cat-vider">Enlever les filtres</button>') + '</div>') + (f.vue !== 'selection' && d.branche ? blocRecherchesCj(d) : '');
+  }
+  // Pas dans le catalogue ? CJ le cherche chez ses usines (gratuit, dix par jour) ; ce qu'il trouve s'ouvre ici
+  const ETAT_RECHERCHE = { en_cours: ['gris', 'CJ cherche'], trouve: ['vert', 'Trouvé'], echec: ['rouge', 'Pas trouvé'] };
+  const imageSure = (u) => /^https:\/\/[^/]*(cjdropshipping\.com|aliyuncs\.com|alicdn\.com)\//i.test(String(u || ''));
+  function blocRecherchesCj(d) {
+    const rs = d.recherches || [], pre = S.cat.pre || {};
+    return '<section class="carte-blanche cat-cj" id="cat-cj"><div class="cat-cj-tete"><h2>Pas dans le catalogue ?</h2><p class="doux petit">Colle la page où tu l\'as vu (AliExpress, Amazon, TikTok, une boutique) : CJ le cherche chez ses usines et l\'ajoute à son catalogue, en général sous 24 heures. Gratuit, ' + (d.recherches_jour || 10) + ' recherches par jour au plus. Trouvé, il s\'ouvre ici avec ses vrais prix, et tu crées le site.</p></div>' +
+      '<form data-form="cj-chercher" class="formulaire cat-cj-form" novalidate>' +
+      '<label class="champ"><span>Le produit</span><input name="nom" maxlength="200" required placeholder="Ex. : sunset projection lamp" autocomplete="off" value="' + esc(pre.nom || '') + '"></label>' +
+      '<label class="champ"><span>La page où tu l\'as vu</span><input name="lien" type="url" placeholder="https://..." autocomplete="off" value="' + esc(pre.lien || '') + '"></label>' +
+      '<label class="champ"><span>L\'adresse d\'une photo <small class="doux">si la page ne se lit pas</small></span><input name="image" type="url" placeholder="https://....jpg" autocomplete="off"></label>' +
+      '<label class="champ"><span>Prix d\'achat visé <small class="doux">facultatif</small></span><div class="avec-unite"><input name="prix_usd" type="number" min="0" step="0.5" inputmode="decimal"><span>$</span></div></label>' +
+      '<label class="champ cat-cj-large"><span>Ce qui compte <small class="doux">couleur, taille, matière ; en anglais si tu peux</small></span><input name="remarque" maxlength="200" autocomplete="off" value="' + esc(pre.remarque || '') + '"></label>' +
+      '<label class="case petit"><input type="checkbox" name="similaire" checked> Un produit très proche me va aussi</label>' +
+      '<div class="video-actions"><button class="btn noir" type="submit">Le faire chercher par CJ</button></div></form>' +
+      (rs.length ? '<ul class="cat-cj-liste">' + rs.map((x) => {
+        const e = ETAT_RECHERCHE[x.statut] || ETAT_RECHERCHE.en_cours;
+        return '<li>' + (imageSure(x.image) ? '<img src="' + esc(x.image) + '" alt="" loading="lazy" referrerpolicy="no-referrer">' : '<span class="cat-cj-vide" aria-hidden="true">' + ic('catalogue') + '</span>') +
+          '<div><strong>' + esc(x.nom) + '</strong><span class="petit doux">' + (x.statut === 'echec' ? esc(x.raison || 'CJ ne l\'a pas trouvé.') : x.statut === 'trouve' ? 'Dans le catalogue de CJ.' : 'Demandé le ' + esc(dateCourte(String(x.le || '').slice(0, 10))) + '.') + (x.numero ? ' N° ' + esc(x.numero) + '.' : '') + '</span></div>' +
+          '<span class="pill ' + e[0] + '">' + e[1] + '</span>' + (x.statut === 'trouve' && x.pid ? '<button type="button" class="btn petit" data-action="cat-fiche" data-pid="' + esc(x.pid) + '">Voir la fiche</button>' : '') + '</li>';
+      }).join('') + '</ul>' : '') + '</section>';
   }
   // les noms en français, s'ils sont allumés : demandés pour ceux qui manquent, posés sur les cartes quand ils arrivent
   async function traduireCatalogue() {
@@ -2248,7 +2345,7 @@
       '<div class="tiroir-corps">' +
       '<div class="fiche-galerie"><div class="fiche-grande"><img src="' + esc(f.images[k] || '') + '" alt="' + esc(f.nom_fr || f.nom) + '" referrerpolicy="no-referrer"></div>' + (f.images.length > 1 ? '<div class="fiche-vignettes">' + f.images.map((u, i) => '<button type="button" class="' + (i === k ? 'active' : '') + '" data-action="cat-photo" data-k="' + i + '" aria-label="Photo ' + (i + 1) + '"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></button>').join('') + '</div>' : '') + '</div>' +
       '<section class="fiche-chiffres"><div class="fiche-ch-tete"><h3>Ce que ça rapporte</h3><span class="pill ' + v[0] + '">' + v[1] + '</span></div>' +
-      '<dl class="fiche-eco">' + ligne('Achat', eur(e.achat), usd(f.prix_usd) + (f.prix_usd_max > f.prix_usd ? ' à ' + usd(f.prix_usd_max) + ' selon le modèle' : '')) + ligne('Port vers la France', eur(e.port), e.port_estime ? 'estimé' : 'devis du fournisseur') +
+      '<dl class="fiche-eco">' + ligne('Achat', eur(e.achat), usd(f.prix_usd) + (f.prix_usd_max > f.prix_usd ? ' à ' + usd(f.prix_usd_max) + ' selon le modèle' : '')) + ligne('Port vers la France', eur(e.port), e.port_estime ? (e.port_au_poids ? 'estimé d\'après le poids (' + String(e.port_au_poids >= 1000 ? (Math.round(e.port_au_poids / 100) / 10).toString().replace('.', ',') + ' kg' : e.port_au_poids + ' g') + ')' : 'estimé') : 'devis du fournisseur') +
       (e.hors_ue ? ligne('Douane et TVA d\'import', eur(e.detail.droit + e.detail.tva_import), 'colis venu de hors d\'Europe') : '') + ligne('Coût rendu', '<strong>' + eur(e.rendu) + '</strong>') + ligne('Prix de vente conseillé', '<strong>' + prixCourt(e.prix) + '</strong>', '× ' + String(e.multiple).replace('.', ',') + ' le coût') +
       ligne('Frais de paiement', eur(e.paiement)) + '<div class="total"><dt>Marge par vente, avant pub</dt><dd><strong>' + eur(e.marge) + '</strong><small class="doux">' + String(e.taux_marge).replace('.', ',') + ' % du prix</small></dd></div></dl>' +
       '<p class="petit doux">Une pub payante coûte en moyenne ' + eur(e.cpa_moyen) + ' par vente (estimation à 0,45 € le clic et 2 % d\'acheteurs). ' + (e.marge > e.cpa_moyen ? 'Ta marge la couvre.' : 'Ta marge ne la couvre pas : ce produit se vend par du contenu gratuit, des lots, ou plus cher.') + '</p></section>' +
@@ -2308,6 +2405,14 @@
     }
     if (t === 'creer') return creer(f);
     if (t === 'maison') return creerMaison(f);
+    if (t === 'maison-regler') {
+      const secteur = f.secteur.value.trim(), gamme = (f.querySelector('input[name="gamme"]:checked') || {}).value;
+      if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); f.secteur.focus(); return; }
+      const bt = $('button[type="submit"]', f); if (bt) bt.disabled = true;
+      try { const r = await agir('maison_regler', { id: S.b.id, secteur, gamme }); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); toast('Nils repart avec « ' + secteur + ' »', 'ok'); }
+      catch (x) { toast(x.message, 'ko'); if (bt) bt.disabled = false; }
+      return;
+    }
     if (t === 'trio') return proposerTrio(f);
     if (t === 'vendeur') return enregistrerVendeur(f);
     if (t === 'stripe') {
@@ -2477,6 +2582,7 @@
     if (e.target.matches('[data-assort]')) { compterAssort(); return; }
     if (e.target.matches('[data-import-zip]')) { const f = e.target.files && e.target.files[0]; if (f) importerZip(f); return; }
     if (e.target.matches('[data-rec-change]')) { majBrouillonRec(e.target.form); return; }
+    if (e.target.matches('[data-rec-raison]')) { e.target.dataset.main = '1'; return; }
     // la personne responsable dans l'Union ne se demande que pour un fabricant établi ailleurs
     if (e.target.matches('input[name="sec_hors_ue"]')) { const z = $('[data-sec-resp]'); if (z) z.hidden = !e.target.checked; }
     if (e.target.matches('[data-videos-auto]')) {
@@ -2773,7 +2879,7 @@
     if (act === 'fermer-dossier') { fermerDossier(); return; }
     if (act === 'imprimer-dossier') { const f = $('.dossier-voile iframe'); if (f && f.contentWindow) f.contentWindow.print(); return; }
     if (act === 'copier') { try { await navigator.clipboard.writeText(a.dataset.texte); toast('Copié', 'ok'); } catch (x) { toast('Copie impossible : sélectionne le texte.', 'ko'); } return; }
-    if (act === 'radar-lancer' || act === 'radar-relancer' || act === 'radar-supprimer') return actionRadar(act, a);
+    if (act === 'radar-lancer' || act === 'radar-relancer' || act === 'radar-supprimer' || act === 'radar-cj') return actionRadar(act, a);
     const b = S.b;
     if (!b) return;
     try {
@@ -2852,14 +2958,58 @@
         const r = await agir('photos_studio', { id: b.id });
         appliquer(r.boutique); demarrerSuivi(); toast('Iris prépare la prise de vue', 'ok'); return;
       }
+      if (act === 'photos-relire') {
+        const x = b.photos_non_vues || {};
+        if (!(await confirmer('Faire regarder ' + (x.n > 1 ? 'ces ' + x.n + ' photos' : 'cette photo') + ' ?', 'Nils regarde chaque photo : une photo couverte de texte ou à la marque d\'un autre vendeur quitte la page. Environ ' + dollars(x.devis) + ' sur ta clé Claude. Rien d\'autre ne change.', 'Faire regarder'))) return;
+        a.disabled = true;
+        const r = await agir('photos_relire', { id: b.id });
+        appliquer(r.boutique); toast(r.vues ? r.vues + ' photo' + (r.vues > 1 ? 's regardées' : ' regardée') + (r.texte ? ', ' + r.texte + ' avec du texte : retirée' + (r.texte > 1 ? 's' : '') + ' des rubriques' : ', toutes propres') : 'Rien à regarder', 'ok'); return;
+      }
       if (act === 'photos-reglages') {
         const z = a.closest('.studio-reglages'), s = b.studio_photo || {};
         const auto = $('[data-photos-auto]', z).checked, plafond = Number($('[data-photos-plafond]', z).value);
+        const films = $('[data-films-auto]', z).checked, saisons = $('[data-saisons-auto]', z).checked, saisonsMax = Number($('[data-saisons-max]', z).value);
+        if ((films && !s.films_auto) || (saisons && !s.saisons_auto)) {
+          if (!(await confirmer('Laisser l\'équipe dépenser seule ?', (films && !s.films_auto ? 'Le bandeau et l\'ouverture des boutiques en ligne deviendront des films (environ 1,20 $ le film, deux par décor). ' : '') + (saisons && !s.saisons_auto ? 'Chaque saison, Iris fera le décor quelques jours avant (environ ' + dollars(s.devis_saison || 1.5) + ' par boutique et par décor). ' : '') + 'Le tout sur ton budget IA du jour, et jamais plus de ' + dollars(saisonsMax || 25) + ' par mois.', 'Laisser faire'))) return;
+        }
         if (auto && !s.auto && !(await confirmer('Laisser Iris faire les photos seule ?', 'Pendant la fabrication de chaque nouvelle boutique, le studio photo se lancera sans attendre ton clic : environ ' + dollars(Math.min(plafond || 6, Number(s.devis_defaut) || 3.45)) + ' au plus par boutique, sur ton budget IA du jour. Les boutiques déjà faites ne bougent pas.', 'Allumer'))) return;
         a.disabled = true;
-        await agir('photos_reglages', { id: b.id, auto, plafond });
+        await agir('photos_reglages', { id: b.id, auto, plafond, films, saisons, saisons_max: saisonsMax });
         const r = await lire('boutique', { id: b.id });
         appliquer(r.boutique); toast('Réglages du studio photo enregistrés', 'ok'); return;
+      }
+      if (act === 'films-demander') {
+        const f = b.films || {}, un = !!a.dataset.sha, prix = un ? f.prix : f.devis;
+        if (!(await confirmer(un ? 'Relancer ce film ?' : 'Animer ' + ((f.a_filmer || []).length > 1 ? 'ces scènes' : 'cette scène') + ' ?', 'fal fait un film de ' + (f.duree || 5) + ' secondes en boucle à partir de chaque photo (' + (f.modele || 'Kling') + '), Salomé le contrôle contre la photo. Environ ' + dollars(prix) + ' sur ton budget IA du jour. Un film où le produit change est écarté : la photo reste.', 'Animer'))) return;
+        a.disabled = true;
+        const r = await agir('films_demander', un ? { id: b.id, sha: a.dataset.sha } : { id: b.id });
+        appliquer(r.boutique); toast('Les films partent chez fal', 'ok'); suivreFilms(); return;
+      }
+      if (act === 'film-garder' || act === 'film-ecarter') {
+        if (act === 'film-ecarter' && !(await confirmer('Retirer ce film ?', 'La photo reste à sa place, le film quitte la boutique (republiée dans la minute). Son fichier est effacé.', 'Retirer'))) return;
+        a.disabled = true;
+        const r = await agir(act === 'film-garder' ? 'film_garder' : 'film_ecarter', { id: b.id, sha: a.dataset.sha });
+        appliquer(r.boutique); toast(act === 'film-garder' ? 'Le film part sur la boutique' : 'Film retiré', 'ok'); return;
+      }
+      if (act === 'decor-lancer') {
+        const s = b.studio_photo || {}, nom = ((s.decors || {}).noms || {})[a.dataset.saison] || a.dataset.saison;
+        if (!(await confirmer('Faire le décor « ' + nom + ' » ?', 'Iris refait l\'ouverture, le bandeau, deux moments et le produit posé dans ce décor, Salomé contrôle chaque image contre les vraies photos. Environ ' + dollars(s.devis_saison) + ' au plus, sur ton budget IA du jour. Le décor sort sur la boutique pendant sa saison, puis les images de toujours reviennent.', 'Faire le décor'))) return;
+        a.disabled = true;
+        const r = await agir('decor_lancer', { id: b.id, saison: a.dataset.saison });
+        appliquer(r.boutique); toast(r.note || 'Iris prépare le décor', 'ok'); if (!r.note) demarrerSuivi(); return;
+      }
+      if (act === 'concept-refaire') {
+        if (!(await confirmer('Chercher le concept ?', 'Oscar imagine trois grandes idées pour la marque, un jury les note sur six critères et aiguise la meilleure. Environ ' + dollars(b.concept_devis || 0.3) + ' sur ta clé Claude. La boutique ne change pas : ses textes, photos et pubs s\'en serviront quand tu les referas.', 'Chercher'))) return;
+        a.disabled = true;
+        const r = await agir('concept_refaire', { id: b.id });
+        appliquer(r.boutique); demarrerSuivi(); toast('Oscar cherche la grande idée', 'ok'); return;
+      }
+      if (act === 'modele3d-retoucher') {
+        const px = (((b.modele3d || {}).prix_retouche) || 0.3) + 0.05;
+        if (!(await confirmer('Repeindre le modèle 3D ?', 'Élise repeint le modèle d\'après la vraie photo : environ ' + dollars(px) + ' sur ton budget IA du jour, puis l\'usine refait les rendus (gratuit) et le contrôle recommence. Fidèle, ses vidéos vont sur la fiche ; sinon rien ne change sur la boutique.', 'Repeindre'))) return;
+        a.disabled = true;
+        const r = await agir('modele3d_retoucher', { id: b.id });
+        S.mv3d = null; appliquer(r.boutique); toast('Élise repeint le modèle 3D', 'ok'); suivre3d(); return;
       }
       if (act === 'modele3d-refaire') {
         if (!(await confirmer('Refaire le modèle 3D ?', 'Une nouvelle reconstruction à partir des photos gardées : environ ' + dollars(((b.modele3d || {}).prix) || 1.2) + ' chez fal sur ton budget IA du jour, puis les rendus à l\'usine (gratuit). L\'ancien modèle et ses rendus sont effacés.', 'Refaire'))) return;
@@ -2929,7 +3079,7 @@
   window.addEventListener('beforeunload', (e) => { if (S.sale || S.creation) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ── le dossier de la marque : tout ce que l'équipe a produit ── */
-  const PARTIES = [['fournisseurs', 'Fournisseurs', 'sami'], ['marche', 'Marché et niche', 'camille'], ['concurrents', 'Veille', 'victor'], ['analyse', 'Concurrence', 'victor'], ['voix_client', 'Voix du client', 'chloe'], ['plateforme', 'Plateforme', 'lena'], ['naming', 'Nom et voix', 'arthur'], ['charte', 'Charte', 'salome'], ['mots_cles', 'SEO', 'sofia'], ['audit', 'Audit SEO', 'hugo'], ['pub_google', 'Google Ads', 'max'], ['pub_social', 'Meta et TikTok', 'zoe'], ['rapport', 'Rapport', 'margaux']];
+  const PARTIES = [['fournisseurs', 'Fournisseurs', 'sami'], ['marche', 'Marché et niche', 'camille'], ['concurrents', 'Veille', 'victor'], ['analyse', 'Concurrence', 'victor'], ['voix_client', 'Voix du client', 'chloe'], ['concept', 'Le concept', 'oscar'], ['plateforme', 'Plateforme', 'lena'], ['naming', 'Nom et voix', 'arthur'], ['charte', 'Charte', 'salome'], ['mots_cles', 'SEO', 'sofia'], ['audit', 'Audit SEO', 'hugo'], ['pub_google', 'Google Ads', 'max'], ['pub_social', 'Meta et TikTok', 'zoe'], ['rapport', 'Rapport', 'margaux']];
   function panneauDossier(b) {
     const d = b.dossier || {}, e = (b.offre || {}).economie, r = d.rapport || {};
     const faites = PARTIES.filter(([k]) => d[k]);
@@ -2944,7 +3094,9 @@
     if (a && a.angle_differenciant) h += '<h3 class="titre-bloc">La place à prendre</h3><p>' + esc(a.angle_differenciant) + '</p>';
     const fo = d.fournisseurs;
     if (fo && (fo.offres || []).length) h += '<h3 class="titre-bloc">Le fournisseur</h3><p>' + esc(fo.offres[0].fournisseur) + ' (' + esc(fo.offres[0].entrepot) + ') : <span class="mono">' + eur(fo.offres[0].cout_rendu.total) + '</span> rendu en France, ' + fo.offres.length + ' offres comparées' + (fo.cj && fo.cj.offres ? ', dont ' + fo.cj.offres + ' au prix CJ réel' : '') + '.</p>';
-    h += '<h3 class="titre-bloc">Les livrables</h3><ul class="livrables">' + PARTIES.map(([cle, nom, ag]) => '<li class="' + (d[cle] ? 'fait' : '') + '"><span class="avatar petit" style="--c:' + esc((S.d.equipe[ag] || {}).couleur || '#999') + '">' + esc(((S.d.equipe[ag] || {}).prenom || '?')[0]) + '</span><span>' + esc(nom) + '</span><span class="doux petit">' + (d[cle] ? 'prêt' : 'à venir') + '</span></li>').join('') + '</ul></div>';
+    // (une mission « faite » dont le livrable est vide n'est pas prête : elle attend sa reprise, bandeau en haut)
+    const videDe = (cle) => (b.chaine || []).some((x) => x.id === cle && x.vide);
+    h += '<h3 class="titre-bloc">Les livrables</h3><ul class="livrables">' + PARTIES.map(([cle, nom, ag]) => '<li class="' + (d[cle] && !videDe(cle) ? 'fait' : '') + '"><span class="avatar petit" style="--c:' + esc((S.d.equipe[ag] || {}).couleur || '#999') + '">' + esc(((S.d.equipe[ag] || {}).prenom || '?')[0]) + '</span><span>' + esc(nom) + '</span><span class="doux petit">' + (videDe(cle) ? '<span class="rouge-texte">vide, à refaire</span>' : d[cle] ? 'prêt' : 'à venir') + '</span></li>').join('') + '</ul></div>';
     return h;
   }
   async function ouvrirDossier(b) {
@@ -2988,11 +3140,42 @@
     return '';
   }
 
+  /* ── le concept d'Oscar : la grande idée, ce qui la fait vivre, et le jugement du jury ── */
+  const CRITERES_CONCEPT = { surprise: 'Surprise', verite: 'Vérité du client', difference: 'Différence', contenu: 'Contenu', credibilite: 'Crédibilité', simplicite: 'Simplicité' };
+  function blocConcept(b) {
+    const k = (b.dossier || {}).concept, m = (b.chaine || []).find((x) => x.id === 'concept') || {};
+    const enCours = m.etat === 'en_cours' || (m.reprise && m.etat !== 'fait');
+    if (!k || !k.concept) {
+      if (enCours) return '<div class="concept concept-vide"><p class="surtitre">Le concept</p><p><span class="pulse" aria-hidden="true"></span> Oscar cherche la grande idée de la marque ; le jury la note ensuite.</p></div>';
+      if (b.statut !== 'en_ligne') return '';
+      return '<div class="concept concept-vide"><p class="surtitre">Le concept</p><p>Cette marque est née avant Oscar : elle n\'a pas encore sa grande idée. Il en imagine trois (la vérité du client, le rituel, le signe qui revient, la série de contenus, l\'offre qui porte un nom, le coup de lancement), le jury les note et aiguise la meilleure. Les textes, les photos, les pubs et les réseaux que tu referas s\'en serviront.</p>' +
+        '<div class="video-actions"><button type="button" class="btn" data-action="concept-refaire">Trouver le concept (environ ' + dollars(b.concept_devis || 0.3) + ')</button></div></div>';
+    }
+    const c = k.concept, j = k.jury || {}, n = (j.notes || [])[j.choisi] || {};
+    const ligne = (titre, txt) => (txt ? '<div><dt>' + titre + '</dt><dd>' + esc(txt) + '</dd></div>' : '');
+    const se = c.serie || {};
+    let h = '<div class="concept"><p class="surtitre">Le concept' + (n.score ? ' <span class="pill vert">' + n.score + '/100 au jury</span>' : '') + '</p><p class="grand-texte">' + esc(c.nom) + '</p><p class="concept-idee">' + esc(c.idee) + '</p>' +
+      (c.manifeste ? '<blockquote class="concept-manifeste">' + esc(c.manifeste) + '</blockquote>' : '') +
+      '<dl class="concept-grille">' + ligne('La vérité du client', c.insight) + ligne('Contre', c.tension) + ligne('Le rituel', c.rituel) + ligne('Le signe qui revient', c.totem) +
+      (se.nom ? '<div><dt>La série</dt><dd><strong>' + esc(se.nom) + '</strong> : ' + esc(se.format || '') + ((se.episodes || []).length ? '<ul>' + se.episodes.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '</dd></div>' : '') +
+      ligne('L\'offre qui porte un nom', c.offre_signature) + ligne('Le coup de lancement', c.coup) + ligne('La preuve', c.preuve) + ligne('Ce que personne d\'autre ne peut dire', c.difference) + ligne('Toute la collection', c.collection) + '</dl>' +
+      ((c.mots || []).length ? '<p class="petit"><strong>Nos mots :</strong> ' + c.mots.map(esc).join(', ') + ((c.jamais || []).length ? ' · <strong>jamais :</strong> ' + c.jamais.map(esc).join(', ') : '') + '</p>' : '') +
+      (j.avis ? '<div class="note-margaux"><strong>Le jury</strong><p>' + esc(j.avis) + '</p>' + ((j.faiblesses || []).length ? '<p class="petit doux">Aiguisé : ' + j.faiblesses.map(esc).join(' ; ') + '</p>' : '') + '</div>' : '');
+    if ((k.territoires || []).length > 1) {
+      h += '<details class="concept-autres"><summary class="petit">Les trois idées d\'Oscar et leurs notes</summary><ol>' + k.territoires.map((t, i) => {
+        const nt = (j.notes || [])[i] || {};
+        return '<li' + (i === j.choisi ? ' class="choisi"' : '') + '><strong>' + esc(t.nom) + '</strong>' + (nt.score ? ' <span class="mono">' + nt.score + '/100</span>' : '') + '<p>' + esc(t.idee) + '</p>' +
+          '<p class="petit doux">' + Object.keys(CRITERES_CONCEPT).map((cr) => CRITERES_CONCEPT[cr] + ' ' + (nt[cr] || '?')).join(' · ') + (nt.remarque ? '. ' + esc(nt.remarque) : '') + '</p></li>';
+      }).join('') + '</ol></details>';
+    }
+    if (!enCours && b.statut === 'en_ligne') h += '<div class="video-actions"><button type="button" class="btn fantome petit" data-action="concept-refaire">Chercher un autre concept (environ ' + dollars(b.concept_devis || 0.3) + ')</button></div>';
+    return h + '</div>';
+  }
   /* ── la marque : le logo choisi, le nom, la plateforme, la palette ── */
   function panneauMarque(b) {
     const d = b.dossier || {}, id = b.identite || {}, lg = id.logos || [], n = d.naming, p = d.plateforme, ch = d.charte, L = b.liens || {};
-    if (!p && !n && !lg.length) return attenteEquipe('Léna, Arthur, Salomé, Clémence et Élise construisent la marque après les études et l\'offre.');
-    let h = '<div class="formulaire">';
+    if (!p && !n && !lg.length && !d.concept) return attenteEquipe('Oscar, Léna, Arthur, Salomé, Clémence et Élise construisent la marque après les études et l\'offre.');
+    let h = '<div class="formulaire">' + blocConcept(b);
     if (p) h += '<div class="plateforme"><p class="surtitre">La niche</p><p class="grand-texte">' + esc((p.niche || {}).nom || '') + '</p><p>' + esc(p.promesse || '') + '</p><p class="petit doux">Contre : ' + esc((p.niche || {}).ennemi || '') + ' · Archétype : ' + esc(p.archetype || '') + ' · ' + esc((p.personnalite || []).join(', ')) + '</p></div>';
     if (lg.length && Number(id.version) === 2) h += pistesMarque(b);
     else if (lg.length) {
@@ -3025,7 +3208,7 @@
     let h = '<div class="formulaire">';
     if (au) {
       const ko = au.checks.filter((x) => !x.ok);
-      h += '<div class="score-seo"><strong class="mono">' + au.score + '</strong><span>/100</span><p>Score SEO de Hugo, sur les vraies pages' + (mc ? ' · mot-clé « ' + esc(mc.principal.mot_cle) + ' »' : '') + '</p></div>' +
+      h += '<div class="score-seo"><strong class="mono">' + au.score + '</strong><span>/100</span><p>Score SEO de Hugo, sur les vraies pages' + (mc && mc.principal && mc.principal.mot_cle ? ' · mot-clé « ' + esc(mc.principal.mot_cle) + ' »' : mc ? ' · la stratégie de mots-clés est à refaire' : '') + '</p></div>' +
         (ko.length ? '<ul class="checks">' + ko.map((x) => '<li><strong>' + esc(x.texte) + '</strong><br><span class="petit doux">' + esc(x.conseil || '') + '</span></li>').join('') + '</ul>' : '<p class="petit vert-texte">Tout est en ordre.</p>');
     } else h += attenteEquipe('Sofia, Jeanne et Hugo s\'occupent du SEO après la marque.');
     if ((b.guides || []).length) h += '<h3 class="titre-bloc">Les guides de Jeanne</h3><ul class="liste-simple">' + b.guides.map((x) => '<li><button type="button" class="lien" data-action="voir-page" data-page="guides/' + esc(x.slug) + '">' + esc(x.titre) + '</button> <span class="doux petit">' + x.mots + ' mots · « ' + esc(x.mot_cle || '') + ' »</span></li>').join('') + '</ul>';
@@ -3035,7 +3218,7 @@
     }
     if (g) {
       h += '<h3 class="titre-bloc">Google Ads (Max)</h3><div class="kpis-grille">' + '<div class="kpi-carte"><span>Budget</span><strong class="mono">' + eur(g.budget_jour) + '</strong><small>par jour</small></div><div class="kpi-carte"><span>Coût par vente visé</span><strong class="mono">' + eur(g.cpa_cible) + '</strong></div><div class="kpi-carte"><span>Maximum</span><strong class="mono">' + eur(g.cpa_max) + '</strong></div></div>' +
-        '<p class="petit">' + esc(g.strategie || '') + '</p><p><a class="btn" href="' + esc(API + '?op=export_google&id=' + b.id) + '" download>Télécharger pour Google Ads Editor</a></p><p class="petit doux">' + g.groupes.length + ' groupes d\'annonces, ' + g.groupes.reduce((s, x) => s + x.mots_cles.length, 0) + ' mots-clés, ' + (g.negatifs || []).length + ' négatifs. La campagne arrive EN PAUSE : rien n\'est dépensé tant que tu ne l\'actives pas.</p>';
+        '<p class="petit">' + esc(g.strategie || '') + '</p>' + (!(g.groupes || []).length ? '<p class="petit rouge-texte">La campagne est vide (aucun groupe d\'annonces) : rien à télécharger. Elle se refait avec la stratégie de mots-clés (bandeau en haut).</p>' : '<p><a class="btn" href="' + esc(API + '?op=export_google&id=' + b.id) + '" download>Télécharger pour Google Ads Editor</a></p><p class="petit doux">' + g.groupes.length + ' groupes d\'annonces, ' + g.groupes.reduce((s, x) => s + x.mots_cles.length, 0) + ' mots-clés, ' + (g.negatifs || []).length + ' négatifs. La campagne arrive EN PAUSE : rien n\'est dépensé tant que tu ne l\'actives pas.</p>');
     } else if (b.statut === 'en_ligne') h += '<p class="petit doux">Max prépare Google Ads dès que la boutique est en ligne.</p>';
     if (so) {
       const rg = so.regles || {};
@@ -3253,11 +3436,17 @@
   }
   // TikTok Shop : la boutique face à ses règles (relevées à une date, sources à l'appui), et la marge commission prise
   const TT_NIVEAU = { ok: ['vert', 'OK'], attention: ['jaune', 'À voir'], bloquant: ['rouge', 'Bloque'] };
+  // ce que l'équipe coûte vraiment : la moyenne des boutiques déjà faites (une maison compte à part), sinon l'estimation
+  function coutsIa() {
+    const faites = (S.d.boutiques || []).filter((x) => x.genre !== 'maison' && !x.maison_id && Number(x.cout_usd) >= 0.5 && ['fabrication', 'erreur'].indexOf(x.statut) < 0);
+    const moy = faites.length ? faites.reduce((t, x) => t + Number(x.cout_usd), 0) / faites.length : 0;
+    return (faites.length ? (faites.length > 1 ? 'Tes boutiques ont coûté en moyenne ' : 'Ta boutique a coûté ') + dollars(moy) + ' d\'IA' + (faites.length > 1 ? ' chacune' : '') + ' (recherches web comprises)' : 'Une boutique complète coûte environ 2 à 5 $ d\'IA (recherches web comprises)') + ', un radar environ 1 $.';
+  }
   function blocTiktokShop(b) {
     const t = b.tiktok_shop;
     if (!t) return '';
     const m = t.marge;
-    return '<div class="rx-bloc tt-shop"><h3 class="titre-bloc">Vendre sur TikTok Shop ' + (t.pret ? '<span class="pill vert">Prête</span>' : '<span class="pill rouge">' + t.bloquants + ' point' + (t.bloquants > 1 ? 's' : '') + ' bloque' + (t.bloquants > 1 ? 'nt' : '') + '</span>') + '</h3>' +
+    return '<div class="rx-bloc tt-shop"><h3 class="titre-bloc">Vendre sur TikTok Shop ' + (t.pret ? '<span class="pill vert">Prête</span>' : t.bloquants ? '<span class="pill rouge">' + t.bloquants + ' point' + (t.bloquants > 1 ? 's' : '') + ' bloque' + (t.bloquants > 1 ? 'nt' : '') + '</span>' : '<span class="pill jaune">À vérifier</span>') + '</h3>' +
       '<p class="petit doux">La boutique dans TikTok : le client achète sans quitter la vidéo. Le Comptoir ne peut pas y créer la fiche (TikTok n\'ouvre pas son API) : tu la crées dans le <a href="' + esc(t.seller_center) + '" target="_blank" rel="noopener noreferrer">Seller Center</a> avec les textes, les photos et les vidéos de la boutique. Règles relevées le ' + esc(t.releve) + ' : TikTok peut les changer.</p>' +
       '<ul class="tt-points">' + t.points.map((x) => '<li><span class="pill ' + TT_NIVEAU[x.niveau][0] + '">' + TT_NIVEAU[x.niveau][1] + '</span><span class="petit">' + esc(x.texte) + '</span></li>').join('') + '</ul>' +
       (m ? '<div class="fiche">' + [['Prix', eur(m.prix)], ['Commission TikTok (' + Math.round(m.taux * 100) + ' %' + (t.famille ? ', ' + esc(t.famille) : '') + ')', '− ' + eur(m.commission)], ['Reste par vente', '<strong class="mono">' + eur(m.marge) + '</strong>'], ['Sur ta boutique (Stripe)', eur(m.comptoir)], ['Les 60 premiers jours (4 %, sous conditions)', eur(m.nouveau)]].map(([x, y]) => '<div class="fiche-ligne"><span class="doux">' + x + '</span><span>' + y + '</span></div>').join('') + '</div><p class="petit doux">Avant pub, et avant la commission d\'un créateur affilié quand c\'est lui qui fait la vente (le taux que tu fixes, souvent 10 à 20 %).</p>' : '') +
@@ -3382,7 +3571,7 @@
   }
 
   /* ── le studio 3D d'Élise : le vrai produit reconstruit en 3D, vérifié, puis les rendus studio de l'usine ── */
-  const ETAT3D = { a_refaire: 'repart de zéro', vues: 'choisit les meilleures photos', modele: 'reconstruit le produit en 3D à partir de ses photos (fal, 2 à 5 minutes)', usine: 'fait les rendus studio à l\'usine (10 à 25 minutes, selon la machine du jour)', verifier: 'compare le modèle 3D aux vraies photos' };
+  const ETAT3D = { a_refaire: 'repart de zéro', vues: 'choisit les meilleures photos', modele: 'reconstruit le produit en 3D à partir de ses photos (fal, 2 à 5 minutes)', usine: 'fait les rendus studio à l\'usine (10 à 25 minutes, selon la machine du jour)', verifier: 'compare le modèle 3D aux vraies photos' , a_retoucher: 'va repeindre le modèle d\'après la vraie photo', retouche: 'repeint le modèle d\'après la vraie photo (fal, 1 à 3 minutes)' };
   const ANGLE3D = { face: 'face', trois_quarts: 'trois-quarts', droite: 'droite', gauche: 'gauche', dos: 'dos', dessus: 'dessus' };
   const PARTIES3D = { fixe: 'contrôle, packshots, fichiers 3D', tour: 'rotation 360°', approche: 'gros plan', revele: 'sortie du noir' };
   function panneau3d(b) {
@@ -3394,8 +3583,12 @@
       const parties = m.etat === 'usine' ? ' <span class="doux">' + Object.keys(PARTIES3D).map((k) => PARTIES3D[k] + ' ' + (m.parties[k] === 'ok' ? '✓' : m.parties[k] === 'echec' ? '✕' : '…')).join(' · ') + '</span>' : '';
       h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Élise</strong> ' + esc(ETAT3D[m.etat]) + '.' + parties + '</p></div>';
     } else if (m.etat === 'pret') {
-      h += '<div class="bandeau vert"><p><strong>Modèle fidèle au vrai produit' + (v.note != null ? ' (' + v.note + '/10)' : '') + '.</strong> ' + esc(v.resume || '') + '</p></div>';
+      h += '<div class="bandeau vert"><p><strong>Modèle fidèle au vrai produit' + (v.note != null ? ' (' + v.note + '/10)' : '') + '.</strong> ' + esc(v.resume || '') + (m.plans_sur_la_fiche ? ' Ses vidéos sont sur la fiche de la boutique : la rotation dans la galerie, les trois plans dans « Sous tous les angles ».' : '') + '</p></div>';
     } else if (m.etat === 'rejete') {
+      // la forme est juste, les couleurs ou les matières non : Élise peut repeindre le modèle d'après la vraie photo
+      if (m.retouchable) h += '<div class="devis-videos"><div><p class="surtitre">Repeindre le modèle</p><p class="petit doux">La silhouette est la bonne : ce sont les couleurs, les matières ou les marquages qui manquent. Élise repeint le modèle d\'après la vraie photo (environ ' + dollars((m.prix_retouche || 0.3) + 0.05) + ' sur ton budget IA du jour), l\'usine refait les rendus (gratuit) et le contrôle recommence. Fidèle, ses vidéos vont sur la fiche de la boutique.</p></div>' +
+        (!me.fal ? '<p class="petit rouge-texte">Il faut la clé fal (studio, Réglages, Connexions).</p>' : '<div class="video-actions"><button type="button" class="btn principal" data-action="modele3d-retoucher">Repeindre le modèle</button></div>') + '</div>';
+      else if (m.pourquoi_pas_retouche && m.retouche) h += '<p class="petit doux">Déjà repeint une fois (' + (m.retouche.avant && m.retouche.avant.note != null ? m.retouche.avant.note + '/10 avant' : 'sans changer assez') + ') : pour aller plus loin, il faut plus de photos du produit (l\'échantillon reçu, photographié de face, de côté et de dos, déposé dans l\'onglet Photos), puis « Refaire le modèle 3D ».</p>';
       h += '<div class="bandeau jaune"><p><strong>Modèle écarté' + (v.note != null ? ' (' + v.note + '/10)' : '') + ' :</strong> il ne ressemblait pas assez au vrai produit, il n\'est utilisé nulle part. ' + esc(v.resume || '') + '</p>' + ((v.ecarts || []).length ? '<ul class="petit">' + v.ecarts.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '<p class="petit doux">Le plus efficace : ajouter des photos nettes du produit sous d\'autres angles (onglet Photos), puis refaire.</p></div>';
     } else if (m.etat === 'impossible') {
       h += '<div class="bandeau jaune"><p>' + esc(m.raison || 'Pas de modèle 3D pour ce produit.') + '</p></div>';
@@ -3412,7 +3605,7 @@
     if ((f.packs || []).length) h += '<h3 class="titre-bloc">Les packshots studio</h3><div class="packs-3d">' + f.packs.map((ch) => '<figure>' + img(ch) + (L[ch] ? '<a class="mini" href="' + esc(L[ch]) + '" target="_blank" rel="noopener" download>JPG</a>' : '') + '</figure>').join('') + '</div>' +
       '<p class="petit doux">' + (m.etat === 'pret' ? 'Ajoutés à la galerie de la boutique (onglet Photos, où tu peux les écarter).' : 'Ajoutés à la galerie seulement si le modèle est validé.') + '</p>';
     const plans = Object.keys(f.plans || {});
-    if (plans.length) h += '<h3 class="titre-bloc">Les plans animés (Kenza les monte dans les pubs)</h3><div class="videos-grille">' + plans.map((k) => { const p = f.plans[k]; return '<figure class="video-carte"><div class="video-cadre">' + (L[p.video] ? '<video src="' + esc(L[p.video]) + '"' + (L[p.vignette] ? ' poster="' + esc(L[p.vignette]) + '"' : '') + ' controls playsinline muted loop preload="none"></video>' : '') + '</div><figcaption><strong>' + esc(PARTIES3D[k] || k) + '</strong><span class="doux petit">' + (p.duree ? String(p.duree).replace('.', ',') + ' s' : '') + '</span>' + (L[p.video] ? '<span class="video-actions"><a class="mini" href="' + esc(L[p.video]) + '" target="_blank" rel="noopener" download>MP4</a></span>' : '') + '</figcaption></figure>'; }).join('') + '</div>';
+    if (plans.length) h += '<h3 class="titre-bloc">' + (m.etat === 'pret' ? 'Les plans animés : sur la fiche de la boutique et dans les pubs de Kenza' : 'Les plans animés : pas utilisés tant que le modèle n\'est pas fidèle') + '</h3><div class="videos-grille">' + plans.map((k) => { const p = f.plans[k]; return '<figure class="video-carte"><div class="video-cadre">' + (L[p.video] ? '<video src="' + esc(L[p.video]) + '"' + (L[p.vignette] ? ' poster="' + esc(L[p.vignette]) + '"' : '') + ' controls playsinline muted loop preload="none"></video>' : '') + '</div><figcaption><strong>' + esc(PARTIES3D[k] || k) + '</strong><span class="doux petit">' + (p.duree ? String(p.duree).replace('.', ',') + ' s' : '') + '</span>' + (L[p.video] ? '<span class="video-actions"><a class="mini" href="' + esc(L[p.video]) + '" target="_blank" rel="noopener" download>MP4</a></span>' : '') + '</figcaption></figure>'; }).join('') + '</div>';
     // refaire
     if (!ETAT3D[m.etat] || m.etat === 'a_refaire') {
       const manque = !me.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !me.usine ? 'L\'usine n\'est pas branchée (jeton GitHub de la tour).' : '';
@@ -3445,9 +3638,25 @@
     }).catch(() => { z.innerHTML = '<span class="doux petit">La visionneuse 3D n\'a pas pu se charger.</span>'; mvPret = null; });
   }
   // la reconstruction avance tant que la page la regarde (hors fabrication : refaite depuis l'onglet)
+  // les films en route : ils avancent pendant que Louis regarde la boutique
+  async function suivreFilms() {
+    const b = S.b;
+    const actif = (x) => !!x && (x.films || []).some((f) => FILMS_ACTIFS.indexOf(f.etat) >= 0);
+    if (!b || !actif(b.films) || S.pompeFilms) return;
+    const id = b.id;
+    S.pompeFilms = true;
+    try {
+      while (S.b && S.b.id === id && S.vue === 'boutiques' && actif(S.b.films)) {
+        await attendre(20000);
+        if (!S.b || S.b.id !== id) break;
+        const r = await agir('films_avancer', { id }).catch(() => null);
+        if (r && r.boutique && S.b && S.b.id === id) appliquer(r.boutique);
+      }
+    } finally { S.pompeFilms = false; }
+  }
   async function suivre3d() {
     const b = S.b, m = b && b.modele3d;
-    const actif = (x) => x && ['vues', 'modele', 'usine', 'verifier', 'a_refaire'].indexOf(x.etat) >= 0;
+    const actif = (x) => x && ['vues', 'modele', 'usine', 'verifier', 'a_refaire', 'a_retoucher', 'retouche'].indexOf(x.etat) >= 0;
     if (!actif(m) || b.prochaine === 'rendus' || b.statut === 'fabrication' || S.pompe3d) return;
     const id = b.id;
     S.pompe3d = true;
@@ -3480,11 +3689,18 @@
   }
 
   /* ── le radar d'Inès : les produits qui se vendent, avec leurs chiffres ── */
+  // le bureau des tendances : trois cellules, le même calcul derrière
+  const RADAR_CELLULES = [
+    ['demande', 'La demande qui existe', 'Inès', 'Ce qui se vend et monte en ce moment : TikTok, Amazon, AliExpress, Google.'],
+    ['niches', 'Les niches cachées', 'Jade', 'Des communautés passionnées que personne ne sert bien : un métier, une passion, une situation de vie.'],
+    ['creer', 'La demande à créer', 'Oscar', 'Des produits dont l\'envie naît d\'une idée : un effet qui se voit, un rituel nouveau, un usage détourné.']
+  ];
   function vueRadar() {
     const m = S.d.moi;
-    return '<div class="page radar"><div class="page-tete"><h1>Le radar</h1><p class="doux">Inès cherche ce qui se vend et monte en ce moment (TikTok, Amazon, AliExpress, Google), construit une niche autour de chaque produit, et la tour calcule tout : coût rendu en France, marge, coût par vente maximum, ROAS de rentabilité, score sur 100.' + (m.cj ? ' Avec ta clé CJ, les trois meilleurs ont leur vrai prix fournisseur.' : ' <a href="#/reglages">Branche CJ</a> pour avoir les vrais prix fournisseur.') + (m.pouls ? ' Le pouls est branché : chaque produit est mesuré sur les 30 derniers jours (TikTok, pubs Meta, TikTok Shop).' : ' <a href="#/reglages">Branche le pouls</a> pour mesurer chaque produit sur les 30 derniers jours au lieu de l\'estimer.') + '</p></div>' +
-      '<form data-form="radar" class="carte-blanche formulaire radar-form"><div class="grille-3"><label class="champ"><span>Un thème (ou rien)</span><input name="theme" maxlength="200" placeholder="ex. sommeil, cuisine, animaux, sport à la maison"></label><label class="champ"><span>Prix de vente visé</span><div class="grille-2"><div class="avec-unite"><input name="prix_min" type="number" min="0" max="1000" placeholder="20"><span>€</span></div><div class="avec-unite"><input name="prix_max" type="number" min="0" max="2000" placeholder="60"><span>€</span></div></div></label><label class="champ"><span>Budget de pub</span><div class="avec-unite"><input name="budget" type="number" min="0" max="10000" value="20"><span>€ / jour</span></div></label></div>' +
-      '<label class="champ"><span>À éviter</span><input name="exclure" maxlength="300" placeholder="ex. électronique, tailles, produits de beauté"></label><button class="btn noir" type="submit">Lancer Inès</button></form><div id="idees"><div class="chargement">Chargement…</div></div></div>';
+    return '<div class="page radar"><div class="page-tete"><h1>Le bureau des tendances</h1><p class="doux">Trois cellules cherchent des produits, chacune à sa façon, et construisent une niche autour de chacun ; la tour calcule tout : coût rendu en France, marge, coût par vente maximum, ROAS de rentabilité, score sur 100.' + (m.cj ? ' Avec ta clé CJ, les trois meilleurs ont leur vrai prix fournisseur.' : ' <a href="#/reglages">Branche CJ</a> pour avoir les vrais prix fournisseur.') + (m.pouls ? ' Le pouls est branché : chaque produit est mesuré sur les 30 derniers jours (TikTok, pubs Meta, TikTok Shop).' : ' <a href="#/reglages">Branche le pouls</a> pour mesurer chaque produit sur les 30 derniers jours au lieu de l\'estimer.') + '</p></div>' +
+      '<form data-form="radar" class="carte-blanche formulaire radar-form">' + '<fieldset class="radar-cellules"><legend class="sr">Qui cherche</legend>' + RADAR_CELLULES.map(([cle, nom, qui, txt], k) => '<label class="radar-cellule"><input type="radio" name="cellule" value="' + cle + '"' + (k === 0 ? ' checked' : '') + '><span><strong>' + nom + '</strong><small>' + qui + '</small><span class="petit doux">' + txt + '</span></span></label>').join('') + '</fieldset>' +
+      '<div class="grille-3"><label class="champ"><span>Un thème (ou rien)</span><input name="theme" maxlength="200" placeholder="ex. sommeil, cuisine, animaux, sport à la maison"></label><label class="champ"><span>Prix de vente visé</span><div class="grille-2"><div class="avec-unite"><input name="prix_min" type="number" min="0" max="1000" placeholder="20"><span>€</span></div><div class="avec-unite"><input name="prix_max" type="number" min="0" max="2000" placeholder="60"><span>€</span></div></div></label><label class="champ"><span>Budget de pub</span><div class="avec-unite"><input name="budget" type="number" min="0" max="10000" value="20"><span>€ / jour</span></div></label></div>' +
+      '<label class="champ"><span>À éviter</span><input name="exclure" maxlength="300" placeholder="ex. électronique, tailles, produits de beauté"></label><button class="btn noir" type="submit">Lancer la recherche</button></form><div id="idees"><div class="chargement">Chargement…</div></div></div>';
   }
   async function chargerRadar() {
     try { S.radar = (await lire('radar')).idees; } catch (x) { S.radar = []; toast(x.message, 'ko'); }
@@ -3519,6 +3735,8 @@
     const V = { rentable: 'vert', serre: 'jaune', difficile: 'rouge', perte: 'rouge' }[p.economie.verdict] || '';
     return '<article class="produit-radar"><div class="pr-tete"><div class="pr-score" style="--s:' + p.score.total + '"><strong>' + p.score.total + '</strong><small>/100</small></div><div><h3>' + esc(p.nom) + '</h3><p class="petit"><strong>Niche :</strong> ' + esc(p.niche) + '</p></div></div>' +
       '<p>' + esc(p.probleme || p.description || '') + '</p>' + ((p.pourquoi || []).length ? '<ul class="petit">' + p.pourquoi.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') +
+      (p.communaute ? '<div class="pr-cellule"><p class="petit"><strong>La communauté :</strong> ' + esc(p.communaute.nom) + (p.communaute.taille ? ' (' + esc(p.communaute.taille) + ')' : '') + '</p>' + (p.communaute.manque ? '<p class="petit"><strong>Ce qui lui manque :</strong> ' + esc(p.communaute.manque) + '</p>' : '') + ((p.communaute.lieux || []).length ? '<p class="petit doux">Où elle se retrouve : ' + p.communaute.lieux.map(esc).join(' ; ') + '</p>' : '') + '</div>' : '') +
+      (p.concept ? '<div class="pr-cellule"><p class="petit"><strong>L\'idée qui crée la demande :</strong> ' + esc(p.concept.idee) + '</p>' + (p.concept.serie ? '<p class="petit"><strong>La série :</strong> ' + esc(p.concept.serie) + '</p>' : '') + (p.concept.coup ? '<p class="petit"><strong>Le coup :</strong> ' + esc(p.concept.coup) + '</p>' : '') + '</div>' : '') +
       '<div class="pr-chiffres"><div><span>Prix conseillé</span><strong class="mono">' + eur(u.prix) + '</strong></div><div><span>Coût rendu' + (p.prix_verifie ? ' (CJ)' : '') + '</span><strong class="mono">' + eur(u.cout_rendu.total) + '</strong></div><div><span>Marge</span><strong class="mono">' + eur(u.marge) + '</strong></div><div><span>ROAS seuil</span><strong class="mono">' + (u.roas_seuil ? String(u.roas_seuil).replace('.', ',') : 'perte') + '</strong></div></div>' +
       '<p class="petit"><span class="pill ' + V + '">' + esc({ rentable: 'rentable', serre: 'serré', difficile: 'difficile', perte: 'perte' }[p.economie.verdict] || '') + '</span> Avec une pub moyenne (' + eur(sc[1].cpa) + ' par vente), il reste ' + eur(sc[1].benefice_vente) + ' par vente' + (p.economie.prix_rentable_moyen && p.economie.prix_rentable_moyen > u.prix ? ' ; rentable dès ' + eur(p.economie.prix_rentable_moyen) : '') + '.</p>' +
       blocPouls(p) +
@@ -3527,17 +3745,19 @@
       ((p.structure_site || []).length ? '<p class="petit"><strong>Le site :</strong> ' + p.structure_site.map(esc).join(' → ') + '</p>' : '') + ((p.idees_pub || []).length ? '<p class="petit"><strong>Pubs :</strong> ' + p.idees_pub.map(esc).join(' ; ') + '</p>' : '') +
       ((p.preuves || []).length ? '<p class="petit"><strong>Preuves :</strong> ' + p.preuves.map(esc).join(' ; ') + '</p>' : '') + ((p.risques || []).length ? '<p class="petit"><strong>Risques :</strong> ' + p.risques.map(esc).join(' ; ') + '</p>' : '') +
       ((p.sources || []).length ? '<p class="petit">' + p.sources.map((s) => '<a href="' + esc(s.url) + '" target="_blank" rel="noopener noreferrer">' + esc(s.titre || 'source') + '</a>').join(' · ') + '</p>' : '') + '</details>' +
-      (p.boutique ? '<a class="btn" href="#/b/' + p.boutique + '">Voir la boutique</a>' : '<button type="button" class="btn noir" data-action="radar-lancer" data-idee="' + i.id + '" data-index="' + k + '">Lancer la boutique</button>') + '</article>';
+      (p.boutique ? '<a class="btn" href="#/b/' + p.boutique + '">Voir la boutique</a>' : '<span class="video-actions"><button type="button" class="btn noir" data-action="radar-lancer" data-idee="' + i.id + '" data-index="' + k + '">Lancer la boutique</button>' +
+        (!p.prix_verifie ? '<button type="button" class="btn fantome" data-action="radar-cj" data-idee="' + i.id + '" data-index="' + k + '">Le faire chercher par CJ</button>' : '') + '</span>') + '</article>';
   }
   function rendreIdees() {
     const z = $('#idees');
     if (!z) return;
     const l = S.radar || [];
-    if (!l.length) { z.innerHTML = '<div class="vide"><p>Lance une première recherche : Inès revient avec huit à dix produits chiffrés.</p></div>'; return; }
+    if (!l.length) { z.innerHTML = '<div class="vide"><p>Lance une première recherche : la cellule choisie revient avec huit à dix produits chiffrés.</p></div>'; return; }
     z.innerHTML = l.map((i) => {
       const d = i.demande || {}, r = i.resultat || {};
-      const tete = '<div class="idee-tete"><div><strong>' + esc(d.theme || 'Recherche libre') + '</strong><span class="doux petit"> · ' + esc(quand(i.created_at)) + (d.prix_min || d.prix_max ? ' · ' + (d.prix_min || 0) + ' à ' + (d.prix_max || '…') + ' €' : '') + (i.cout_usd ? ' · IA ' + usd(i.cout_usd) : '') + '</span></div><button type="button" class="mini" data-action="radar-supprimer" data-idee="' + i.id + '">Retirer</button></div>';
-      if (i.statut === 'attente' || i.statut === 'en_cours') return '<section class="idee carte-blanche">' + tete + '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>Inès cherche : tendances, preuves de traction, fournisseurs. Une à deux minutes.</p></div></section>';
+      const cel = RADAR_CELLULES.find((x) => x[0] === (d.cellule || 'demande')) || RADAR_CELLULES[0];
+      const tete = '<div class="idee-tete"><div><strong>' + esc(d.theme || 'Recherche libre') + '</strong><span class="doux petit"> · ' + esc(cel[2] + ', ' + cel[1].toLowerCase()) + ' · ' + esc(quand(i.created_at)) + (d.prix_min || d.prix_max ? ' · ' + (d.prix_min || 0) + ' à ' + (d.prix_max || '…') + ' €' : '') + (i.cout_usd ? ' · IA ' + usd(i.cout_usd) : '') + '</span></div><button type="button" class="mini" data-action="radar-supprimer" data-idee="' + i.id + '">Retirer</button></div>';
+      if (i.statut === 'attente' || i.statut === 'en_cours') return '<section class="idee carte-blanche">' + tete + '<div class="vide"><span class="pulse" aria-hidden="true"></span><p>' + ({ demande: 'Inès cherche : tendances, preuves de traction, fournisseurs.', niches: 'Jade lit les communautés : forums, groupes, avis, ce qui leur manque.', creer: 'Oscar cherche les produits dont une idée peut créer l\'envie.' }[d.cellule || 'demande']) + ' Une à deux minutes.</p></div></section>';
       if (i.statut === 'erreur') return '<section class="idee carte-blanche">' + tete + '<div class="bandeau rouge"><p>' + esc(i.erreur || 'Erreur') + '</p><button type="button" class="btn" data-action="radar-relancer" data-idee="' + i.id + '">Relancer</button></div></section>';
       const po = r.pouls || {};
       const pouls = po.branche ? '<p class="petit doux">Le pouls : ' + (po.mesures || 0) + ' produit' + ((po.mesures || 0) > 1 ? 's' : '') + ' mesuré' + ((po.mesures || 0) > 1 ? 's' : '') + ', ' + (po.credits || 0) + ' crédits ScrapeCreators (environ ' + usd(po.cout_usd || 0) + ')' + (po.restants != null ? ', il en reste ' + nb(po.restants) : '') + '.' + (po.erreur ? ' <span class="rouge-texte">' + esc(po.erreur) + '</span>' : '') + '</p>' +
@@ -3562,7 +3782,8 @@
   async function lancerRadar(f) {
     const b = $('button[type="submit"]', f); b.disabled = true;
     try {
-      const r = await agir('radar', { theme: f.theme.value.trim(), prix_min: f.prix_min.value, prix_max: f.prix_max.value, budget: f.budget.value, exclure: f.exclure.value.trim() });
+      const ce = f.querySelector('input[name="cellule"]:checked');
+      const r = await agir('radar', { theme: f.theme.value.trim(), prix_min: f.prix_min.value, prix_max: f.prix_max.value, budget: f.budget.value, exclure: f.exclure.value.trim(), cellule: ce ? ce.value : 'demande' });
       S.radar = [r.idee].concat(S.radar || []); rendreIdees(); f.reset(); pomperRadar();
     } catch (x) { toast(x.message, 'ko'); }
     b.disabled = false;
@@ -3572,6 +3793,16 @@
     try {
       if (act === 'radar-supprimer') { if (!(await confirmer('Retirer cette recherche ?', 'Les boutiques déjà lancées restent.', 'Retirer', true))) return; await agir('radar_supprimer', { idee: id }); S.radar = S.radar.filter((x) => x.id !== id); rendreIdees(); return; }
       if (act === 'radar-relancer') { const r = await agir('radar_relancer', { idee: id }); const k = S.radar.findIndex((x) => x.id === id); if (k >= 0) S.radar[k] = r.idee; rendreIdees(); return; }
+      if (act === 'radar-cj') {
+        // (le produit d'Inès que CJ n'a pas encore : le formulaire du catalogue, déjà rempli)
+        const idee = S.radar.find((x) => x.id === id), pr = idee && ((idee.resultat || {}).produits || [])[Number(a.dataset.index)];
+        if (!pr) return;
+        filtresCat();
+        S.cat.pre = { nom: pr.mots_cles_en || pr.nom, lien: pr.lien_fournisseur || '', remarque: String(pr.nom + (pr.niche ? ' (' + pr.niche + ')' : '')).slice(0, 200), origine: { idee: id, produit: Number(a.dataset.index) } };
+        location.hash = '#/catalogue';
+        setTimeout(() => { const z = $('#cat-cj'); if (z) z.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 600);
+        return;
+      }
       if (act === 'radar-lancer') {
         a.disabled = true;
         const r = await agir('radar_lancer', { idee: id, index: Number(a.dataset.index) });
@@ -3596,6 +3827,20 @@
         toast(t === 'tb-cle-claude' ? (r.avertissement ? 'Clé Claude branchée : ' + r.avertissement : 'Clé Claude branchée : l\'équipe peut travailler') : 'Fournisseur branché : le catalogue est ouvert', 'ok');
         await apresCle();
       } catch (x) { toast(x.message, 'ko'); if (b.isConnected) b.disabled = false; }
+      return;
+    }
+    if (t === 'cj-chercher') {
+      e.preventDefault();
+      const b = $('button[type="submit"]', f);
+      if (f.nom.value.trim().length < 3) { toast('Donne le nom du produit', 'ko'); f.nom.focus(); return; }
+      b.disabled = true; b.textContent = 'Envoi à CJ…';
+      try {
+        const r = await agir('recherche_cj', { nom: f.nom.value.trim(), lien: f.lien.value.trim(), image: f.image.value.trim(), prix_usd: f.prix_usd.value, remarque: f.remarque.value.trim(), similaire: f.similaire.checked, origine: (S.cat.pre || {}).origine || null });
+        S.cat.pre = null;
+        if (S.cat.d) S.cat.d.recherches = r.recherches;
+        rendreCatalogue();
+        toast('CJ cherche ce produit : réponse en général sous 24 heures', 'ok');
+      } catch (x) { toast(x.message, 'ko'); if (b.isConnected) { b.disabled = false; b.textContent = 'Le faire chercher par CJ'; } }
       return;
     }
     if (t === 'cat-recherche') { e.preventDefault(); filtresCat().q = f.q.value.trim(); if (S.cat.f.vue === 'selection') S.cat.f.vue = ''; chargerCatalogue(); return; }
