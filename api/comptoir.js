@@ -198,13 +198,16 @@ async function contexteApercu(db, c, b, autres) {
   const pub = await PUB.lireEtat(db);
   const imgs = (b.images || []).concat(...(autres || []).map((p) => p.images || [])).filter((i) => i && i.chemin);
   const w3 = ((b.modele3d || {}).etat === 'pret' && (b.modele3d || {}).web) || {};
-  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean)), 6 * 3600).catch(() => ({}));
+  // (les films de la fiche et leurs affiches : des liens signés, comme les photos)
+  const films = VT.filmsDe(b);
+  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean), films.map((f) => f.video.chemin), films.map((f) => f.poster.chemin)), 6 * 3600).catch(() => ({}));
   const k = P.cleDe(c);
   return {
     mode: 'apercu', base: '/b/' + b.slug + '/', origine: 'https://' + (pub.hote || PUB.nomProjet() + '.vercel.app'), api: '/api/comptoir',
     urlImage: (img) => liens[img.chemin] || '', urlImageAbsolue: (img) => liens[img.chemin] || '', urlMarque: (ch) => liens[ch] || '',
     urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f), urlJs: '/api/comptoir?op=vitrine_js&v=' + CLIENT.VERSION,
     urlModele3d: (f) => (f && f.chemin ? liens[f.chemin] || '' : ''), urlMv: '/api/comptoir?op=mv&v=' + PUB.MV.version, urlMo: '/api/comptoir?op=meshopt',
+    urlVideo: (v) => (v && v.chemin ? liens[v.chemin] || '' : ''),
     urlImageDe: (p, img) => liens[img.chemin] || '', urlImageAbsolueDe: (p, img) => liens[img.chemin] || '',
     vendeur: await PUB.vendeurDe(db, c), test: !!(k && k.mode === 'test'), ventes: K.reglagesDe(b).ventes && !!k, date: new Date()
   };
@@ -1203,9 +1206,11 @@ async function action(req, res, db, e) {
     }
   }
   // Le studio 3D d'Élise : refaire le modèle (le vrai produit, depuis ses photos), suivre sa construction
-  if (op === 'modele3d_refaire' || op === 'modele3d_avancer') {
+  if (op === 'modele3d_refaire' || op === 'modele3d_avancer' || op === 'modele3d_retoucher') {
     try {
       if (op === 'modele3d_refaire') b = await M3.refaire(db, b);
+      // (repeindre un modèle écarté d'après la vraie photo : sur le clic de Louis, au prix affiché)
+      if (op === 'modele3d_retoucher') b = await M3.retoucher(db, b);
       const r = await M3.horsChaine(db, c, b);
       return json(res, 200, { ok: true, avance: !!(r && r.avance), boutique: await vue(db, c, await maBoutique(db, c, b.id) || b) });
     } catch (x) {

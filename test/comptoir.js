@@ -219,7 +219,7 @@ function sortieDe(outil, prompt) {
       return v;
     }) };
   }
-  if (outil === 'verdict_3d') return CLAUDE.infidele ? { fidele: true, note: 5, ecarts: ['La pince est noire sur les photos, grise sur le modèle'], resume: 'La couleur de la pince ne correspond pas.' } : { fidele: true, note: 8, ecarts: [], resume: 'Forme, couleurs et pince conformes aux photos.' };
+  if (outil === 'verdict_3d') return CLAUDE.infidele ? Object.assign({ fidele: true, note: 5, ecarts: ['La pince est noire sur les photos, grise sur le modèle'], resume: 'La couleur de la pince ne correspond pas.' }, CLAUDE.reparable ? { reparable: CLAUDE.reparable } : {}) : { fidele: true, note: 8, ecarts: [], resume: 'Forme, couleurs et pince conformes aux photos.' };
   if (outil === 'strategie_seo') return { principal: { mot_cle: 'Lampe de lecture à pince', intention: 'transactionnelle', volume: 'moyen', difficulte: 3, pourquoi: 'Réaliste' }, secondaires: [{ mot_cle: 'lampe pour lire au lit', intention: 'commerciale', volume: 'moyen', difficulte: 2 }], longue_traine: ['lampe lecture sans déranger'], questions: ['Quelle lampe pour lire au lit sans déranger ?'], serp: { resultats: ['Amazon', 'comparatifs'], lecture: 'Des comparatifs : place pour un guide.' }, balises: { title: 'Lampe de lecture à pince rechargeable | Lumo', description: 'Lampe de lecture à pince : une lumière chaude sur la page, 40 h d\'autonomie, sans réveiller votre voisin. Livraison offerte.', h1: 'Lampe de lecture à pince' }, guides: [{ titre: 'Comment lire au lit sans déranger', mot_cle: 'lire au lit sans déranger', angle: 'Le couple', plan: ['La lumière', 'La position'] }, { titre: 'Quelle lampe pour lire le soir', mot_cle: 'lampe pour lire le soir', angle: 'Comparatif', plan: [] }, { titre: 'Lumière chaude ou froide pour lire', mot_cle: 'lumière chaude lecture', angle: 'Les yeux', plan: [] }], sources: [] };
   if (outil === 'guides') { const para = 'Une lampe de lecture bien placée éclaire la page sans inonder la pièce, et votre voisin continue de dormir pendant que vous tournez les pages tranquillement. '; const g = (t) => ({ titre: t, description: 'Nos conseils pour ' + t.toLowerCase() + '.', chapo: 'La réponse courte : une lumière chaude, dirigée vers la page. Voici comment faire.', sections: [1, 2, 3, 4].map((k) => ({ titre: 'Partie ' + k + ' de ' + t, paragraphes: [para.repeat(5), para.repeat(4)], liste: ['Un conseil', 'Un autre'] })), faq: [{ q: 'Combien de lumens ?', r: 'Entre 50 et 100 suffisent.' }], appel: 'Lumo éclaire la page, pas la chambre.' }); return { guides: [g('Comment lire au lit sans déranger'), g('Quelle lampe pour lire le soir'), g('Lumière chaude ou froide pour lire')] }; }
   if (outil === 'google_ads') return { strategie: 'Une campagne Recherche serrée sur la lecture au lit, puis Shopping.', groupes: [{ nom: 'Lampe lecture lit', mots_cles: [{ texte: 'lampe de lecture pince', correspondance: 'exacte' }, { texte: 'lampe pour lire au lit', correspondance: 'expression' }], titres: ['Lampe de lecture à pince', 'Lisez sans réveiller', 'Livraison offerte', 'Ce titre est beaucoup trop long pour Google Ads', '40 h d\'autonomie'], descriptions: ['Une lumière chaude sur la page, pas dans la chambre. 40 h d\'autonomie.', 'Pince 4 cm, 3 teintes, recharge USB-C. 30 jours pour changer d\'avis.'], chemins: ['lampe lecture', 'a-pince'] }], negatifs: ['gratuit', 'occasion'], accroches: ['Livraison offerte', 'Retours 30 jours', 'Une accroche beaucoup trop longue ici'], liens_annexes: [{ texte: 'Nos guides', ligne1: 'Lire au lit', ligne2: 'Sans déranger', page: 'guide' }], shopping: { titre_produit: 'Lampe de lecture à pince rechargeable Lumo, lumière chaude, 40 h', conseils: ['Photo sur fond blanc'] }, calendrier: [{ jour: 'J1', action: 'Lancer en pause, vérifier, activer' }] };
@@ -303,6 +303,8 @@ CL.forcer(async (url, o) => {
 
 // fal : Recraft V4.1 (symboles SVG), Meshy 7.1 (le modèle 3D), les voix et la musique, et leurs fichiers
 const FALX = { appels: [], n: 0 };
+// une vidéo MP4 pour les tests : la boîte « ftyp » au début, comme tout vrai fichier MP4
+function mp4Faux(graine) { return Buffer.concat([Buffer.from([0, 0, 0, 0x18]), Buffer.from('ftypisom'), Buffer.from(String(graine)), crypto.createHash('sha256').update(String(graine)).digest()]); }
 function jpeg(w, h, graine) { const b = Buffer.alloc(40); b[0] = 0xff; b[1] = 0xd8; b[2] = 0xff; b[3] = 0xc0; b.writeUInt16BE(17, 4); b[6] = 8; b.writeUInt16BE(h, 7); b.writeUInt16BE(w, 9); crypto.createHash('sha256').update(String(graine)).digest().copy(b, 12, 0, 28); return b; }
 const FALQ = { jobs: new Map() };
 FAL.forcer(async (url, o) => {
@@ -1304,7 +1306,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   r3 = await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: c3.jeton, partie: 'fixe', ok: true, chemins: Object.assign({}, r3.d.chemins, { 'pack-4.jpg': 'b/999/ailleurs.jpg' }), duree: 140, journal: { echantillons: 48 } });
   egal([r3.code, r3.d.etat], [200, 'usine'], 'la partie fixe rendue, les plans animés pas encore');
   for (const p of ['tour', 'approche']) {
-    const x = await deposer3d(p, [['plan.mp4', Buffer.from('plan ' + p)], ['vignette.jpg', jpeg(720, 1280, 'vignette' + p)]]);
+    const x = await deposer3d(p, [['plan.mp4', mp4Faux('plan ' + p)], ['vignette.jpg', jpeg(720, 1280, 'vignette' + p)]]);
     await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: c3.jeton, partie: p, ok: true, chemins: x.d.chemins, duree: p === 'tour' ? 4 : 3 });
   }
   r3 = await porteUsine('POST', { op: 'rendu3d_partie', boutique: id, jeton: c3.jeton, partie: 'revele', ok: false, erreur: 'Blender : mémoire insuffisante' });
@@ -1320,6 +1322,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal([v3.outil, (v3.prompt.match(/\[image /g) || []).length, b.modele3d.etat, b.modele3d.verdict.note, packs3.length, packs3.every((i) => i.role === 'produit' && i.garde && /rendu studio/.test(i.alt)), b.images.map((i) => !!i.rendu3d), b.etape],
     ['verdict_3d', 7, 'pret', 8, 3, true, [false, true, true, true, false, false], 'mots_cles'], 'Élise compare deux vraies photos et cinq rendus de contrôle : fidèle (8/10), trois packshots entrent dans la galerie après la première vraie photo');
   egal([b.modele3d.web.glb.sha, b.modele3d.web.usdz.taille, b.images.map((i) => i.ordre)], [IM.sha1(glb3), usdz3.length, [0, 1, 2, 3, 4, 5]], 'le modèle de la fiche produit et sa version iPhone, repérés par leur empreinte ; l\'ordre de la galerie suit');
+  egal([Object.keys(b.modele3d.web.plans), b.modele3d.web.plans.tour.video.sha, b.modele3d.web.plans.tour.fond, /^[a-f0-9]{40}$/.test(b.modele3d.web.plans.tour.poster.sha), b.modele3d.web.plans.tour.poster.hauteur], [['tour', 'approche'], IM.sha1(mp4Faux('plan tour')), '#e6e6e8', true, 1280],
+    'les plans animés d\'un modèle fidèle sont prêts pour la fiche : la vidéo sous son empreinte, son affiche rangée comme une image');
   vrai(/Modèle 3D fidèle \(8\/10\) : 3 packshots studio, 2 plan\(s\) animé\(s\)/.test(r.d.boutique.chaine.find((x) => x.id === 'rendus').note) && r.d.boutique.modele3d.etat === 'pret' && r.d.boutique.liens[b.modele3d.fichiers.packs[0]], 'la mission dit ce qui a été fait ; la page lit le studio 3D et ses images');
   // le SEO et les textes : Sofia, Basile, Jeanne, puis l'audit de Hugo
   r = await api('POST', { op: 'avancer', id });
@@ -5573,6 +5577,102 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const merci = VT.rendre(fixe, ctx).find((f) => f.chemin === 'merci/index.html').contenu;
     egal([/\.page a\{/.test(CSS), /\.page a:not\(\.btn\)\{color:var\(--encre\)\}/.test(CSS), /<a class="btn btn-principal"[^>]*>Suivre ma commande<\/a>/.test(merci)], [false, true, true],
       'les liens-boutons des pages de texte gardent la couleur de leur bouton');
+  }
+
+  /* 16. Les vidéos 3D sur la fiche, la retouche du modèle, une galerie sans photo moyenne (21 décembre, Louis : « les
+     vidéos 3D sont top et ne sont pas mises sur les sites », « le but c'est de n'avoir aucune photo de merde »). */
+  {
+    // a. un modèle fidèle : la rotation ouvre la galerie après la première photo, les trois plans font « Sous tous les
+    // angles » ; un modèle écarté ne montre rien
+    const pl = (k) => ({ video: { chemin: 'b/9/3d/x-' + k + '-plan.mp4', sha: 'v' + k, taille: 4000 }, poster: { sha: 'f' + k, chemin: 'b/9/f' + k + '.jpg', largeur: 720, hauteur: 1280 }, fond: k === 'revele' ? '#14161b' : '#e6e6e8' });
+    const avec3d = Object.assign({}, fixe, { modele3d: { etat: 'pret', web: { plans: { tour: pl('tour'), approche: pl('approche'), revele: pl('revele') } } } });
+    const html = VT.rendre(avec3d, ctx).find((f) => f.chemin === 'index.html').contenu;
+    const piste = html.slice(html.indexOf('<div class="galerie-piste"'), html.indexOf('<div class="galerie-vignettes"'));
+    const figures = piste.match(/<figure class="[^"]+"/g) || [];
+    const angles = html.slice(html.indexOf('id="angles"'), html.indexOf('</section>', html.indexOf('id="angles"')));
+    egal([figures.slice(0, 2), /data-src="\/b\/lumo\/v\/vtour\.mp4"/.test(piste), /poster="\/_vercel\/image\?url=%2Fb%2Flumo%2Fimg%2Fftour\.jpg/.test(piste), /--film-fond:#e6e6e8/.test(piste),
+      (angles.match(/<figure class="film-carte">/g) || []).length, /Sous tous les angles/.test(angles), /<video muted loop playsinline preload="none"/.test(angles), /autoplay/.test(html), /data-film-bouton aria-label="Lire la vidéo" hidden/.test(angles)],
+      [['<figure class="vue"', '<figure class="vue vue-film"'], true, true, true, 3, true, true, false, true],
+      'les vidéos du studio 3D sont sur la fiche : la rotation dans la galerie (sur la couleur du studio), les trois plans en dessous, sans son, chargées à l\'approche, avec un bouton pause');
+    egal([VT.videosPubliees(avec3d).map((v) => v.sha), VT.imagesPubliees(avec3d).map((i) => i.sha).filter((x) => /^f/.test(x)), VT.videosPubliees(Object.assign({}, avec3d, { modele3d: Object.assign({}, avec3d.modele3d, { etat: 'rejete' }) })).length],
+      [['vtour', 'vapproche', 'vrevele'], ['ftour', 'fapproche', 'frevele'], 0], 'la publication emporte les vidéos et leurs affiches ; un modèle écarté, rien');
+    const sansUrl = Object.assign({}, ctx); delete sansUrl.urlVideo;
+    vrai(!/vue-film|id="angles"/.test(VT.rendre(avec3d, sansUrl).find((f) => f.chemin === 'index.html').contenu), 'un contexte sans adresse de vidéo n\'écrit pas de lecteur vide');
+    const { JS } = require('../lib/comptoir/vitrine/client');
+    vrai(/prefers-reduced-motion/.test(JS) && /saveData/.test(JS) && /\.film video/.test(JS) && /\[data-decale\]/.test(JS), 'le programme de la page lit les films à l\'écran, jamais seul pour qui demande moins d\'animations ou économise ses données ; la couleur choisie retrouve sa photo malgré les vidéos glissées');
+  }
+  {
+    // b. la publication met les vidéos en ligne sous leur empreinte, avec leur type
+    const lum = (db.tables.hq_boutiques || []).find((x) => x.slug === 'lumo' && x.createur_id === louis.id);
+    const avant = JSON.parse(JSON.stringify(lum.modele3d || {}));
+    const vt = mp4Faux('tour publié'), va = mp4Faux('approche publiée'), ft = jpeg(720, 1280, 'affiche tour'), fa = jpeg(720, 1280, 'affiche approche');
+    [['b/' + lum.id + '/3d/pub-tour.mp4', vt], ['b/' + lum.id + '/3d/pub-approche.mp4', va], ['b/' + lum.id + '/aff-tour.jpg', ft], ['b/' + lum.id + '/aff-approche.jpg', fa]].forEach(([k, v]) => STOCK.set(k, v));
+    const plan = (ch, buf, ach, abuf) => ({ video: { chemin: ch, sha: IM.sha1(buf), taille: buf.length }, poster: { chemin: ach, sha: IM.sha1(abuf), largeur: 720, hauteur: 1280, taille: abuf.length }, fond: '#e6e6e8' });
+    await db.update('hq_boutiques', { modele3d: Object.assign({}, avant, { etat: 'pret', web: Object.assign({}, avant.web || {}, { plans: { tour: plan('b/' + lum.id + '/3d/pub-tour.mp4', vt, 'b/' + lum.id + '/aff-tour.jpg', ft), approche: plan('b/' + lum.id + '/3d/pub-approche.mp4', va, 'b/' + lum.id + '/aff-approche.jpg', fa) } }) }) }, { eq: { id: lum.id } });
+    await PUB.publier(db, { raison: 'vidéos 3D' });
+    const dep = VC.deploiements[VC.deploiements.length - 1];
+    const vercel = JSON.parse(fichierDeploye('vercel.json'));
+    egal([dep.files.some((f) => f.file === 'b/lumo/v/' + IM.sha1(vt) + '.mp4'), dep.files.some((f) => f.file === 'b/lumo/img/' + IM.sha1(ft) + '.jpg'), vercel.headers.some((h) => h.source === '/b/:slug/v/:f.mp4' && h.headers.some((x) => x.value === 'video/mp4')), /vue-film/.test(fichierDeploye('b/lumo/index.html'))],
+      [true, true, true, true], 'les vidéos et leurs affiches partent avec la boutique, servies comme des vidéos, gardées en cache');
+    await db.update('hq_boutiques', { modele3d: avant }, { eq: { id: lum.id } });
+  }
+  {
+    // c. Moufli : un modèle écarté parce que l'écran et la coque mate manquaient (la forme était juste). Élise le repeint
+    // d'après la vraie photo (0,30 $), l'usine refait les rendus, le contrôle recommence ; une seule fois
+    const M3x = require('../lib/comptoir/equipe/modele3d');
+    const lum = (db.tables.hq_boutiques || []).find((x) => x.slug === 'lumo' && x.createur_id === louis.id);
+    const sauve = { modele3d: JSON.parse(JSON.stringify(lum.modele3d || {})), images: JSON.parse(JSON.stringify(lum.images || [])) };
+    const face = (lum.images || []).find((i) => !i.genere && !i.rendu3d && !i.texte) || lum.images[0];
+    STOCK.set('b/' + lum.id + '/3d/ancien-tour-plan.mp4', mp4Faux('ancien'));
+    const rejete = { etat: 'rejete', vues: [{ chemin: face.chemin, sha: face.sha, angle: 'face' }], fal: { glb: 'https://v3.fal.media/files/test/modele-ancien.glb', usdz: null, le: new Date().toISOString() }, lance_le: new Date().toISOString(),
+      fichiers: { controle: {}, packs: [], plans: { tour: { video: 'b/' + lum.id + '/3d/ancien-tour-plan.mp4', vignette: null } } }, verdict: { fidele: false, note: 5, ecarts: ['L\'écran noir manque', 'La coque est brillante, la vraie est mate'], reparable: 'texture', resume: 'Forme juste, couleurs fausses.' } };
+    await db.update('hq_boutiques', { modele3d: rejete }, { eq: { id: lum.id } });
+    let v = await api('GET', { op: 'boutique', id: lum.id });
+    egal([v.d.boutique.modele3d.retouchable, v.d.boutique.modele3d.prix_retouche, M3x.retouchable(Object.assign({}, rejete, { verdict: Object.assign({}, rejete.verdict, { reparable: 'forme' }) })), M3x.retouchable(Object.assign({}, rejete, { fal: Object.assign({}, rejete.fal, { le: new Date(Date.now() - 20 * 86400000).toISOString() }) })) !== null],
+      [true, 0.3, 'la forme du modèle est fausse : il faut le refaire, avec plus de photos', true], 'repeindre : seulement un modèle dont la forme est juste, et dont fal garde encore l\'original');
+    const nF = FALX.appels.length;
+    let r = await api('POST', { op: 'modele3d_retoucher', id: lum.id });
+    const envoi = FALX.appels.slice(nF).find((x) => /retexture/.test(x.modele));
+    egal([r.code, r.d.boutique.modele3d.etat, envoi && envoi.modele, envoi && envoi.corps.model_url, envoi && /^https:\/\//.test(envoi.corps.image_style_url), envoi && envoi.corps.enable_pbr],
+      [200, 'retouche', 'meshy/v7/retexture', 'https://v3.fal.media/files/test/modele-ancien.glb', true, true], 'sur le clic de Louis : le modèle d\'origine repeint d\'après la vraie photo de face, matières comprises');
+    egal((await api('POST', { op: 'modele3d_retoucher', id: lum.id })).code, 409, 'pas deux retouches à la fois');
+    for (let k = 0; k < 3; k++) { r = await api('POST', { op: 'modele3d_avancer', id: lum.id }); if (r.d.boutique.modele3d.etat === 'usine') break; }
+    let b = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    egal([b.modele3d.etat, /modele-\d+\.glb$/.test(b.modele3d.fal.glb), b.modele3d.fichiers.plans, STOCK.has('b/' + lum.id + '/3d/ancien-tour-plan.mp4'), b.modele3d.depense, !!b.modele3d.retouche],
+      ['usine', true, {}, false, 0.3, true], 'le modèle repeint part à l\'usine ; les rendus du modèle écarté s\'en vont');
+    const c5 = (await porteUsine('GET', { op: 'rendu3d', boutique: String(lum.id), partie: 'fixe' })).d;
+    for (const [p, fichiers] of [['fixe', ['face', 'droite', 'dos', 'gauche', '34'].map((x) => ['controle-' + x + '.jpg', jpeg(640, 640, 'c5' + x)]).concat([1, 2, 3, 4].map((k) => ['pack-' + k + '.jpg', jpeg(1400, 1400, 'p5' + k)]), [['modele.glb', Buffer.concat([Buffer.from('glTF'), crypto.randomBytes(40)])]])],
+      ['tour', [['plan.mp4', mp4Faux('r tour')], ['vignette.jpg', jpeg(720, 1280, 'r vt')]]], ['approche', [['plan.mp4', mp4Faux('r approche')], ['vignette.jpg', jpeg(720, 1280, 'r va')]]], ['revele', [['plan.mp4', mp4Faux('r revele')], ['vignette.jpg', jpeg(720, 1280, 'r vr')]]]]) {
+      const x = await porteUsine('POST', { op: 'rendu3d_televerser', boutique: lum.id, jeton: c5.jeton, partie: p, fichiers: fichiers.map(([nom, buf]) => ({ nom, taille: buf.length })) });
+      fichiers.forEach(([nom, buf]) => STOCK.set(x.d.chemins[nom], buf));
+      await porteUsine('POST', { op: 'rendu3d_partie', boutique: lum.id, jeton: c5.jeton, partie: p, ok: true, chemins: x.d.chemins, duree: 3 });
+    }
+    r = await api('POST', { op: 'modele3d_avancer', id: lum.id });
+    b = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    egal([b.modele3d.etat, Object.keys(b.modele3d.web.plans), b.modele3d.web.plans.revele.fond, M3x.retouchable(b.modele3d) !== null, r.d.boutique.modele3d.plans_sur_la_fiche, b.modele3d.retouche.avant.note],
+      ['pret', ['tour', 'approche', 'revele'], require('../lib/comptoir/equipe/commun').hexa(((b.da || {}).palette || DA.composer({ direction: (b.da || {}).direction || 'clinique' }).palette || {}).sombre) || '#14161b', true, true, 5], 'repeint et fidèle : ses trois vidéos vont sur la fiche (la révélation sur le sombre de la marque) ; une seule retouche par modèle');
+    // dans la chaîne : un modèle juste de forme mais faux de couleur est repeint sans attendre
+    await db.update('hq_boutiques', { modele3d: Object.assign({}, rejete, { etat: 'verifier', fichiers: { controle: { face: 'b/' + lum.id + '/3d/x.jpg' }, packs: [], plans: {} } }) }, { eq: { id: lum.id } });
+    CLAUDE.infidele = true; CLAUDE.reparable = 'texture';
+    const cL = await db.one('hq_createurs', { eq: { id: louis.id } });
+    await M3x.verifier(db, cL, await db.one('hq_boutiques', { eq: { id: lum.id } })).catch((e) => ({ erreur: e.message }));
+    CLAUDE.infidele = false; CLAUDE.reparable = null;
+    egal([((await db.one('hq_boutiques', { eq: { id: lum.id } })).modele3d || {}).etat], ['a_retoucher'], 'dans la chaîne, la retouche part seule (le prix du studio 3D la compte)');
+    await db.update('hq_boutiques', sauve, { eq: { id: lum.id } });
+  }
+  {
+    // d. aucune photo moyenne à côté d'une belle : trois images du studio (ou des rendus 3D, ou les photos de Louis), et la
+    // galerie ne garde que celles-là et les photos du fournisseur jugées excellentes ; le Comptoir dit lesquelles ne sont plus sur le site
+    const im = (sha, o) => Object.assign({ sha, chemin: 'b/9/' + sha + '.jpg', largeur: 1600, hauteur: 1600, garde: true, role: 'produit', vu: true }, o);
+    const g = (imgs) => VT.galerie(Object.assign({}, fixe, { images: imgs })).map((i) => i.sha);
+    const fourn = [im('f1', { qualite: 3, ordre: 10 }), im('f2', { qualite: 5, ordre: 11 }), im('f3', { qualite: 2, ordre: 12 })];
+    egal([g(fourn), g(fourn.concat([im('s1', { genere: true, studio: { place: 'ouverture' }, ordre: -10 }), im('s2', { genere: true, studio: { place: 'pose' }, ordre: 0.2 })])),
+      g(fourn.concat([im('s1', { genere: true, studio: { place: 'ouverture' }, ordre: -10 }), im('s2', { genere: true, studio: { place: 'pose' }, ordre: 0.2 }), im('r1', { rendu3d: true, ordre: 0.5 })]))],
+      [['f1', 'f2', 'f3'], ['s1', 's2', 'f2'], ['s1', 's2', 'r1', 'f2']], 'trois belles images (une photo du fournisseur excellente compte) : la galerie ne garde plus les photos moyennes du fournisseur');
+    const seulesScenes = Object.assign({}, fixe, { images: [im('s1', { genere: true, studio: { place: 'ouverture' }, ordre: -10 }), im('s2', { genere: true, studio: { place: 'pose' }, ordre: 0.2 }), im('s3', { genere: true, studio: { place: 'usage' }, ordre: 0.5 }), im('f1', { qualite: 3, ordre: 10 })] });
+    egal([VT.reellesDe(seulesScenes)[0].sha, VT.imagesPubliees(seulesScenes).some((i) => i.sha === 'f1')], ['f1', true], 'une galerie toute en mises en scène : la vraie photo reste celle du panier et de Google, et part en ligne');
+    const pub = K.publique(Object.assign({}, seulesScenes, { chaine: {} }));
+    egal(pub.images.map((i) => [i.sha, i.sur_site]), [['s1', true], ['s2', true], ['s3', true], ['f1', true]], 'le Comptoir sait ce que la page montre');
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');

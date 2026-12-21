@@ -1034,7 +1034,7 @@
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
     return blocStudioPhoto(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
-      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.vu === false ? '<span class="pill gris" title="Nils ne l\'a pas encore regardée">Pas regardée</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + '</span>' +
+      (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.vu === false ? '<span class="pill gris" title="Nils ne l\'a pas encore regardée">Pas regardée</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + (i.garde && i.sur_site === false && !i.genere && !i.rendu3d && !i.texte ? '<span class="pill gris" title="Le studio a fait mieux : cette photo du fournisseur reste dans le dossier mais n\'est plus montrée sur la boutique">Pas sur le site</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
         '<span class="photo-ordre"><button type="button" class="mini" data-action="photo-haut" aria-label="Monter"' + (k === 0 ? ' disabled' : '') + '>↑</button><button type="button" class="mini" data-action="photo-bas" aria-label="Descendre"' + (k === imgs.length - 1 ? ' disabled' : '') + '>↓</button></span>' +
@@ -2907,6 +2907,13 @@
         const r = await lire('boutique', { id: b.id });
         appliquer(r.boutique); toast('Réglages du studio photo enregistrés', 'ok'); return;
       }
+      if (act === 'modele3d-retoucher') {
+        const px = (((b.modele3d || {}).prix_retouche) || 0.3) + 0.05;
+        if (!(await confirmer('Repeindre le modèle 3D ?', 'Élise repeint le modèle d\'après la vraie photo : environ ' + dollars(px) + ' sur ton budget IA du jour, puis l\'usine refait les rendus (gratuit) et le contrôle recommence. Fidèle, ses vidéos vont sur la fiche ; sinon rien ne change sur la boutique.', 'Repeindre'))) return;
+        a.disabled = true;
+        const r = await agir('modele3d_retoucher', { id: b.id });
+        S.mv3d = null; appliquer(r.boutique); toast('Élise repeint le modèle 3D', 'ok'); suivre3d(); return;
+      }
       if (act === 'modele3d-refaire') {
         if (!(await confirmer('Refaire le modèle 3D ?', 'Une nouvelle reconstruction à partir des photos gardées : environ ' + dollars(((b.modele3d || {}).prix) || 1.2) + ' chez fal sur ton budget IA du jour, puis les rendus à l\'usine (gratuit). L\'ancien modèle et ses rendus sont effacés.', 'Refaire'))) return;
         a.disabled = true;
@@ -3436,7 +3443,7 @@
   }
 
   /* ── le studio 3D d'Élise : le vrai produit reconstruit en 3D, vérifié, puis les rendus studio de l'usine ── */
-  const ETAT3D = { a_refaire: 'repart de zéro', vues: 'choisit les meilleures photos', modele: 'reconstruit le produit en 3D à partir de ses photos (fal, 2 à 5 minutes)', usine: 'fait les rendus studio à l\'usine (10 à 25 minutes, selon la machine du jour)', verifier: 'compare le modèle 3D aux vraies photos' };
+  const ETAT3D = { a_refaire: 'repart de zéro', vues: 'choisit les meilleures photos', modele: 'reconstruit le produit en 3D à partir de ses photos (fal, 2 à 5 minutes)', usine: 'fait les rendus studio à l\'usine (10 à 25 minutes, selon la machine du jour)', verifier: 'compare le modèle 3D aux vraies photos' , a_retoucher: 'va repeindre le modèle d\'après la vraie photo', retouche: 'repeint le modèle d\'après la vraie photo (fal, 1 à 3 minutes)' };
   const ANGLE3D = { face: 'face', trois_quarts: 'trois-quarts', droite: 'droite', gauche: 'gauche', dos: 'dos', dessus: 'dessus' };
   const PARTIES3D = { fixe: 'contrôle, packshots, fichiers 3D', tour: 'rotation 360°', approche: 'gros plan', revele: 'sortie du noir' };
   function panneau3d(b) {
@@ -3448,8 +3455,12 @@
       const parties = m.etat === 'usine' ? ' <span class="doux">' + Object.keys(PARTIES3D).map((k) => PARTIES3D[k] + ' ' + (m.parties[k] === 'ok' ? '✓' : m.parties[k] === 'echec' ? '✕' : '…')).join(' · ') + '</span>' : '';
       h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Élise</strong> ' + esc(ETAT3D[m.etat]) + '.' + parties + '</p></div>';
     } else if (m.etat === 'pret') {
-      h += '<div class="bandeau vert"><p><strong>Modèle fidèle au vrai produit' + (v.note != null ? ' (' + v.note + '/10)' : '') + '.</strong> ' + esc(v.resume || '') + '</p></div>';
+      h += '<div class="bandeau vert"><p><strong>Modèle fidèle au vrai produit' + (v.note != null ? ' (' + v.note + '/10)' : '') + '.</strong> ' + esc(v.resume || '') + (m.plans_sur_la_fiche ? ' Ses vidéos sont sur la fiche de la boutique : la rotation dans la galerie, les trois plans dans « Sous tous les angles ».' : '') + '</p></div>';
     } else if (m.etat === 'rejete') {
+      // la forme est juste, les couleurs ou les matières non : Élise peut repeindre le modèle d'après la vraie photo
+      if (m.retouchable) h += '<div class="devis-videos"><div><p class="surtitre">Repeindre le modèle</p><p class="petit doux">La silhouette est la bonne : ce sont les couleurs, les matières ou les marquages qui manquent. Élise repeint le modèle d\'après la vraie photo (environ ' + dollars((m.prix_retouche || 0.3) + 0.05) + ' sur ton budget IA du jour), l\'usine refait les rendus (gratuit) et le contrôle recommence. Fidèle, ses vidéos vont sur la fiche de la boutique.</p></div>' +
+        (!me.fal ? '<p class="petit rouge-texte">Il faut la clé fal (studio, Réglages, Connexions).</p>' : '<div class="video-actions"><button type="button" class="btn principal" data-action="modele3d-retoucher">Repeindre le modèle</button></div>') + '</div>';
+      else if (m.pourquoi_pas_retouche && m.retouche) h += '<p class="petit doux">Déjà repeint une fois (' + (m.retouche.avant && m.retouche.avant.note != null ? m.retouche.avant.note + '/10 avant' : 'sans changer assez') + ') : pour aller plus loin, il faut plus de photos du produit (l\'échantillon reçu, photographié de face, de côté et de dos, déposé dans l\'onglet Photos), puis « Refaire le modèle 3D ».</p>';
       h += '<div class="bandeau jaune"><p><strong>Modèle écarté' + (v.note != null ? ' (' + v.note + '/10)' : '') + ' :</strong> il ne ressemblait pas assez au vrai produit, il n\'est utilisé nulle part. ' + esc(v.resume || '') + '</p>' + ((v.ecarts || []).length ? '<ul class="petit">' + v.ecarts.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul>' : '') + '<p class="petit doux">Le plus efficace : ajouter des photos nettes du produit sous d\'autres angles (onglet Photos), puis refaire.</p></div>';
     } else if (m.etat === 'impossible') {
       h += '<div class="bandeau jaune"><p>' + esc(m.raison || 'Pas de modèle 3D pour ce produit.') + '</p></div>';
@@ -3466,7 +3477,7 @@
     if ((f.packs || []).length) h += '<h3 class="titre-bloc">Les packshots studio</h3><div class="packs-3d">' + f.packs.map((ch) => '<figure>' + img(ch) + (L[ch] ? '<a class="mini" href="' + esc(L[ch]) + '" target="_blank" rel="noopener" download>JPG</a>' : '') + '</figure>').join('') + '</div>' +
       '<p class="petit doux">' + (m.etat === 'pret' ? 'Ajoutés à la galerie de la boutique (onglet Photos, où tu peux les écarter).' : 'Ajoutés à la galerie seulement si le modèle est validé.') + '</p>';
     const plans = Object.keys(f.plans || {});
-    if (plans.length) h += '<h3 class="titre-bloc">Les plans animés (Kenza les monte dans les pubs)</h3><div class="videos-grille">' + plans.map((k) => { const p = f.plans[k]; return '<figure class="video-carte"><div class="video-cadre">' + (L[p.video] ? '<video src="' + esc(L[p.video]) + '"' + (L[p.vignette] ? ' poster="' + esc(L[p.vignette]) + '"' : '') + ' controls playsinline muted loop preload="none"></video>' : '') + '</div><figcaption><strong>' + esc(PARTIES3D[k] || k) + '</strong><span class="doux petit">' + (p.duree ? String(p.duree).replace('.', ',') + ' s' : '') + '</span>' + (L[p.video] ? '<span class="video-actions"><a class="mini" href="' + esc(L[p.video]) + '" target="_blank" rel="noopener" download>MP4</a></span>' : '') + '</figcaption></figure>'; }).join('') + '</div>';
+    if (plans.length) h += '<h3 class="titre-bloc">' + (m.etat === 'pret' ? 'Les plans animés : sur la fiche de la boutique et dans les pubs de Kenza' : 'Les plans animés : pas utilisés tant que le modèle n\'est pas fidèle') + '</h3><div class="videos-grille">' + plans.map((k) => { const p = f.plans[k]; return '<figure class="video-carte"><div class="video-cadre">' + (L[p.video] ? '<video src="' + esc(L[p.video]) + '"' + (L[p.vignette] ? ' poster="' + esc(L[p.vignette]) + '"' : '') + ' controls playsinline muted loop preload="none"></video>' : '') + '</div><figcaption><strong>' + esc(PARTIES3D[k] || k) + '</strong><span class="doux petit">' + (p.duree ? String(p.duree).replace('.', ',') + ' s' : '') + '</span>' + (L[p.video] ? '<span class="video-actions"><a class="mini" href="' + esc(L[p.video]) + '" target="_blank" rel="noopener" download>MP4</a></span>' : '') + '</figcaption></figure>'; }).join('') + '</div>';
     // refaire
     if (!ETAT3D[m.etat] || m.etat === 'a_refaire') {
       const manque = !me.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !me.usine ? 'L\'usine n\'est pas branchée (jeton GitHub de la tour).' : '';
@@ -3501,7 +3512,7 @@
   // la reconstruction avance tant que la page la regarde (hors fabrication : refaite depuis l'onglet)
   async function suivre3d() {
     const b = S.b, m = b && b.modele3d;
-    const actif = (x) => x && ['vues', 'modele', 'usine', 'verifier', 'a_refaire'].indexOf(x.etat) >= 0;
+    const actif = (x) => x && ['vues', 'modele', 'usine', 'verifier', 'a_refaire', 'a_retoucher', 'retouche'].indexOf(x.etat) >= 0;
     if (!actif(m) || b.prochaine === 'rendus' || b.statut === 'fabrication' || S.pompe3d) return;
     const id = b.id;
     S.pompe3d = true;
