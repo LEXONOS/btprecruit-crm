@@ -1718,3 +1718,10 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .radar-cellule input:focus-visible + span { outline: 2px solid var(--encre, #111); outline-offset: 2px; }
 .pr-cellule { padding: 10px 12px; border-radius: 10px; background: var(--surface-2); display: grid; gap: 4px; }
 .pr-cellule p { margin: 0; }
+
+/* le nom de domaine d'une maison */
+.bloc-domaine{margin-top:18px}
+.liste-domaines{list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.liste-domaines li{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 12px;border:1px solid var(--ligne,#e6e6e6);border-radius:10px}
+.assort-compos{margin:22px 0 6px;padding:16px 18px;border:1px solid var(--ligne,#e6e6e6);border-radius:12px}
+.assort-compos .liste-simple li{margin-bottom:8px}

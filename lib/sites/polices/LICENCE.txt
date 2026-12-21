@@ -22,6 +22,7 @@ sourceserif.woff2 (Source Serif 4) : © 2014 - 2021 Adobe Systems Incorporated (
 unbounded.woff2 (Unbounded) : Copyright 2022 The Unbounded Project Authors (https://github.com/googlefonts/unbounded)
 youngserif.woff2 (Young Serif) : Copyright 2023 The Young Serif Project Authors (https://github.com/noirblancrouge/YoungSerif)
 instrument.woff2 (Instrument Serif) : Copyright 2022 The Instrument Serif Project Authors (https://github.com/Instrument/instrument-serif)
+instrumentsans.woff2 (Instrument Sans, axes graisse et chasse) : Copyright 2022 The Instrument Sans Project Authors (https://github.com/Instrument/instrument-sans)
 marcellus.woff2 (Marcellus) : Copyright (c) 2012 by Brian J. Bonislawsky DBA Astigmatic (AOETI), with Reserved Font Name "Marcellus"
 tenor.woff2 (Tenor Sans) : Copyright (c) 2010, 2011, Denis Masharov
 gloock.woff2 (Gloock) : Copyright 2022 The Gloock Project Authors (https://github.com/duartp/gloock)

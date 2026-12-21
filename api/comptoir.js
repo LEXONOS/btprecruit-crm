@@ -176,7 +176,15 @@ async function vue(db, c, b) {
     out.maison = {
       produits: ps.map((p) => K.resume(p, { image_url: liensP[K.resume(p).image] || null, url: p.statut === 'en_ligne' ? PUB.url(pub, p) : null, collection: ((p.source || {}).maison || {}).collection || null, role: ((p.source || {}).maison || {}).role || null, prochaine: K.prochaine(p), studio: (p.studio_photo || {}).etat || null, studio_possible: !PH.demandable(p, c) })),
       photos_devis: Math.min(PH.reglagesDe(c).plafond, PH.devis()),
-      assortiment: (b.dossier || {}).assortiment || null, gamme: (b.source || {}).gamme || 'classique', secteur: (b.source || {}).secteur || '', marque_prete: K.marquePrete(b)
+      assortiment: (b.dossier || {}).assortiment || null, gamme: (b.source || {}).gamme || 'classique', secteur: (b.source || {}).secteur || '', marque_prete: K.marquePrete(b),
+      pieces: MS.piecesVoulues((b.source || {}).pieces), style: (b.source || {}).direction || 'auto',
+      // (ce que la fabrication d'un produit coûte en Claude : la fiche, l'offre, le SEO, les textes, l'audit, la relecture)
+      devis_produit: CH.devisReprise(c, K.PRODUIT_FAB),
+      domaine: require('../lib/comptoir/domaines').publique(b),
+      // (les pages de la maison, pour l'aperçu : l'index, l'atelier, chaque collection, le journal)
+      pages: [{ p: 'pieces', n: 'Index des pièces' }, { p: 'atelier', n: 'L\'atelier' }].concat(
+        ((b.contenu || {}).collections || []).filter((x) => x && x.cle).map((x) => ({ p: 'collections/' + x.cle, n: 'Collection : ' + (x.nom || x.cle) })),
+        (b.guides || []).filter((g) => g && g.slug).length ? [{ p: 'journal', n: 'Journal' }].concat(b.guides.filter((g) => g && g.slug).map((g) => ({ p: 'journal/' + g.slug, n: 'Article : ' + g.titre }))) : [])
     };
   } else if (K.dansMaison(b)) {
     const m = await db.one('hq_boutiques', { eq: { id: b.maison_id, createur_id: c.id } }).catch(() => null);
@@ -201,7 +209,8 @@ async function contexteApercu(db, c, b, autres) {
   const imgs = (b.images || []).concat(...(autres || []).map((p) => p.images || [])).filter((i) => i && i.chemin);
   const w3 = ((b.modele3d || {}).etat === 'pret' && (b.modele3d || {}).web) || {};
   // (les films de la fiche et leurs affiches : des liens signés, comme les photos)
-  const films = VT.filmsDe(b);
+  // (et ceux des autres produits de la maison, que l'accueil et les compositions montrent sur leurs scènes)
+  const films = VT.filmsDe(b).concat(...(autres || []).map((p) => VT.filmsDe(p)));
   const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean), films.map((f) => f.video.chemin), films.map((f) => f.poster.chemin)), 6 * 3600).catch(() => ({}));
   const k = P.cleDe(c);
   return {
@@ -210,7 +219,7 @@ async function contexteApercu(db, c, b, autres) {
     urlPolice: (f) => '/api/comptoir?op=police&f=' + encodeURIComponent(f), urlJs: '/api/comptoir?op=vitrine_js&v=' + CLIENT.VERSION,
     urlModele3d: (f) => (f && f.chemin ? liens[f.chemin] || '' : ''), urlMv: '/api/comptoir?op=mv&v=' + PUB.MV.version, urlMo: '/api/comptoir?op=meshopt',
     urlVideo: (v) => (v && v.chemin ? liens[v.chemin] || '' : ''),
-    urlImageDe: (p, img) => liens[img.chemin] || '', urlImageAbsolueDe: (p, img) => liens[img.chemin] || '',
+    urlImageDe: (p, img) => liens[img.chemin] || '', urlImageAbsolueDe: (p, img) => liens[img.chemin] || '', urlVideoDe: (p, v) => (v && v.chemin ? liens[v.chemin] || '' : ''),
     vendeur: await PUB.vendeurDe(db, c), test: !!(k && k.mode === 'test'), ventes: K.reglagesDe(b).ventes && !!k, date: new Date()
   };
 }
@@ -404,7 +413,7 @@ async function lecture(req, res, db, q) {
         if (!bm.contenu || !bm.contenu.titre_produit || !bm.da || !bm.da.direction) return json(res, 200, { html: null, attente: 'L\'aperçu arrive quand la maison a sa charte et que Basile a écrit les textes du produit.' });
         const ps = (await MS.produits(db, m)).filter((p) => p.id !== b.id && p.statut !== 'archivee' && (p.contenu || {}).titre_produit);
         const ctx = await contexteApercu(db, c, bm, ps);
-        ctx.maison = { id: m.id, slug: m.slug, base: '/b/' + m.slug + '/', nom: (m.marque || {}).nom || m.nom, offre: m.offre || {}, produits: ps.map((p) => K.avecMaison(p, m)) };
+        ctx.maison = Object.assign({ id: m.id, slug: m.slug, base: '/b/' + m.slug + '/', nom: (m.marque || {}).nom || m.nom, offre: m.offre || {}, produits: ps.map((p) => K.avecMaison(p, m)) }, VT.contextePourPieces(m));
         ctx.alerte_retour = RS.proposee(b);
         return json(res, 200, { html: VT.rendrePage(bm, ctx, String(q.page || 'accueil')) });
       }
@@ -436,6 +445,8 @@ async function lecture(req, res, db, q) {
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', 'attachment; filename="google-ads-' + b.slug + '.csv"');
     res.setHeader('Cache-Control', 'no-store');
+    // (une maison : la campagne Marque vers l'accueil, chaque collection vers sa page)
+    if (K.estMaison(b)) return res.end(CRO.csvEditorMaison(plan, b, (page) => url + (page ? page + '/' : '') + '?utm_source=google&utm_medium=cpc&utm_campaign=' + encodeURIComponent(b.slug + (page ? '-' + page.replace(/^collections\//, '') : '-marque'))));
     return res.end(CRO.csvEditor(plan, b, url + '?utm_source=google&utm_medium=cpc&utm_campaign=' + encodeURIComponent(b.slug)));
   }
   // les trois maisons proposées (une par gamme), la dernière fois que Louis les a demandées
@@ -739,6 +750,30 @@ async function action(req, res, db, e) {
     m = await CH.maj(db, m, { chaine: ch });
     const a = await CH.avancer(db, c, m).catch(() => ({ b: m }));
     return json(res, 200, { ok: true, boutiques: r.boutiques, boutique: await vue(db, c, (a && a.b) || m) });
+  }
+  // Le bureau des formats : le compte de référence du secteur et ses vidéos qui marchent, lus en public, puis nos formats
+  // (quelques centimes sur la clé Claude du compte)
+  if (op === 'formats_etudier') {
+    const b = await maBoutique(db, c, e.id);
+    if (!b) return json(res, 404, { erreur: 'boutique introuvable' });
+    const FO = require('../lib/comptoir/equipe/formats');
+    try {
+      const r = await FO.etudier(db, c, b, e);
+      if (r.erreur) return json(res, 400, { erreur: r.erreur });
+      const frais = (await maBoutique(db, c, b.id)) || b;
+      const nb = await CH.maj(db, frais, { dossier: Object.assign({}, frais.dossier || {}, { formats: r.etude }) });
+      return json(res, 200, { ok: true, cout: r.cout, boutique: await vue(db, c, nb) });
+    } catch (err) { return json(res, err.code === 'budget' ? 402 : 502, { erreur: err.message }); }
+  }
+  // Le domaine d'une maison : les propositions (libres, avec leur prix ; rien n'est acheté), puis l'achat sur le clic de
+  // Louis, au prix qu'il a vu (Vercel le prend sur la carte du compte)
+  if (op === 'domaine_proposer' || op === 'domaine_acheter') {
+    const m = await maBoutique(db, c, e.id);
+    if (!m) return json(res, 404, { erreur: 'boutique introuvable' });
+    const DOM = require('../lib/comptoir/domaines');
+    const r = op === 'domaine_proposer' ? await DOM.proposer(db, c, m) : await DOM.acheter(db, c, m, e);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, domaine: r.domaine || null, attente: !!r.attente, boutique: await vue(db, c, (await maBoutique(db, c, m.id)) || m) });
   }
   if (op === 'creer') {
     const r = await CH.creer(db, c, e);
