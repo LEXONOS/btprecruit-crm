@@ -591,7 +591,7 @@ CJ.forcer(async (url, o) => {
     }
     if (p === '/disputes/cancel') { const d = CJX.litiges.find((y) => y.disputeId === corps.disputeId); if (!d || !ouverte(d)) return refus(1607022, 'Dispute cannot be cancelled'); d.status = 700; return ok(true); }
   }
-  if (p === '/logistic/freightCalculate') { const b = JSON.parse(o.body); if (b.endCountryCode === 'GP') return ok([]); return ok(b.startCountryCode === 'DE' ? [{ logisticName: 'DHL DE', logisticPrice: 4.2, logisticAging: '3-6' }] : [{ logisticName: 'CJPacket', logisticPrice: 3.5, logisticAging: '8-15' }, { logisticName: 'Express', logisticPrice: 12, logisticAging: '5-8' }]); }
+  if (p === '/logistic/freightCalculate') { const b = JSON.parse(o.body); if (b.endCountryCode === 'GP' && !(CJX.gpDepuisCn && b.startCountryCode === 'CN')) return ok([]); return ok(b.startCountryCode === 'DE' ? [{ logisticName: 'DHL DE', logisticPrice: 4.2, logisticAging: '3-6' }] : [{ logisticName: 'CJPacket', logisticPrice: 3.5, logisticAging: '8-15' }, { logisticName: 'Express', logisticPrice: 12, logisticAging: '5-8' }]); }
   return repJson(404, { code: 404, result: false, message: 'non simulé ' + p });
 });
 
@@ -2274,6 +2274,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       egal([r.code, op2.deja, op2.produits.length, op2.produits[0].quantite, op2.produits[0].prix_usd, op2.raisons.map((x) => x.id), op2.issues, op2.max.total, op2.problemes.length],
         [200, undefined, 1, 2, 4, [1, 4, 7], ['remboursement', 'renvoi'], 12.2, 6], 'CJ dit ce qu\'il accepte : la ligne en cause, ses raisons, remboursement ou renvoi, le plafond');
       const br2 = op2.problemes.find((x) => x.id === 'abime').brouillons;
+      egal(op2.problemes.map((x) => [x.id, x.raison]), [['abime', 1], ['manquant', 4], ['erreur', null], ['panne', null], ['jamais', 7], ['autre', null]], 'la raison de CJ qui va avec chaque problème est présélectionnée quand leur liste en a une ; sinon rien');
       vrai(br2.remboursement.en.indexOf(num2) >= 0 && /refund/.test(br2.remboursement.en) && /reissue/.test(br2.renvoi.en) && br2.remboursement.en.length <= 500 && /abîmé/.test(br2.remboursement.fr), 'le brouillon en anglais porte le numéro de la commande chez CJ et ce qui est demandé, avec sa traduction');
       // ce qui ne part pas
       const base2 = { commande: c2.id, probleme: 'abime', lignes: [{ ligne: op2.produits[0].ligne, quantite: 1 }], raison: 1, issue: 'remboursement', vers: 'solde', message: br2.remboursement.en };
@@ -5057,7 +5058,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       { id: 'PM0006', nameEn: 'Luxury Bioethanol Fireplace Insert', sku: 'CJM6', bigImage: 'https://cf.cjdropshipping.com/m/m6.jpg', sellPrice: '420.00', listedNum: 5, warehouseInventoryNum: 10 }
     ];
     fiches13.forEach((x, k) => { IMAGES[x.bigImage] = png(1200, 1200, 'maison' + k); });
-    CJX.maison = fiches13; CJX.listes = [];
+    CJX.maison = fiches13; CJX.listes = []; CJX.fichesMaison = fiches13;   // (la répétition générale s'en resert)
     r = await api('POST', { op: 'maison_creer', secteur: 'Poêles et cheminées au bioéthanol', gamme: 'classique', notes: 'Un style chaud et naturel.' });
     const mid = r.d.boutique.id;
     egal([r.code, r.d.boutique.genre, r.d.boutique.prochaine, r.d.boutique.chaine.filter((x) => !x.service).map((x) => x.id).join(',')],
@@ -5413,8 +5414,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const rendu = (bx) => VT.rendre(bx, PUB.contexteLive(bx, 'comptoir-boutiques.vercel.app', vendeurTest, { cle: 'sk_test_x', mode: 'test' })).find((f) => f.chemin === 'index.html').contenu;
     const section = (h, id) => (new RegExp('<section class="section" id="' + id + '">[\\s\\S]*?</section>').exec(h) || [''])[0];
     let h = rendu(bp);
-    egal([K.photosNonVues(bp).map((i) => i.sha), /nv2|nv3/.test(section(h, 'details')), /<div class="details">/.test(section(h, 'details'))], [['nv1', 'nv2', 'nv3'], false, false],
-      'trois photos jamais regardées : la page ne s\'en sert pas pour illustrer ses rubriques (les détails restent en texte)');
+    const galerie0 = (/<div class="galerie[\s\S]*?<\/div>\s*<\/div>/.exec(h) || [''])[0];
+    egal([K.photosNonVues(bp).map((i) => i.sha), /nv2|nv3/.test(section(h, 'details')), /<div class="details">/.test(section(h, 'details')), /nv1/.test(galerie0), /vu1/.test(galerie0)], [['nv1', 'nv2', 'nv3'], false, false, true, false],
+      'trois photos jamais regardées : la page ne s\'en sert pas pour illustrer ses rubriques (les détails restent en texte) ; faute de photo propre, la galerie les garde, sans celle qu\'on sait couverte de texte');
     let r = await api('GET', { op: 'boutique', id: bp.id });
     vrai(r.d.boutique.photos_non_vues.n === 3 && r.d.boutique.photos_non_vues.devis > 0 && r.d.boutique.images.filter((i) => i.vu === false).length === 3 && r.d.boutique.verifs.some((v) => /3 photos gardées n'ont jamais été regardées/.test(v.texte)),
       'le Comptoir les montre (« Pas regardée »), dit ce que coûte de les faire regarder, et le rappelle dans « À vérifier »');
@@ -5469,6 +5471,94 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await db.remove('hq_boutiques', { eq: { id: bl.id } });
     CJX.deux = false;
   }
+  {
+    // e. une maison dont Nils s'est arrêté faute de produits (« élargis le secteur ou change de gamme ») : le secteur et la
+    // gamme se corrigent sur place, Nils repart ; plus rien ne se change une fois l'assortiment proposé
+    const MSx = require('../lib/comptoir/maisons');
+    const louisC = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const cree = await MSx.creer(db, louisC, { secteur: 'poêles au bioéthanol', gamme: 'prestige' });
+    const ch = Object.assign({}, cree.boutique.chaine, { assortiment: { etat: 'erreur', erreur: 'Le catalogue du fournisseur ne propose pas assez de produits pour ce secteur dans cette gamme (1 trouvés).', essais: 3 } });
+    await db.update('hq_boutiques', { chaine: ch }, { eq: { id: cree.boutique.id } });
+    let r = await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'cheminées et poêles d\'intérieur', gamme: 'classique' });
+    const mx = await db.one('hq_boutiques', { eq: { id: cree.boutique.id } });
+    egal([r.code, mx.source.secteur, mx.source.gamme, mx.nom, mx.chaine.assortiment.etat, mx.chaine.assortiment.erreur, mx.statut], [200, 'cheminées et poêles d\'intérieur', 'classique', 'cheminées et poêles d\'intérieur', 'attente', null, 'fabrication'],
+      'le secteur et la gamme corrigés, Nils repart de l\'assortiment');
+    egal((await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'x' })).code, 400, 'un secteur trop court est refusé');
+    await db.update('hq_boutiques', { dossier: { assortiment: { produits: [{ pid: 'P1' }] } } }, { eq: { id: cree.boutique.id } });
+    r = await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'luminaires' });
+    egal([r.code, /déjà proposé/.test(r.d.erreur)], [400, true], 'une fois l\'assortiment proposé, une autre maison pour un autre secteur');
+    await db.remove('hq_boutiques', { eq: { id: cree.boutique.id } });
+  }
+  {
+    // e bis. un échantillon pour la Guadeloupe : l'entrepôt allemand de la boutique ne la livre pas, celui de Chine si ; le
+    // devis le prend au lieu de refuser
+    const RELx = require('../lib/comptoir/equipe/relations');
+    const lum = (db.tables.hq_boutiques || []).find((x) => x.slug === 'lumo' && x.createur_id === louis.id);
+    const louisC = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const adrGp = { nom: 'Test Vendeur', ligne1: '1 rue de l\'Essai', cp: '97170', ville: 'Petit-Bourg', pays: 'GP', telephone: '+590690000001' };
+    const vid = (require('../lib/comptoir/equipe/appro').reglageDe(lum).variantes[0] || {}).vid;
+    let refus = '';
+    await RELx.devisEchantillon(db, louisC, lum, { vid, quantite: 1, adresse: adrGp }).catch((x) => { refus = x.message; });
+    CJX.gpDepuisCn = true;
+    const dv = await RELx.devisEchantillon(db, louisC, lum, { vid, quantite: 1, adresse: adrGp });
+    CJX.gpDepuisCn = false;
+    egal([/ne livre pas ce produit vers Guadeloupe \(essayé depuis/.test(refus), dv.depuis, dv.port_usd > 0], [true, 'CN', true], 'l\'échantillon part de l\'entrepôt qui livre l\'adresse, sinon le refus dit d\'où on a essayé');
+  }
+  {
+    // e ter. sans devis, le port se compte au poids quand la fiche le donne : un chauffe-tasse de 650 g ne part pas de Chine
+    // pour 3,50 € (Moufli : 9,89 € au devis réel)
+    const CATx = require('../lib/comptoir/catalogue');
+    const ch = (p, ctx) => CATx.chiffrer(p, Object.assign({ usd: 0.9 }, ctx || {}));
+    const mug = ch({ prix_usd: 6, nom: 'Mug Warmer Heater Coaster', poids: 650 });
+    const lampe = ch({ prix_usd: 4, nom: 'Clip Book Light', poids: 120 });
+    const fourchette = ch({ prix_usd: 4, nom: 'Desk Organizer', poids: '300.00-500.00' });
+    const variante = ch({ prix_usd: 4, nom: 'Desk Organizer', variantes: [{ poids: 200 }, { poids: 400 }] });
+    const europe = ch({ prix_usd: 50, nom: 'Pet Gate', poids: 3651 }, { depuis: 'DE' });
+    const inconnu = ch({ prix_usd: 4, nom: 'Desk Organizer' });
+    const devis = ch({ prix_usd: 6, nom: 'Mug Warmer Heater Coaster', poids: 650 }, { port: 9.89 });
+    egal([mug.port, mug.port_au_poids, lampe.port, fourchette.port, fourchette.port_au_poids, variante.port_au_poids, europe.port, inconnu.port, inconnu.port_au_poids, devis.port, devis.port_au_poids],
+      [10.1, 650, 3.5, 6.8, 500, 400, 11.53, 3.5, null, 9.89, null], 'le port estimé suit le poids de la fiche (sensible plus cher, Europe moins cher), le devis réel passe avant tout');
+    vrai(/estimé d\\'après le poids/.test(require('fs').readFileSync(require('path').join(__dirname, '..', 'assets', 'comptoir', 'app.js'), 'utf8')), 'la fiche dit que le port est estimé d\'après le poids');
+  }
+  {
+    // e quater. la maison au bioéthanol de la répétition s'est appelée « Lumo », comme la boutique de lampes : un nom déjà
+    // pris par une autre boutique de Louis n'est plus retenu, et Arthur le sait avant de chercher
+    const MQx = require('../lib/comptoir/equipe/marque');
+    const louisC = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const lumo0 = (db.tables.hq_boutiques || []).find((x) => x.slug === 'lumo' && x.createur_id === louis.id);
+    const autre = (db.tables.hq_boutiques || []).find((x) => x.createur_id === louis.id && x.id !== lumo0.id && x.statut !== 'archivee' && ((x.marque || {}).nom || '') !== 'Lumo');
+    const n0 = CLAUDE.appels.length;
+    const nm = await MQx.naming(db, louisC, Object.assign({}, autre || lumo0, { id: (autre || lumo0).id + 100000 }));
+    const lumoC = nm.dossier.candidats.find((x) => x.nom === 'Lumo');
+    egal([nm.dossier.retenu !== 'Lumo', lumoC && lumoC.conflit, /Déjà le nom d'une de tes boutiques/.test((lumoC || {}).risques || ''), /Noms déjà pris par ses autres boutiques[^\n]*Lumo/.test(CLAUDE.appels.slice(n0).map((x) => x.prompt).join('\n'))],
+      [true, true, true, true], 'une nouvelle boutique ne reprend pas le nom d\'une autre boutique de Louis');
+  }
+  {
+    // f. « 2 visites, 1300 % achètent » : plus de commandes que de visites comptées (un bloqueur, une commande venue
+    // d'ailleurs), le taux n'est pas donné
+    const PIx = require('../lib/comptoir/pilotage');
+    const t = (vues, commandes) => PIx.finir(Object.assign(PIx.vide(), { vues, commandes })).conversion;
+    egal([t(2, 26), t(200, 5), t(0, 3), t(10, 10)], [null, 2.5, null, 100], 'un taux de conversion seulement quand il a un sens');
+    // « −0,5 j réels » de livraison : un moment du journal daté avant la commande ne fait pas un délai
+    const cmdX = { created_at: '2026-12-21T10:00:00.000Z' };
+    egal([PIx.delaiDepuis(cmdX, '2026-12-21T09:00:00.000Z'), PIx.delaiDepuis(cmdX, '2026-12-23T10:00:00.000Z'), PIx.delaiDepuis(cmdX, 'hier'), PIx.delaiDepuis({}, '2026-12-23T10:00:00.000Z')], [null, 2, null, null], 'les délais réels ignorent les dates incohérentes');
+    const appS = require('fs').readFileSync(require('path').join(__dirname, '..', 'assets', 'comptoir', 'app.js'), 'utf8');
+    vrai(/n <= xs\[0\]\[1\]/.test(appS) && /plus que de visites comptées/.test(appS) && /reste && !vendu/.test(appS), 'l\'entonnoir ne montre pas « 1300 % des visites », l\'accueil ne parle plus de « première vente » quand il y en a');
+  }
+  {
+    // g. la page merci de toutes les boutiques : « Suivre ma commande » était noir sur noir (la couleur des liens des pages
+    // de texte passait devant celle du bouton)
+    const { CSS } = require('../lib/comptoir/vitrine/css');
+    const merci = VT.rendre(fixe, ctx).find((f) => f.chemin === 'merci/index.html').contenu;
+    egal([/\.page a\{/.test(CSS), /\.page a:not\(\.btn\)\{color:var\(--encre\)\}/.test(CSS), /<a class="btn btn-principal"[^>]*>Suivre ma commande<\/a>/.test(merci)], [false, true, true],
+      'les liens-boutons des pages de texte gardent la couleur de leur bouton');
+  }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');
+  // la répétition générale dans un vrai navigateur, sur la base que les tests viennent de remplir (test/repetition.js)
+  if (process.env.COMPTOIR_REPETITION) {
+    await api('POST', { op: 'connexion', identifiant: 'louis', mdp: 'une phrase de passe assez longue' }, { cookie: null });
+    const rep = await require('./repetition')({ db, comptoir, VC, STOCK, ST, payer, CJX, CLAUDE, cookie: COOKIE, sortie: process.env.COMPTOIR_REPETITION });
+    console.log('Répétition : ' + rep.captures + ' captures, ' + rep.journal.length + ' ligne(s) au journal (' + process.env.COMPTOIR_REPETITION + ')');
+  }
 })().catch((e) => { console.error(e); process.exit(1); });

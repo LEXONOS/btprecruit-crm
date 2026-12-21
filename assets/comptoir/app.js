@@ -348,7 +348,18 @@
   const ROLE_NOM = { phare: 'Produit phare', complement: 'Complément', accessoire: 'Accessoire', entree: 'Prix d\'entrée', premium: 'Haut de gamme' };
   function panneauMaison(b) {
     const m = b.maison || {}, a = m.assortiment;
-    if (!a || !(a.produits || []).length) return attenteEquipe('Nils compose l\'assortiment dans le catalogue de ton fournisseur : secteur « ' + (m.secteur || b.nom) + ' ».');
+    if (!a || !(a.produits || []).length) {
+      // (Nils arrêté : le panneau le dit au lieu de montrer un travail en cours ; le bandeau d'en haut dit quoi faire)
+      const x = (b.chaine || []).find((e) => e.id === 'assortiment') || {};
+      if (x.etat === 'erreur') {
+        const g = (m.gamme || 'classique');
+        return '<div class="formulaire"><p><strong>Nils s\'est arrêté avant de proposer l\'assortiment.</strong></p><p class="petit doux">' + esc(x.erreur || 'Le catalogue n\'a pas donné assez de produits pour ce secteur.') + '</p>' +
+          '<form data-form="maison-regler" class="formulaire" novalidate><label class="champ"><span>Le secteur</span><input name="secteur" type="text" maxlength="80" value="' + esc(m.secteur || b.nom || '') + '" required></label>' +
+          '<fieldset class="champ gammes-choix"><legend>La gamme</legend><div class="segment">' + [['petit', 'Petit prix'], ['classique', 'Classique'], ['premium', 'Premium'], ['prestige', 'Très haut de gamme']].map(([v, n]) => '<label><input type="radio" name="gamme" value="' + v + '"' + (v === g ? ' checked' : '') + '><span>' + n + '</span></label>').join('') + '</div></fieldset>' +
+          '<div class="video-actions"><button class="btn noir" type="submit">Relancer Nils avec ce secteur</button></div><p class="petit doux">Un secteur plus large (« cheminées et poêles » plutôt que « poêles au bioéthanol ») ou une autre gamme trouve plus de produits.</p></form></div>';
+      }
+      return attenteEquipe('Nils compose l\'assortiment dans le catalogue de ton fournisseur : secteur « ' + (m.secteur || b.nom) + ' ».');
+    }
     if (!a.valide_le) {
       const cartes = a.produits.map((p, k) => {
         const e = p.chiffres || {}, v = PUB_VERDICT[e.pub] || null, coche = p.potentiel >= 50 || k < 3;
@@ -1288,7 +1299,7 @@
     return (suite ? '' : '<h3 class="titre-bloc">Réclamation au fournisseur</h3>') + '<form data-form="reclamation" data-id="' + c.id + '" class="formulaire rec-form">' +
       '<label class="champ"><span>Le problème</span><select name="probleme" data-rec-change>' + p.problemes.map((x) => '<option value="' + esc(x.id) + '">' + esc(x.nom) + '</option>').join('') + '</select></label>' +
       '<fieldset class="champ rec-lignes"><legend>Les articles en cause</legend>' + p.produits.map((l) => '<label class="case"><input type="checkbox" name="ligne" value="' + esc(l.ligne) + '" checked> <span>' + esc(l.nom || l.sku || 'Article') + (l.prix_usd != null ? ' <span class="doux petit mono">' + usd2(l.prix_usd) + '</span>' : '') + '</span>' + (l.quantite > 1 ? ' <select name="q_' + esc(l.ligne) + '" aria-label="Combien sont en cause">' + Array.from({ length: Math.min(l.quantite, 20) }, (_, k) => '<option value="' + (k + 1) + '"' + (k + 1 === l.quantite ? ' selected' : '') + '>' + (k + 1) + ' sur ' + l.quantite + '</option>').join('') + '</select>' : '') + '</label>').join('') + '</fieldset>' +
-      '<label class="champ"><span>La raison, dans la liste de CJ</span><select name="raison" required><option value="">À choisir</option>' + p.raisons.map((x) => '<option value="' + x.id + '">' + esc(x.nom) + '</option>').join('') + '</select></label>' +
+      '<label class="champ"><span>La raison, dans la liste de CJ</span><select name="raison" required data-rec-raison><option value="">À choisir</option>' + p.raisons.map((x) => '<option value="' + x.id + '"' + (x.id === p.problemes[0].raison ? ' selected' : '') + '>' + esc(x.nom) + '</option>').join('') + '</select></label>' +
       '<fieldset class="champ"><legend>Ce que tu demandes</legend>' + issues.map((x) => '<label class="case"><input type="radio" name="issue" value="' + esc(x) + '" data-rec-change' + (x === issue0 ? ' checked' : '') + '> ' + esc(ISSUE_NOM[x] || x) + '</label>').join('') + '</fieldset>' +
       '<fieldset class="champ" data-rec-vers' + (issue0 === 'renvoi' ? ' hidden' : '') + '><legend>Le remboursement</legend><label class="case"><input type="radio" name="vers" value="solde" checked> Sur mon solde CJ <span class="doux">(le plus rapide)</span></label><label class="case"><input type="radio" name="vers" value="plateforme"> Sur le moyen de paiement d\'origine</label></fieldset>' +
       '<label class="champ"><span>Le message à CJ <span class="doux">en anglais, lu par leur support</span></span><textarea name="message" rows="5" maxlength="500" required>' + esc(br.en) + '</textarea><span class="compteur doux petit">' + br.en.length + '/500</span></label>' +
@@ -1312,6 +1323,9 @@
       const fr = $('[data-rec-fr]', f); if (fr) fr.textContent = 'En français : ' + br.fr;
     }
     const v = $('[data-rec-vers]', f); if (v) v.hidden = issue === 'renvoi';
+    // la raison de CJ suit le problème, tant que Louis ne l'a pas choisie lui-même
+    const sel = f.raison;
+    if (sel && (!sel.dataset.main || !sel.value)) sel.value = pb.raison != null ? String(pb.raison) : '';
   }
   // les photos d'une preuve : déposées dans le stockage de la boutique (JPEG), sans entrer dans ses images
   async function deposerPreuves(id, fichiers) {
@@ -1517,7 +1531,8 @@
       (t.commandes ? '<div class="pi-graphe" id="pi-graphe" tabindex="-1"></div><details class="pi-table-vue"><summary>Voir les chiffres</summary><div class="table-defile"><table class="table"><thead><tr><th>' + (bl.jours > 30 ? 'Semaine' : 'Jour') + '</th><th class="droite">Commandes</th><th class="droite">Ventes</th><th class="droite">Coûts</th><th class="droite">Marge</th><th class="droite">Pub</th></tr></thead><tbody>' +
         serie.filter((j) => j.commandes || j.pub).map((j) => '<tr><td>' + esc(j.nom) + '</td><td class="droite mono">' + j.commandes + '</td><td class="droite mono">' + eur(j.ca) + '</td><td class="droite mono">' + eur(j.couts) + '</td><td class="droite mono">' + eur(j.marge) + '</td><td class="droite mono">' + (j.pub ? eur(j.pub) : '') + '</td></tr>').join('') + '</tbody></table></div></details>' : '<p class="doux">Pas encore de commande sur cette période.</p>') + '</section>';
     // l'entonnoir
-    if (t.vues) h += '<section class="carte-blanche pi-bloc"><h2>Du visiteur à la commande</h2><ol class="pi-entonnoir">' + [['Visites', t.vues], ['Paniers', t.paniers], ['Paiements ouverts', t.paiements], ['Commandes', t.commandes]].map(([nom, n], k, xs) => '<li><span class="pi-label">' + nom + '</span><strong class="pi-valeur">' + milliers(n) + '</strong><span class="pi-note">' + (k ? (xs[0][1] ? pct1(Math.round((n / xs[0][1]) * 1000) / 10) + ' des visites' : '') : 'sur la période') + '</span></li>').join('') + '</ol></section>';
+    if (t.vues) h += '<section class="carte-blanche pi-bloc"><h2>Du visiteur à la commande</h2><ol class="pi-entonnoir">' + [['Visites', t.vues], ['Paniers', t.paniers], ['Paiements ouverts', t.paiements], ['Commandes', t.commandes]].map(([nom, n], k, xs) => '<li><span class="pi-label">' + nom + '</span><strong class="pi-valeur">' + milliers(n) + '</strong><span class="pi-note">' + (k ? (xs[0][1] && n <= xs[0][1] ? pct1(Math.round((n / xs[0][1]) * 1000) / 10) + ' des visites' : xs[0][1] ? 'plus que de visites comptées' : '') : 'sur la période') + '</span></li>').join('') + '</ol>' +
+      (t.commandes > t.vues ? '<p class="petit doux">Plus de commandes que de visites : une partie des visites n\'est pas comptée (comptage récent, bloqueur de publicité, achat depuis un lien direct vers le paiement). Les taux de passage reviendront quand les deux se suivront.</p>' : '') + '</section>';
     // boutique par boutique
     h += '<section class="carte-blanche pi-bloc"><h2>Par boutique</h2>' + (bl.boutiques.length ? '<div class="table-defile"><table class="table pi-boutiques"><thead><tr><th>Boutique</th><th class="droite">Commandes</th><th class="droite">Ventes</th><th class="droite">Marge</th><th class="droite">Pub</th><th class="droite">Résultat</th><th>Livraison</th></tr></thead><tbody>' +
       bl.boutiques.map((x) => '<tr><td><a href="#/b/' + x.id + '"><strong>' + esc(x.nom) + '</strong></a>' + (x.vues ? '<br><span class="doux petit">' + milliers(x.vues) + ' visites' + (x.conversion != null ? ' · ' + pct1(x.conversion) + ' achètent' : '') + '</span>' : '') + '</td><td class="droite mono">' + x.commandes + '</td><td class="droite mono">' + eur(x.ca) + '</td>' +
@@ -2043,7 +2058,9 @@
     const tb = S.tb, ch = tb.chiffres, t = ch.total, av = ch.avant, es = tb.demarrage.etapes;
     const faites = es.filter((x) => x.fait).length, reste = es.length - faites, urgents = (tb.alertes || []).filter((a) => a.niveau === 'urgent').length;
     const h = new Date().getHours();
-    const phrase = reste ? (reste > 1 ? 'Encore ' + reste + ' étapes avant ta première vente.' : 'Plus qu\'une étape avant ta première vente.') : urgents ? (urgents > 1 ? urgents + ' points demandent ton attention.' : 'Un point demande ton attention.') : 'Tout tourne.';
+    // (« avant ta première vente » seulement tant qu'il n'y en a pas : une boutique qui vend déjà a d'autres priorités)
+    const vendu = Number(t.commandes) > 0;
+    const phrase = reste && !vendu ? (reste > 1 ? 'Encore ' + reste + ' étapes avant ta première vente.' : 'Plus qu\'une étape avant ta première vente.') : urgents ? (urgents > 1 ? urgents + ' points demandent ton attention.' : 'Un point demande ton attention.') : reste ? (reste > 1 ? 'Encore ' + reste + ' étapes du démarrage à finir.' : 'Une étape du démarrage à finir.') : 'Tout tourne.';
     // la semaine : les sept derniers jours, aujourd'hui marqué
     const sem = ch.serie.slice(-7), maxS = Math.max.apply(null, sem.map((j) => j.ca).concat(0));
     const barres = sem.map((j, k) => {
@@ -2261,7 +2278,7 @@
       '<div class="tiroir-corps">' +
       '<div class="fiche-galerie"><div class="fiche-grande"><img src="' + esc(f.images[k] || '') + '" alt="' + esc(f.nom_fr || f.nom) + '" referrerpolicy="no-referrer"></div>' + (f.images.length > 1 ? '<div class="fiche-vignettes">' + f.images.map((u, i) => '<button type="button" class="' + (i === k ? 'active' : '') + '" data-action="cat-photo" data-k="' + i + '" aria-label="Photo ' + (i + 1) + '"><img src="' + esc(u) + '" alt="" loading="lazy" referrerpolicy="no-referrer"></button>').join('') + '</div>' : '') + '</div>' +
       '<section class="fiche-chiffres"><div class="fiche-ch-tete"><h3>Ce que ça rapporte</h3><span class="pill ' + v[0] + '">' + v[1] + '</span></div>' +
-      '<dl class="fiche-eco">' + ligne('Achat', eur(e.achat), usd(f.prix_usd) + (f.prix_usd_max > f.prix_usd ? ' à ' + usd(f.prix_usd_max) + ' selon le modèle' : '')) + ligne('Port vers la France', eur(e.port), e.port_estime ? 'estimé' : 'devis du fournisseur') +
+      '<dl class="fiche-eco">' + ligne('Achat', eur(e.achat), usd(f.prix_usd) + (f.prix_usd_max > f.prix_usd ? ' à ' + usd(f.prix_usd_max) + ' selon le modèle' : '')) + ligne('Port vers la France', eur(e.port), e.port_estime ? (e.port_au_poids ? 'estimé d\'après le poids (' + String(e.port_au_poids >= 1000 ? (Math.round(e.port_au_poids / 100) / 10).toString().replace('.', ',') + ' kg' : e.port_au_poids + ' g') + ')' : 'estimé') : 'devis du fournisseur') +
       (e.hors_ue ? ligne('Douane et TVA d\'import', eur(e.detail.droit + e.detail.tva_import), 'colis venu de hors d\'Europe') : '') + ligne('Coût rendu', '<strong>' + eur(e.rendu) + '</strong>') + ligne('Prix de vente conseillé', '<strong>' + prixCourt(e.prix) + '</strong>', '× ' + String(e.multiple).replace('.', ',') + ' le coût') +
       ligne('Frais de paiement', eur(e.paiement)) + '<div class="total"><dt>Marge par vente, avant pub</dt><dd><strong>' + eur(e.marge) + '</strong><small class="doux">' + String(e.taux_marge).replace('.', ',') + ' % du prix</small></dd></div></dl>' +
       '<p class="petit doux">Une pub payante coûte en moyenne ' + eur(e.cpa_moyen) + ' par vente (estimation à 0,45 € le clic et 2 % d\'acheteurs). ' + (e.marge > e.cpa_moyen ? 'Ta marge la couvre.' : 'Ta marge ne la couvre pas : ce produit se vend par du contenu gratuit, des lots, ou plus cher.') + '</p></section>' +
@@ -2321,6 +2338,14 @@
     }
     if (t === 'creer') return creer(f);
     if (t === 'maison') return creerMaison(f);
+    if (t === 'maison-regler') {
+      const secteur = f.secteur.value.trim(), gamme = (f.querySelector('input[name="gamme"]:checked') || {}).value;
+      if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); f.secteur.focus(); return; }
+      const bt = $('button[type="submit"]', f); if (bt) bt.disabled = true;
+      try { const r = await agir('maison_regler', { id: S.b.id, secteur, gamme }); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); toast('Nils repart avec « ' + secteur + ' »', 'ok'); }
+      catch (x) { toast(x.message, 'ko'); if (bt) bt.disabled = false; }
+      return;
+    }
     if (t === 'trio') return proposerTrio(f);
     if (t === 'vendeur') return enregistrerVendeur(f);
     if (t === 'stripe') {
@@ -2490,6 +2515,7 @@
     if (e.target.matches('[data-assort]')) { compterAssort(); return; }
     if (e.target.matches('[data-import-zip]')) { const f = e.target.files && e.target.files[0]; if (f) importerZip(f); return; }
     if (e.target.matches('[data-rec-change]')) { majBrouillonRec(e.target.form); return; }
+    if (e.target.matches('[data-rec-raison]')) { e.target.dataset.main = '1'; return; }
     // la personne responsable dans l'Union ne se demande que pour un fabricant établi ailleurs
     if (e.target.matches('input[name="sec_hors_ue"]')) { const z = $('[data-sec-resp]'); if (z) z.hidden = !e.target.checked; }
     if (e.target.matches('[data-videos-auto]')) {
