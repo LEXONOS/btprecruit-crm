@@ -421,7 +421,7 @@
     const resume = { id: b.id, slug: b.slug, nom: b.nom, genre: b.genre, maison_id: b.maison_id, secteur: b.secteur, statut: b.statut, statut_nom: b.statut_nom, produit_nom: b.produit_nom, prix: b.prix, avancement: b.avancement, couleurs: b.couleurs, ventes: b.ventes, image_url: b.image ? (b.liens || {})[b.image] : null, url: b.url };
     if (i >= 0) S.d.boutiques[i] = Object.assign({}, S.d.boutiques[i], resume); else S.d.boutiques.unshift(resume);
     majListe();
-    suivreVideos(); suivre3d(); suivreRushes(); suivreReseaux();
+    suivreVideos(); suivre3d(); suivreFilms(); suivreRushes(); suivreReseaux();
     if (force || !avant || avant.id !== b.id) { majDetail(); return; }
     majTete(); majChaine(); majBandeau(); majAlertes();
     if (((b.reseaux || {}).attente || 0) !== ((avant.reseaux || {}).attente || 0)) majOnglets();
@@ -1021,9 +1021,55 @@
     h += '<details class="studio-reglages"><summary class="petit">Réglages du studio photo</summary><div class="studio-reglages-corps">' +
       '<label class="case petit"><input type="checkbox" data-photos-auto' + (s.auto ? ' checked' : '') + '> Faire les photos pendant la fabrication des prochaines boutiques, sans attendre mon clic</label>' +
       '<label class="champ"><span>Au plus, par boutique</span><div class="avec-unite"><input type="number" min="1" max="20" step="0.5" value="' + esc(s.plafond || 6) + '" data-photos-plafond><span>$</span></div><small>Au-dessus, Iris laisse tomber les images les moins utiles (photos nettoyées, moments, produit posé) avant de lancer.</small></label>' +
+      '<label class="case petit"><input type="checkbox" data-films-auto' + (s.films_auto ? ' checked' : '') + '> Animer le bandeau et l\'ouverture des boutiques en ligne, sans attendre mon clic (environ 1,20 $ le film)</label>' +
+      '<label class="case petit"><input type="checkbox" data-saisons-auto' + (s.saisons_auto ? ' checked' : '') + '> Faire le décor de chaque saison quelques jours avant (Noël, l\'hiver, la fête des mères...), sans attendre mon clic</label>' +
+      '<label class="champ"><span>Au plus, par mois, pour les décors et les films automatiques</span><div class="avec-unite"><input type="number" min="5" max="200" step="1" value="' + esc(s.saisons_max || 25) + '" data-saisons-max><span>$</span></div><small>Tous comptes faits sur le mois. Au-dessus, rien ne part tout seul : tu peux toujours lancer à la main.</small></label>' +
       '<div class="video-actions"><button type="button" class="btn" data-action="photos-reglages">Enregistrer</button></div></div></details>';
     return h + '</div>';
   }
+  // Les scènes qui vivent (films en contexte) et le décor du moment (Noël en décembre, l'hiver en janvier...)
+  const ETAT_FILM = { demande: ['gris', 'Part chez fal'], envoye: ['gris', 'Chez fal'], controle: ['bleu', 'Au contrôle'], a_voir: ['jaune', 'À regarder'], pret: ['vert', 'Sur la boutique'], rejete: ['rouge', 'Écarté'], erreur: ['rouge', 'Raté'] };
+  const FILMS_ACTIFS = ['demande', 'envoye', 'controle'];
+  function blocFilmsDecors(b) {
+    const f = b.films || {}, s = b.studio_photo || {}, L = b.liens || {}, d = s.decors || {};
+    const imgs = {}; (b.images || []).forEach((i) => { imgs[i.sha] = i; });
+    const films = f.films || [];
+    if (s.etat !== 'fait' && !films.length) return '';
+    let h = '<div class="rx-bloc studio-films"><h3 class="titre-bloc">Les scènes qui vivent</h3>' +
+      '<p class="petit doux">Le bandeau et l\'ouverture deviennent des films de ' + (f.duree || 5) + ' secondes en boucle (' + esc(f.modele || 'Kling') + ') : la photo au début et à la fin, ce qui bouge c\'est le décor, jamais le produit. Salomé compare l\'image du milieu du film à la photo : si le produit a changé, le film est écarté et la photo reste. Sur la boutique, la photo s\'affiche d\'abord, le film s\'y fond quand il est à l\'écran, jamais lu chez un visiteur qui demande moins d\'animations.</p>';
+    if (films.length) {
+      h += '<div class="studio-plans">' + films.map((x) => {
+        const e = ETAT_FILM[x.etat] || ETAT_FILM.demande, im = imgs[x.sha] || {};
+        const media = x.video && L[x.video] && ['pret', 'a_voir'].indexOf(x.etat) >= 0
+          ? '<video src="' + esc(L[x.video]) + '" muted loop playsinline controls preload="metadata"' + (im.chemin && L[im.chemin] ? ' poster="' + esc(L[im.chemin]) + '"' : '') + '></video>'
+          : (im.chemin && L[im.chemin] ? '<img src="' + esc(L[im.chemin]) + '" alt="" loading="lazy">' : '<span class="studio-vide doux petit">' + esc(PLACE_STUDIO[x.place] || x.place || '') + '</span>');
+        const actions = x.etat === 'a_voir' ? '<span class="video-actions"><button type="button" class="btn petit" data-action="film-garder" data-sha="' + esc(x.sha) + '">Il est bon, il part</button><button type="button" class="btn fantome petit" data-action="film-ecarter" data-sha="' + esc(x.sha) + '">L\'écarter</button></span>'
+          : x.etat === 'pret' ? '<span class="video-actions"><button type="button" class="btn fantome petit" data-action="film-ecarter" data-sha="' + esc(x.sha) + '">Le retirer de la boutique</button></span>'
+          : x.etat === 'erreur' || (x.etat === 'rejete' && (f.retentables || []).indexOf(x.sha) >= 0) ? '<span class="video-actions"><button type="button" class="btn fantome petit" data-action="films-demander" data-sha="' + esc(x.sha) + '">' + (x.etat === 'erreur' ? 'Relancer' : 'Retenter') + ' (environ ' + dollars(f.prix) + ')</button></span>' : '';
+        return '<figure class="studio-plan film-plan ' + esc(x.etat) + '"><div class="studio-img">' + media + '</div><figcaption><span class="studio-ligne"><span class="pill ' + e[0] + '">' + e[1] + (x.note != null ? ' · ' + x.note + '/10' : '') + '</span><strong>' + esc(PLACE_STUDIO[x.place] || x.place || '') + (x.saison ? ' · ' + esc((d.noms || {})[x.saison] || x.saison) : '') + '</strong></span>' +
+          (x.pourquoi || x.erreur ? '<span class="petit ' + (x.etat === 'pret' ? 'doux' : 'rouge-texte') + '">' + esc(x.pourquoi || x.erreur) + '</span>' : '') + actions + '</figcaption></figure>';
+      }).join('') + '</div>';
+    }
+    const n = (f.a_filmer || []).length;
+    if (n) {
+      h += '<div class="devis-videos"><div><p class="surtitre">Animer ' + (n > 1 ? 'les ' + n + ' scènes' : 'la scène') + '</p><p class="petit doux">Environ ' + dollars(f.devis) + ' (' + dollars(f.prix) + ' le film, contrôle compris), sur ton budget IA du jour.</p></div>' +
+        (!s.fal ? '<p class="petit rouge-texte">Il faut la clé fal (studio, Réglages, Connexions).</p>' : '<div class="video-actions"><button type="button" class="btn" data-action="films-demander">Animer (environ ' + dollars(f.devis) + ')</button></div>') + '</div>';
+    }
+    // le décor du moment
+    if (s.etat === 'fait' || (d.faites || []).length) {
+      const nom = (k) => (d.noms || {})[k] || k;
+      const du = d.du_jour ? nom(d.du_jour) : null, pro = d.prochain;
+      h += '<h3 class="titre-bloc">Le décor du moment</h3><p class="petit doux">La même prise de vue dans le décor de la saison : Noël en décembre, l\'hiver en janvier, la fête des mères, l\'été... L\'ouverture, le bandeau, deux moments et le produit posé changent de décor tout seuls le jour venu, puis reviennent à ceux de toujours. Iris dit d\'abord si le décor va au produit (une perceuse pour la Saint-Valentin, non).</p>' +
+        '<p class="petit">' + (du ? 'Aujourd\'hui : <strong>' + esc(du) + '</strong>' + ((d.faites || []).indexOf(d.du_jour) >= 0 ? ', décor fait.' : ', pas encore de décor.') : 'Pas de décor de saison aujourd\'hui.') +
+        (pro && pro.cle !== d.du_jour ? ' Prochain : <strong>' + esc(pro.nom) + '</strong> (' + (pro.active ? 'commencé' : 'à partir du ' + esc(dateCourte(pro.debut))) + ').' : '') + '</p>' +
+        ((d.refus || []).length ? '<p class="petit doux">Décors écartés : ' + d.refus.map((x) => esc(x.nom) + (x.pourquoi ? ' (' + esc(x.pourquoi) + ')' : '')).join(' ; ') + '</p>' : '');
+      const cible = pro && (d.faites || []).indexOf(pro.cle) < 0 ? pro : (d.du_jour && (d.faites || []).indexOf(d.du_jour) < 0 ? { cle: d.du_jour, nom: nom(d.du_jour) } : null);
+      if (cible && s.etat !== 'prise' && s.etat !== 'controle') h += '<div class="devis-videos"><div><p class="surtitre">Faire le décor « ' + esc(cible.nom) + ' »</p><p class="petit doux">Environ ' + dollars(s.devis_saison) + ' au plus (cinq scènes, contrôlées comme les autres), sur ton budget IA du jour.' + (s.films_auto ? ' Le bandeau et l\'ouverture deviendront des films ensuite.' : '') + '</p></div>' +
+        (!s.fal ? '' : '<div class="video-actions"><button type="button" class="btn" data-action="decor-lancer" data-saison="' + esc(cible.cle) + '">Faire le décor (environ ' + dollars(s.devis_saison) + ')</button></div>') + '</div>';
+    }
+    return h + '</div>';
+  }
+  const dateCourte = (iso) => { try { return new Date(iso + 'T12:00:00Z').toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' }); } catch (e) { return iso; } };
   // les photos gardées que Nils n'a jamais regardées : elles peuvent porter du texte ou la marque d'un autre vendeur
   function blocPhotosNonVues(b) {
     const x = b.photos_non_vues;
@@ -1033,7 +1079,7 @@
   }
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
-    return blocStudioPhoto(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
+    return blocStudioPhoto(b) + blocFilmsDecors(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
       (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.vu === false ? '<span class="pill gris" title="Nils ne l\'a pas encore regardée">Pas regardée</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + (i.garde && i.sur_site === false && !i.genere && !i.rendu3d && !i.texte ? '<span class="pill gris" title="Le studio a fait mieux : cette photo du fournisseur reste dans le dossier mais n\'est plus montrée sur la boutique">Pas sur le site</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
@@ -2901,11 +2947,35 @@
       if (act === 'photos-reglages') {
         const z = a.closest('.studio-reglages'), s = b.studio_photo || {};
         const auto = $('[data-photos-auto]', z).checked, plafond = Number($('[data-photos-plafond]', z).value);
+        const films = $('[data-films-auto]', z).checked, saisons = $('[data-saisons-auto]', z).checked, saisonsMax = Number($('[data-saisons-max]', z).value);
+        if ((films && !s.films_auto) || (saisons && !s.saisons_auto)) {
+          if (!(await confirmer('Laisser l\'équipe dépenser seule ?', (films && !s.films_auto ? 'Le bandeau et l\'ouverture des boutiques en ligne deviendront des films (environ 1,20 $ le film, deux par décor). ' : '') + (saisons && !s.saisons_auto ? 'Chaque saison, Iris fera le décor quelques jours avant (environ ' + dollars(s.devis_saison || 1.5) + ' par boutique et par décor). ' : '') + 'Le tout sur ton budget IA du jour, et jamais plus de ' + dollars(saisonsMax || 25) + ' par mois.', 'Laisser faire'))) return;
+        }
         if (auto && !s.auto && !(await confirmer('Laisser Iris faire les photos seule ?', 'Pendant la fabrication de chaque nouvelle boutique, le studio photo se lancera sans attendre ton clic : environ ' + dollars(Math.min(plafond || 6, Number(s.devis_defaut) || 3.45)) + ' au plus par boutique, sur ton budget IA du jour. Les boutiques déjà faites ne bougent pas.', 'Allumer'))) return;
         a.disabled = true;
-        await agir('photos_reglages', { id: b.id, auto, plafond });
+        await agir('photos_reglages', { id: b.id, auto, plafond, films, saisons, saisons_max: saisonsMax });
         const r = await lire('boutique', { id: b.id });
         appliquer(r.boutique); toast('Réglages du studio photo enregistrés', 'ok'); return;
+      }
+      if (act === 'films-demander') {
+        const f = b.films || {}, un = !!a.dataset.sha, prix = un ? f.prix : f.devis;
+        if (!(await confirmer(un ? 'Relancer ce film ?' : 'Animer ' + ((f.a_filmer || []).length > 1 ? 'ces scènes' : 'cette scène') + ' ?', 'fal fait un film de ' + (f.duree || 5) + ' secondes en boucle à partir de chaque photo (' + (f.modele || 'Kling') + '), Salomé le contrôle contre la photo. Environ ' + dollars(prix) + ' sur ton budget IA du jour. Un film où le produit change est écarté : la photo reste.', 'Animer'))) return;
+        a.disabled = true;
+        const r = await agir('films_demander', un ? { id: b.id, sha: a.dataset.sha } : { id: b.id });
+        appliquer(r.boutique); toast('Les films partent chez fal', 'ok'); suivreFilms(); return;
+      }
+      if (act === 'film-garder' || act === 'film-ecarter') {
+        if (act === 'film-ecarter' && !(await confirmer('Retirer ce film ?', 'La photo reste à sa place, le film quitte la boutique (republiée dans la minute). Son fichier est effacé.', 'Retirer'))) return;
+        a.disabled = true;
+        const r = await agir(act === 'film-garder' ? 'film_garder' : 'film_ecarter', { id: b.id, sha: a.dataset.sha });
+        appliquer(r.boutique); toast(act === 'film-garder' ? 'Le film part sur la boutique' : 'Film retiré', 'ok'); return;
+      }
+      if (act === 'decor-lancer') {
+        const s = b.studio_photo || {}, nom = ((s.decors || {}).noms || {})[a.dataset.saison] || a.dataset.saison;
+        if (!(await confirmer('Faire le décor « ' + nom + ' » ?', 'Iris refait l\'ouverture, le bandeau, deux moments et le produit posé dans ce décor, Salomé contrôle chaque image contre les vraies photos. Environ ' + dollars(s.devis_saison) + ' au plus, sur ton budget IA du jour. Le décor sort sur la boutique pendant sa saison, puis les images de toujours reviennent.', 'Faire le décor'))) return;
+        a.disabled = true;
+        const r = await agir('decor_lancer', { id: b.id, saison: a.dataset.saison });
+        appliquer(r.boutique); toast(r.note || 'Iris prépare le décor', 'ok'); if (!r.note) demarrerSuivi(); return;
       }
       if (act === 'modele3d-retoucher') {
         const px = (((b.modele3d || {}).prix_retouche) || 0.3) + 0.05;
@@ -3510,6 +3580,22 @@
     }).catch(() => { z.innerHTML = '<span class="doux petit">La visionneuse 3D n\'a pas pu se charger.</span>'; mvPret = null; });
   }
   // la reconstruction avance tant que la page la regarde (hors fabrication : refaite depuis l'onglet)
+  // les films en route : ils avancent pendant que Louis regarde la boutique
+  async function suivreFilms() {
+    const b = S.b;
+    const actif = (x) => !!x && (x.films || []).some((f) => FILMS_ACTIFS.indexOf(f.etat) >= 0);
+    if (!b || !actif(b.films) || S.pompeFilms) return;
+    const id = b.id;
+    S.pompeFilms = true;
+    try {
+      while (S.b && S.b.id === id && S.vue === 'boutiques' && actif(S.b.films)) {
+        await attendre(20000);
+        if (!S.b || S.b.id !== id) break;
+        const r = await agir('films_avancer', { id }).catch(() => null);
+        if (r && r.boutique && S.b && S.b.id === id) appliquer(r.boutique);
+      }
+    } finally { S.pompeFilms = false; }
+  }
   async function suivre3d() {
     const b = S.b, m = b && b.modele3d;
     const actif = (x) => x && ['vues', 'modele', 'usine', 'verifier', 'a_refaire', 'a_retoucher', 'retouche'].indexOf(x.etat) >= 0;

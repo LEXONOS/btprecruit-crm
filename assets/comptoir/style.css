@@ -1568,6 +1568,12 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .studio-img img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .studio-plan.ecarte .studio-img img, .studio-plan.echec .studio-img img { opacity: .45; filter: grayscale(.6); }
 .studio-vide { padding: 8px; text-align: center; }
+/* les scènes qui vivent : le film à côté de sa photo, et ce que Louis en décide */
+.studio-films { display: grid; gap: 14px; margin-bottom: 26px; }
+.studio-films > p { margin: 0; }
+.studio-img video { width: 100%; height: 100%; object-fit: cover; display: block; background: #000; }
+.studio-plan.rejete .studio-img img, .studio-plan.erreur .studio-img img { opacity: .45; filter: grayscale(.6); }
+.film-plan .video-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
 .studio-plan figcaption { display: grid; gap: 4px; font-size: 13px; }
 .studio-ligne { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .studio-ligne .pill { height: 20px; font-size: 11px; }

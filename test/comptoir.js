@@ -219,6 +219,8 @@ function sortieDe(outil, prompt) {
       return v;
     }) };
   }
+  // Salomé et les films en contexte : le produit n'a pas bougé (sauf demande contraire)
+  if (outil === 'controle_film') return (CLAUDE.filmPour && CLAUDE.filmPour(prompt)) || CLAUDE.film || { identique: true, credible: true, note: 8, pourquoi: 'Le produit ne bouge pas, la lumière vit autour.' };
   if (outil === 'verdict_3d') return CLAUDE.infidele ? Object.assign({ fidele: true, note: 5, ecarts: ['La pince est noire sur les photos, grise sur le modèle'], resume: 'La couleur de la pince ne correspond pas.' }, CLAUDE.reparable ? { reparable: CLAUDE.reparable } : {}) : { fidele: true, note: 8, ecarts: [], resume: 'Forme, couleurs et pince conformes aux photos.' };
   if (outil === 'strategie_seo') return { principal: { mot_cle: 'Lampe de lecture à pince', intention: 'transactionnelle', volume: 'moyen', difficulte: 3, pourquoi: 'Réaliste' }, secondaires: [{ mot_cle: 'lampe pour lire au lit', intention: 'commerciale', volume: 'moyen', difficulte: 2 }], longue_traine: ['lampe lecture sans déranger'], questions: ['Quelle lampe pour lire au lit sans déranger ?'], serp: { resultats: ['Amazon', 'comparatifs'], lecture: 'Des comparatifs : place pour un guide.' }, balises: { title: 'Lampe de lecture à pince rechargeable | Lumo', description: 'Lampe de lecture à pince : une lumière chaude sur la page, 40 h d\'autonomie, sans réveiller votre voisin. Livraison offerte.', h1: 'Lampe de lecture à pince' }, guides: [{ titre: 'Comment lire au lit sans déranger', mot_cle: 'lire au lit sans déranger', angle: 'Le couple', plan: ['La lumière', 'La position'] }, { titre: 'Quelle lampe pour lire le soir', mot_cle: 'lampe pour lire le soir', angle: 'Comparatif', plan: [] }, { titre: 'Lumière chaude ou froide pour lire', mot_cle: 'lumière chaude lecture', angle: 'Les yeux', plan: [] }], sources: [] };
   if (outil === 'guides') { const para = 'Une lampe de lecture bien placée éclaire la page sans inonder la pièce, et votre voisin continue de dormir pendant que vous tournez les pages tranquillement. '; const g = (t) => ({ titre: t, description: 'Nos conseils pour ' + t.toLowerCase() + '.', chapo: 'La réponse courte : une lumière chaude, dirigée vers la page. Voici comment faire.', sections: [1, 2, 3, 4].map((k) => ({ titre: 'Partie ' + k + ' de ' + t, paragraphes: [para.repeat(5), para.repeat(4)], liste: ['Un conseil', 'Un autre'] })), faq: [{ q: 'Combien de lumens ?', r: 'Entre 50 et 100 suffisent.' }], appel: 'Lumo éclaire la page, pas la chambre.' }); return { guides: [g('Comment lire au lit sans déranger'), g('Quelle lampe pour lire le soir'), g('Lumière chaude ou froide pour lire')] }; }
@@ -295,7 +297,7 @@ CL.forcer(async (url, o) => {
   if (CLAUDE.panne > 0) { CLAUDE.panne--; return repJson(529, { type: 'error', error: { type: 'overloaded_error', message: 'Overloaded' } }); }
   const outil = body.tools[0].name;
   const prompt = (body.messages[0].content || []).map ? [].concat(body.messages[0].content).map((b) => (typeof b === 'string' ? b : b.text || (b.type === 'image' ? '[image ' + b.source.url + ']' : ''))).join('\n') : String(body.messages[0].content);
-  CLAUDE.appels.push({ outil, prompt, model: body.model, max_tokens: body.max_tokens });
+  CLAUDE.appels.push({ outil, prompt, model: body.model, max_tokens: body.max_tokens, system: typeof body.system === 'string' ? body.system : JSON.stringify(body.system || '') });
   // des réponses écrites d'avance, une par appel (null laisse passer la réponse ordinaire)
   if (CLAUDE.suite && CLAUDE.suite.length) { const d = CLAUDE.suite.shift()(body, outil, prompt); if (d) return enFlux(Object.assign({ model: body.model }, d)); }
   return enFlux({ model: body.model, content: [{ name: outil, input: sortieDe(outil, prompt) }] });
@@ -338,8 +340,12 @@ FAL.forcer(async (url, o) => {
     const k = ++FALX.n;
     if (/recraft/.test(modele)) return repJson(200, { images: [{ url: 'https://v3.fal.media/files/test/symbole-' + k + '.svg', content_type: 'image/svg+xml' }] });
     if (/nano-banana/.test(modele)) return repJson(200, { images: [{ url: 'https://v3.fal.media/files/test/rendu-' + k + '.jpg', width: 1600, height: 2000 }] });
+    // l'image du milieu d'un film (l'outil ffmpeg de fal), en panne sur demande
+    if (/ffmpeg-api\/extract-frame/.test(modele)) return FALX.milieuRate ? repJson(500, { detail: 'ffmpeg indisponible' }) : repJson(200, { images: [{ url: 'https://v3.fal.media/files/test/milieu-' + k + '.jpg', width: 1080, height: 1350 }] });
     return repJson(404, { detail: 'modèle inconnu' });
   }
+  // les films rendus par fal (téléchargés par la tour)
+  if (/^https:\/\/v3\.fal\.media\/.+\.mp4$/.test(url)) { const b = mp4Faux(url); return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
   if (/\.svg$/.test(url)) { const t = RECRAFT; return { ok: true, status: 200, arrayBuffer: async () => new TextEncoder().encode(t).buffer }; }
   if (/\.jpg$/.test(url)) { const b = jpeg(1600, 2000, url); return { ok: true, status: 200, arrayBuffer: async () => b.buffer.slice(b.byteOffset, b.byteOffset + b.length) }; }
   return repJson(404, {});
@@ -5673,6 +5679,199 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([VT.reellesDe(seulesScenes)[0].sha, VT.imagesPubliees(seulesScenes).some((i) => i.sha === 'f1')], ['f1', true], 'une galerie toute en mises en scène : la vraie photo reste celle du panier et de Google, et part en ligne');
     const pub = K.publique(Object.assign({}, seulesScenes, { chaine: {} }));
     egal(pub.images.map((i) => [i.sha, i.sur_site]), [['s1', true], ['s2', true], ['s3', true], ['f1', true]], 'le Comptoir sait ce que la page montre');
+  }
+
+
+  /* 17. Les saisons et les films en contexte (21 décembre, Louis : « refaire la photo en mode super bien faite avec
+     vidéos dans un contexte (...) avec déco de Noël pour le mois de décembre et à partir de janvier tu changes
+     automatiquement »). Le calendrier des décors, la vitrine qui montre le décor du jour, le décor préparé par Iris (ou
+     refusé quand il ne va pas au produit), les scènes qui vivent (Kling, contrôlées contre la photo), le plafond du mois,
+     la republication quand le décor change. */
+  {
+    // a. le calendrier : les fêtes françaises de chaque année, le décor du jour, le prochain à préparer
+    const SA = require('../lib/comptoir/saisons');
+    const jr = (x) => new Date(x + 'T12:00:00Z');
+    const kv = (w) => (w ? w.cle + '@' + w.visible.toISOString().slice(0, 10) : null);
+    egal([SA.feteDesMeres(2026), SA.feteDesMeres(2027), SA.feteDesMeres(2020), SA.nemeDimanche(2027, 6, 3)].map((x) => x.toISOString().slice(0, 10)), ['2026-05-31', '2027-05-30', '2020-06-07', '2027-06-20'],
+      'la fête des mères (une semaine plus tard quand elle tombe le jour de la Pentecôte, comme en 2020) et la fête des pères');
+    egal(['2026-12-21', '2026-12-27', '2027-02-05', '2027-10-20', '2027-07-14'].map((x) => SA.actives(jr(x))), [['noel', 'hiver'], ['hiver'], ['saint_valentin', 'hiver'], ['halloween', 'automne'], ['ete']],
+      'le décor du jour : un temps fort passe devant la saison');
+    egal([kv(SA.aPreparer({}, jr('2026-12-21'))), kv(SA.aPreparer({ faites: { noel: {} } }, jr('2026-12-21'))), kv(SA.aPreparer({ faites: { noel: {} } }, jr('2026-12-10'))), kv(SA.aPreparer({ refus: { noel: {} } }, jr('2026-12-02'))), kv(SA.aPreparer({ faites: { noel: {}, hiver: {} } }, jr('2027-01-25')))],
+      ['noel@2026-12-21', 'hiver@2026-12-26', null, 'hiver@2026-12-02', 'saint_valentin@2027-02-01'],
+      'le prochain décor à préparer : Noël ce soir ; Noël fait, l\'hiver pour le 26 (Noël le couvre avant) ; un Noël refusé laisse voir l\'hiver tout de suite');
+  }
+  {
+    // b. la vitrine montre le décor du jour : Noël à l'ouverture, au bandeau, aux moments et au produit posé en décembre ;
+    // l'hiver en janvier ; en juin, les images de toujours (rien n'est supprimé)
+    const im = (sha, place, o) => Object.assign({ sha, chemin: 'b/9/' + sha + '.jpg', largeur: 1600, hauteur: 2000, garde: true, role: 'ambiance', vu: true, genere: true, ordre: ({ ouverture: -10, pose: 0.2, moment: 50, large: 60 })[place], studio: Object.assign({ place, legende: sha }, (o || {}).studio || {}) }, o && o.x);
+    const saison = (s) => ({ studio: { saison: s } });
+    const imgs = [im('o1', 'ouverture'), im('l1', 'large', { x: { largeur: 1920, hauteur: 1080 } }), im('p1', 'pose'), im('m1', 'moment'), im('m2', 'moment'), im('m3', 'moment'),
+      im('no', 'ouverture', saison('noel')), im('nl', 'large', Object.assign(saison('noel'), { x: { largeur: 1920, hauteur: 1080, ordre: 59.5 } })), im('nm1', 'moment', Object.assign(saison('noel'), { x: { ordre: 49.6 } })), im('nm2', 'moment', Object.assign(saison('noel'), { x: { ordre: 49.7 } })), im('np', 'pose', saison('noel')),
+      im('ho', 'ouverture', saison('hiver')), im('hm', 'moment', Object.assign(saison('hiver'), { x: { ordre: 49.6 } })),
+      { sha: 'r1', chemin: 'b/9/r1.jpg', largeur: 1600, hauteur: 1600, garde: true, role: 'produit', vu: true, ordre: 1, qualite: 4 }];
+    imgs.filter((i) => i.studio && i.studio.saison === 'noel' && i.studio.place === 'ouverture').forEach((i) => { i.ordre = -10.5; });
+    const b9 = Object.assign({}, fixe, { images: imgs });
+    const vus = (d) => VT.duJour(b9, new Date(d + 'T12:00:00Z')).images.map((i) => i.sha);
+    egal([vus('2026-12-21'), vus('2027-01-10'), vus('2027-06-10')],
+      [['m1', 'm2', 'm3', 'no', 'nl', 'nm1', 'nm2', 'np', 'r1'], ['l1', 'p1', 'm1', 'm2', 'm3', 'ho', 'hm', 'r1'], ['o1', 'l1', 'p1', 'm1', 'm2', 'm3', 'r1']],
+      'en décembre le décor de Noël prend l\'ouverture, le bandeau et le produit posé, ses moments passent devant ; en janvier l\'hiver là où il a des images ; en juin, celles de toujours');
+    const page = (d) => VT.rendre(b9, Object.assign({}, ctx, { date: new Date(d + 'T12:00:00Z') })).find((f) => f.chemin === 'index.html').contenu;
+    const dec = page('2026-12-21'), jan = page('2027-01-10');
+    const premiere = (h) => (/<div class="galerie-piste"[^>]*><figure class="[^"]*"><img src="[^"]*%2Fimg%2F([a-z0-9]+)\./.exec(h) || [])[1];
+    egal([premiere(dec), premiere(jan), /%2Fimg%2Fnl\./.test(dec), /%2Fimg%2Fl1\./.test(dec), /%2Fimg%2Fl1\./.test(jan), VT.imagesPubliees(b9, new Date('2026-12-21T12:00:00Z')).some((i) => i.sha === 'no'), VT.imagesPubliees(b9, new Date('2027-01-10T12:00:00Z')).some((i) => i.sha === 'no')],
+      ['no', 'ho', true, false, true, true, false], 'la page de décembre ouvre sur le Noël de la lampe, celle de janvier sur l\'hiver ; la publication n\'emporte que le décor du jour');
+  }
+  {
+    // c. les scènes qui vivent, sur la page : la photo reste dessous (texte, tailles), le film s'y fond ; dans la galerie,
+    // au bandeau, et à l'ouverture plein cadre (le film du bandeau sur grand écran, celui de l'ouverture sur téléphone)
+    const film = (sha) => ({ etat: 'pret', video: { chemin: 'b/9/films/' + sha + '.mp4', sha, taille: 900000 }, note: 8 });
+    const o1 = { sha: 'o1', chemin: 'b/9/o1.jpg', largeur: 1600, hauteur: 2000, garde: true, role: 'ambiance', vu: true, genere: true, ordre: -10, studio: { place: 'ouverture', legende: 'Au chevet' }, film: film('vo1') };
+    const l1 = { sha: 'l1', chemin: 'b/9/l1.jpg', largeur: 1920, hauteur: 1080, garde: true, role: 'ambiance', vu: true, genere: true, ordre: 60, studio: { place: 'large', legende: '' }, film: film('vl1') };
+    const rate = { sha: 'p1', chemin: 'b/9/p1.jpg', largeur: 1600, hauteur: 2000, garde: true, role: 'ambiance', vu: true, genere: true, ordre: 0.2, studio: { place: 'pose' }, film: { etat: 'rejete', video: { chemin: 'b/9/films/vp1.mp4', sha: 'vp1' } } };
+    const bv = Object.assign({}, fixe, { images: fixe.images.concat([o1, l1, rate]) });
+    const html = VT.rendre(bv, ctx).find((f) => f.chemin === 'index.html').contenu;
+    const piste = html.slice(html.indexOf('<div class="galerie-piste"'), html.indexOf('<div class="galerie-vignettes"'));
+    const bandeau = html.slice(html.indexOf('<section class="bandeau"'), html.indexOf('</section>', html.indexOf('<section class="bandeau"')));
+    egal([/^<div class="galerie-piste"[^>]*><figure class="vue vue-vivante"><img [^>]*alt="[^"]+"[^>]*><div class="film film-fond"><video muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback data-src="\/b\/lumo\/v\/vo1\.mp4" aria-hidden="true"><\/video><button type="button" class="film-bouton" data-film-bouton aria-label="Lire la vidéo" hidden>/.test(piste),
+      /data-src="\/b\/lumo\/v\/vl1\.mp4"/.test(bandeau), /poster=/.test(piste.split('vue-vivante')[1].split('</figure>')[0]), /vp1/.test(html), /autoplay/.test(html)],
+      [true, true, false, false, false], 'l\'ouverture vit dans la galerie et le bandeau au-dessus de sa phrase, sur leur photo (pas d\'affiche en double) ; un film écarté ne sort pas ; rien ne démarre sans le programme');
+    egal(VT.videosPubliees(bv).map((v) => v.sha), ['vo1', 'vl1'], 'la publication emporte les films prêts, pas l\'écarté');
+    const imm = Object.assign({}, bv, { da: Object.assign({}, bv.da, { hero: 'immersif' }) });
+    const hImm = VT.rendre(imm, ctx).find((f) => f.chemin === 'index.html').contenu;
+    const ouv = hImm.slice(hImm.indexOf('<section class="ouverture">'), hImm.indexOf('</section>', hImm.indexOf('<section class="ouverture">')));
+    egal([/class="film film-fond film-grand sauf-tel"><video [^>]*data-src="\/b\/lumo\/v\/vl1\.mp4"/.test(ouv), /class="film film-fond film-tel"><video [^>]*data-src="\/b\/lumo\/v\/vo1\.mp4"/.test(ouv), ouv.indexOf('<picture>') < ouv.indexOf('film-fond')],
+      [true, true, true], 'l\'ouverture plein cadre : le film du bandeau sur grand écran, celui de l\'ouverture sur téléphone, posés sur la photo');
+    const { JS } = require('../lib/comptoir/vitrine/client');
+    const CSSV = require('../lib/comptoir/vitrine/css');
+    const css = typeof CSSV === 'string' ? CSSV : (CSSV.CSS || CSSV.css || Object.values(CSSV).find((v) => typeof v === 'string' && /\.film/.test(v)) || '');
+    vrai(/"playing",function\(\)\{v\.classList\.add\("vit"\)\}/.test(JS) && /\.film-fond video\{object-fit:cover;opacity:0/.test(css) && /\.film-fond video\.vit\{opacity:1\}/.test(css) && /\.film-tel\{display:none\}/.test(css),
+      'le film reste invisible tant qu\'il ne joue pas : la photo ne disparaît jamais sur un réseau lent');
+  }
+  {
+    // d. Iris anime les scènes de Lumo au clic de Louis : Kling (la photo au début et à la fin), le film rapatrié, l'image du
+    // milieu contrôlée par Salomé ; un film où le produit change est écarté ; l'image du milieu illisible : Louis regarde
+    const FI = require('../lib/comptoir/equipe/films');
+    const PH0 = () => require('../lib/comptoir/equipe/photos');
+    const lum = await db.one('hq_boutiques', { eq: { slug: 'lumo', createur_id: louis.id } });
+    const cL0 = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const sauve = { images: JSON.parse(JSON.stringify(lum.images || [])), studio_photo: lum.studio_photo, dossier: lum.dossier, statut: lum.statut };
+    const scene = async (graine, place, w, h, o) => Object.assign(await IM.ranger(lum.id, jpeg(w, h, graine), 'studio photo (test)'), { garde: true, role: 'ambiance', genere: true, vu: true, ordre: place === 'ouverture' ? -10 : 60, studio: Object.assign({ place, legende: graine, methode: 'scene' }, o || {}) });
+    const sO = await scene('film-ouverture', 'ouverture', 1600, 2000, { mouvement: 'fairy lights twinkle softly behind the lamp' });
+    const sL = await scene('film-bandeau', 'large', 1920, 1080);
+    await db.update('hq_boutiques', { images: (lum.images || []).filter((i) => !(i.studio && ['ouverture', 'large'].indexOf(i.studio.place) >= 0)).concat([sO, sL]), studio_photo: Object.assign({}, lum.studio_photo || {}, { etat: 'fait' }), statut: 'en_ligne' }, { eq: { id: lum.id } });
+    await db.update('hq_createurs', { reglages: Object.assign({}, cL0.reglages, { budget_jour: 50 }) }, { eq: { id: louis.id } });
+    r = await api('GET', { op: 'boutique', id: lum.id });
+    egal([r.d.boutique.films.a_filmer.length, r.d.boutique.films.prix, r.d.boutique.films.devis], [2, 1.21, 2.42], 'avant : deux scènes à animer, le prix d\'un film (1,18 $ chez fal, 3 centimes de contrôle) et le total, dits avant');
+    const falF = FALX.appels.length, jour0 = Number((((await db.one('hq_createurs', { eq: { id: louis.id } })).couts || {}).jours || {})[require('../lib/createurs/index').jourDe(cL0)] || 0);
+    r = await api('POST', { op: 'films_demander', id: lum.id });
+    const envois = FALX.appels.slice(falF).filter((x) => x.file && /kling/.test(x.modele));
+    const eO = (envois.find((x) => /fairy lights/.test(x.corps.prompt)) || {}).corps || {};
+    egal([r.code, envois.length, eO.start_image_url === eO.end_image_url && /stockage\.test/.test(eO.start_image_url), eO.duration, eO.resolution, /loops seamlessly/.test(eO.prompt) && /stays perfectly identical/.test(eO.prompt), (r.d.boutique.films.films || []).map((x) => x.etat)],
+      [200, 2, true, 5, '1080p', true, ['envoye', 'envoye']], 'sur le clic : deux films chez Kling, la photo au début et à la fin (la boucle), le mouvement prévu par Iris, le produit qui ne bouge pas');
+    vrai(Number((((await db.one('hq_createurs', { eq: { id: louis.id } })).couts || {}).jours || {})[require('../lib/createurs/index').jourDe(cL0)] || 0) - jour0 >= 2 * 1.175 - 1e-9, 'le prix des deux films est réservé sur le budget du jour avant l\'envoi');
+    // Salomé écarte le bandeau (le produit a changé au milieu du film) et garde l'ouverture
+    // (le bandeau : sa lampe change au milieu du film)
+    CLAUDE.filmPour = (prompt) => (prompt.indexOf(sL.chemin) >= 0 ? { identique: false, credible: true, note: 4, pourquoi: 'La tête de la lampe devient carrée au milieu du film.' } : null);
+    for (let k = 0; k < 8 && ((await db.one('hq_boutiques', { eq: { id: lum.id } })).images || []).some((i) => i.film && FI.ACTIFS.indexOf(i.film.etat) >= 0); k++) await api('POST', { op: 'films_avancer', id: lum.id });
+    CLAUDE.filmPour = null;
+    let bF = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    const fO = bF.images.find((i) => i.sha === sO.sha).film, fL = bF.images.find((i) => i.sha === sL.sha).film;
+    egal([fO.etat, fO.note, STOCK.has(fO.video.chemin), /^b\/\d+\/films\/[a-f0-9]{40}\.mp4$/.test(fO.video.chemin), fL.etat, /carrée/.test(fL.pourquoi), STOCK.has(fL.video.chemin)],
+      ['pret', 8, true, true, 'rejete', true, false], 'l\'ouverture passe le contrôle et va sur la boutique ; le bandeau dont la lampe change est écarté, son fichier effacé, la photo reste');
+    const milieu = FALX.appels.filter((x) => /extract-frame/.test(x.modele));
+    vrai(milieu.length >= 2 && milieu.every((x) => x.corps.frame_type === 'middle' && /^https:\/\/v3\.fal\.media\/.+\.mp4$/.test(x.corps.video_url)) && CLAUDE.appels.filter((x) => x.outil === 'controle_film').every((x) => (x.prompt.match(/\[image https:\/\/(stockage\.test|v3\.fal\.media)/g) || []).length === 2),
+      'Salomé compare l\'image du milieu du film à la photo');
+    // la publication emporte le film, la page le pose sur la photo
+    for (let i = 0; i < 4 && (await PUB.lireEtat(db)).en_cours; i++) await PUB.suivre(db);
+    await PUB.publier(db, { raison: 'films' });
+    const dep = VC.deploiements[VC.deploiements.length - 1];
+    egal([dep.files.some((f) => f.file === 'b/lumo/v/' + fO.video.sha + '.mp4'), dep.files.some((f) => f.file === 'b/lumo/v/' + fL.video.sha + '.mp4'), new RegExp('data-src="/b/lumo/v/' + fO.video.sha + '\\.mp4"').test(fichierDeploye('b/lumo/index.html'))],
+      [true, false, true], 'en ligne : le film de l\'ouverture part avec la boutique et vit sur sa photo ; l\'écarté non');
+    // Louis retente le bandeau écarté (un essai de plus, au prix affiché) ; cette fois l'image du milieu ne se lit pas :
+    // rien ne part, le film attend son regard
+    FALX.milieuRate = true;
+    r = await api('POST', { op: 'films_demander', id: lum.id, sha: sL.sha });
+    for (let k = 0; k < 8 && FI.ACTIFS.indexOf(((await db.one('hq_boutiques', { eq: { id: lum.id } })).images.find((i) => i.sha === sL.sha).film || {}).etat) >= 0; k++) await api('POST', { op: 'films_avancer', id: lum.id });
+    FALX.milieuRate = false;
+    bF = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    const fL2 = bF.images.find((i) => i.sha === sL.sha).film;
+    egal([r.code, fL2.etat, fL2.essais, /regarde-le/.test(fL2.pourquoi), fL2.note, VT.videosPubliees(bF).some((v) => v.sha === fL2.video.sha)], [200, 'a_voir', 2, true, null, false], 'un film écarté se retente sur le clic de Louis ; sans image du milieu lisible, rien ne part : il attend son regard');
+    r = await api('POST', { op: 'film_garder', id: lum.id, sha: sL.sha });
+    egal([r.code, r.d.boutique.films.films.find((x) => x.sha === sL.sha).etat, VT.videosPubliees(await db.one('hq_boutiques', { eq: { id: lum.id } })).length], [200, 'pret', 2], 'Louis l\'a regardé, il le garde : il part sur la boutique');
+    r = await api('POST', { op: 'film_ecarter', id: lum.id, sha: sO.sha });
+    bF = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    egal([r.code, bF.images.find((i) => i.sha === sO.sha).film.etat, STOCK.has(fO.video.chemin), (await api('POST', { op: 'film_garder', id: lum.id, sha: sO.sha })).code], [200, 'rejete', false, 409], 'Louis retire un film : la photo reste, le fichier s\'en va');
+
+    // e. le décor de saison préparé par Iris : Noël va à une lampe de lecture (un cadeau) ; cinq scènes, les places de
+    // l'ambiance seulement ; la Saint-Valentin non : le refus est gardé, rien ne part chez fal
+    const planNoel = { direction: 'Noël au chevet', traits: ['col noir'], traits_en: ['black flexible neck'], style_en: 'warm intimate light', pertinent: true, pourquoi: 'Une lampe de lecture s\'offre à Noël.', plans: [
+      { place: 'ouverture', scene: 'The lamp clipped to a book on a bedside table, a Christmas tree softly out of focus behind, warm fairy lights', legende: 'Le soir de Noël', alt: 'La lampe au chevet, un sapin derrière', refs: [1], mouvement: 'fairy lights twinkle softly behind, the camera drifts forward a little' },
+      { place: 'large', scene: 'A cosy bedroom at Christmas, the lamp lit on the bedside table, gifts in kraft paper, a wool throw', legende: 'Une chambre à Noël', alt: 'Une chambre à Noël', refs: [1] },
+      { place: 'moment', scene: 'Reading in bed on Christmas Eve, the lamp clipped to the headboard, fairy lights around', legende: 'La veille de Noël', alt: 'Lire la veille de Noël', refs: [1] },
+      { place: 'moment', scene: 'The lamp unwrapped as a gift by the tree, kraft paper and ribbon around it', legende: 'Sous le sapin', alt: 'Sous le sapin', refs: [1] },
+      { place: 'moment', scene: 'A third Christmas moment that must be dropped: the seasonal places are full', legende: 'De trop', alt: 'De trop' },
+      { place: 'pose', scene: 'The lamp standing on a wooden table with pine branches and a candle around it', legende: 'Sur la table', alt: 'Sur la table' },
+      { place: 'benefice', benefice: 1, scene: 'A benefit image has no place in a seasonal decor at all', legende: 'x', alt: 'x' }] };
+    await db.update('hq_boutiques', { studio_photo: Object.assign({}, bF.studio_photo || {}, { etat: 'fait' }), dossier: Object.assign({}, bF.dossier || {}, { saisons: null }) }, { eq: { id: lum.id } });
+    CLAUDE.planPhoto = planNoel;
+    const avantNoel = (await db.one('hq_boutiques', { eq: { id: lum.id } })).images.length;
+    r = await api('POST', { op: 'decor_lancer', id: lum.id, saison: 'noel' });
+    const spN = (await db.one('hq_boutiques', { eq: { id: lum.id } })).studio_photo;
+    const planA = CLAUDE.appels.filter((x) => x.outil === 'plan_photo').slice(-1)[0];
+    egal([r.code, spN.etat, spN.saison, spN.plan.plans.map((x) => x.place), spN.plan.pertinent, /Christmas at home/.test(planA.system) && /va-t-il au produit/.test(planA.system)],
+      [200, 'prise', 'noel', ['ouverture', 'large', 'moment', 'moment', 'pose'], true, true], 'le décor de Noël : l\'ouverture, le bandeau, deux moments, le produit posé (le reste tombe)');
+    for (let k = 0; k < 24 && PH0().ACTIFS.indexOf(((await db.one('hq_boutiques', { eq: { id: lum.id } })).studio_photo || {}).etat) >= 0; k++) await api('POST', { op: 'avancer', id: lum.id });
+    let bN = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    const noel = bN.images.filter((i) => i.studio && i.studio.saison === 'noel');
+    egal([bN.studio_photo.etat, noel.map((i) => i.studio.place).sort(), bN.images.length - avantNoel, (bN.dossier.saisons.faites.noel || {}).n, bN.images.some((i) => i.sha === sO.sha) && bN.images.some((i) => i.sha === sL.sha), (noel.find((i) => i.studio.place === 'ouverture') || {}).studio.mouvement],
+      ['fait', ['large', 'moment', 'moment', 'ouverture', 'pose'], 5, 5, true, 'fairy lights twinkle softly behind, the camera drifts forward a little'],
+      'cinq images de Noël ajoutées, marquées de leur saison ; les images de toujours restent (elles reviennent après Noël) ; le mouvement de chaque scène est gardé pour son film');
+    CLAUDE.planPhoto = Object.assign({}, planNoel, { pertinent: false, pourquoi: 'Personne n\'offre une lampe de lecture pour la Saint-Valentin.' });
+    const falV = FALX.appels.length;
+    r = await api('POST', { op: 'decor_lancer', id: lum.id, saison: 'saint_valentin' });
+    bN = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    egal([r.code, /Pas de décor « Saint-Valentin »/.test(r.d.note), FALX.appels.length - falV, bN.studio_photo.saison, (bN.dossier.saisons.refus.saint_valentin || {}).pourquoi, r.d.boutique.studio_photo.decors.refus.map((x) => x.cle)],
+      [200, true, 0, 'noel', 'Personne n\'offre une lampe de lecture pour la Saint-Valentin.', ['saint_valentin']], 'un décor qui ne va pas au produit : rien ne part chez fal, le refus est gardé et dit');
+    CLAUDE.planPhoto = null;
+
+    // f. tout seul, pour un compte qui l'a allumé : le prochain décor (l'hiver, qui suit Noël) et les films des scènes du
+    // jour, sous le plafond du mois des décors et des films
+    const PH = PH0();
+    await db.update('hq_createurs', { reglages: Object.assign({}, cL0.reglages, { budget_jour: 50, comptoir_saisons_auto: true, comptoir_films_auto: true, comptoir_saisons_max: 25 }) }, { eq: { id: louis.id } });
+    const falH = FALX.appels.length;
+    const nH = await PH.decorsDuJour(db, Date.now() + 600000, new Date('2026-12-21T12:00:00Z'));
+    bN = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    egal([nH, bN.studio_photo.saison, bN.studio_photo.etat, bN.studio_photo.par, FALX.appels.length - falH > 0], [1, 'hiver', 'prise', 'saisons', true], 'le 21 décembre, Noël fait : l\'hiver se prépare seul pour le 26');
+    // (le décor d'hiver fini, pas encore à l'écran ; le mois a déjà dépensé presque tout son plafond : rien ne part)
+    for (let k = 0; k < 24 && PH.ACTIFS.indexOf(((await db.one('hq_boutiques', { eq: { id: lum.id } })).studio_photo || {}).etat) >= 0; k++) await api('POST', { op: 'avancer', id: lum.id });
+    bN = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    const mois = new Date().toISOString().slice(0, 7);
+    const dep0 = PH.depenseSaisonsDuMois([bN], mois);
+    vrai(dep0 > 0 && bN.dossier.saisons.faites.hiver && bN.dossier.saisons.faites.hiver.cout > 0, 'ce que les décors ont coûté ce mois-ci est compté');
+    // (un autre décor de ce mois a coûté 4 $ : avec un plafond de 5 $, deux films de plus dépasseraient)
+    await db.update('hq_boutiques', { dossier: Object.assign({}, bN.dossier, { saisons: Object.assign({}, bN.dossier.saisons, { faites: Object.assign({}, bN.dossier.saisons.faites, { halloween: { le: new Date().toISOString(), n: 5, cout: 4 } }) }) }) }, { eq: { id: lum.id } });
+    await db.update('hq_createurs', { reglages: Object.assign({}, cL0.reglages, { budget_jour: 50, comptoir_saisons_auto: true, comptoir_films_auto: true, comptoir_saisons_max: 5 }) }, { eq: { id: louis.id } });
+    const falC = FALX.appels.length;
+    await FI.tick(db, Date.now() + 600000);
+    egal([FALX.appels.length - falC, (await db.one('hq_boutiques', { eq: { id: lum.id } })).images.filter((i) => i.film && i.film.par === 'auto').length], [0, 0], 'au plafond du mois : aucun film ne part tout seul');
+    await db.update('hq_createurs', { reglages: Object.assign({}, cL0.reglages, { budget_jour: 50, comptoir_saisons_auto: true, comptoir_films_auto: true, comptoir_saisons_max: 100 }) }, { eq: { id: louis.id } });
+    await FI.tick(db, Date.now() + 600000);
+    bN = await db.one('hq_boutiques', { eq: { id: lum.id } });
+    const auto = bN.images.filter((i) => i.film && i.film.par === 'auto');
+    egal(auto.map((i) => [i.studio.saison, i.studio.place, i.film.etat]).sort(), [['noel', 'large', 'demande'], ['noel', 'ouverture', 'demande']], 'sous le plafond : les scènes du décor du jour (Noël) partent toutes seules, celles qui ne se voient pas attendent');
+
+    // g. le décor du jour change : les boutiques qui ont des images de saison se republient seules, une fois
+    for (let i = 0; i < 4 && (await PUB.lireEtat(db)).en_cours; i++) await PUB.suivre(db);
+    const depsD = VC.deploiements.length;
+    await PUB.ecrireEtat(db, { decor: 'noel+automne', essai_decor: null });
+    await PUB.suivre(db);
+    for (let i = 0; i < 3; i++) await PUB.suivre(db);
+    egal([VC.deploiements.length - depsD, (await PUB.lireEtat(db)).decor], [1, require('../lib/comptoir/saisons').cle(new Date())], 'le décor change : une republication, et le décor du jour est noté');
+    await PUB.suivre(db);
+    egal(VC.deploiements.length - depsD, 1, 'une seule fois');
+
+    await db.update('hq_createurs', { reglages: cL0.reglages }, { eq: { id: louis.id } });
+    await db.update('hq_boutiques', sauve, { eq: { id: lum.id } });
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');
