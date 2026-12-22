@@ -1151,9 +1151,16 @@
     return '<div class="photos-a-relire"><p><strong>' + (x.n > 1 ? x.n + ' photos gardées n\'ont' : '1 photo gardée n\'a') + ' jamais été regardée' + (x.n > 1 ? 's' : '') + '</strong> : ' + (x.n > 1 ? 'elles peuvent' : 'elle peut') + ' porter du texte en anglais ou la marque d\'un autre vendeur. Tant que Nils ne les a pas vues, la page ne s\'en sert pas pour illustrer ses rubriques.</p>' +
       '<div class="video-actions"><button type="button" class="btn" data-action="photos-relire">Les faire regarder par Nils (environ ' + dollars(x.devis) + ')</button></div></div>';
   }
+  // les photos du fournisseur qui n'ont pas pu être importées à la lecture de la fiche : on les reprend en un clic
+  function blocPhotosRatees(b) {
+    const x = b.photos_reprise, n = x ? x.n : 0;
+    if (!n) return '';
+    return '<div class="photos-a-relire"><p><strong>' + (n > 1 ? n + ' photos du fournisseur n\'ont' : '1 photo du fournisseur n\'a') + ' pas pu être importée' + (n > 1 ? 's' : '') + '</strong> à la lecture de la fiche (le fournisseur a été lent). La tour les reprend, puis Nils les regarde : une photo couverte de texte ne va pas sur la page.</p>' +
+      '<div class="video-actions"><button type="button" class="btn" data-action="photos-reprendre">Reprendre les photos du fournisseur</button></div></div>';
+  }
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
-    return blocStudioPhoto(b) + blocFilmsDecors(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
+    return blocStudioPhoto(b) + blocFilmsDecors(b) + blocPhotosRatees(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
       (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.vu === false ? '<span class="pill gris" title="Nils ne l\'a pas encore regardée">Pas regardée</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + (i.garde && i.sur_site === false && !i.genere && !i.rendu3d && !i.texte ? '<span class="pill gris" title="Le studio a fait mieux : cette photo du fournisseur reste dans le dossier mais n\'est plus montrée sur la boutique">Pas sur le site</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
@@ -3044,6 +3051,15 @@
         a.disabled = true;
         const r = await agir('photos_studio', { id: b.id });
         appliquer(r.boutique); demarrerSuivi(); toast('Iris prépare la prise de vue', 'ok'); return;
+      }
+      if (act === 'photos-reprendre') {
+        const x = b.photos_reprise || {}, n = x.n || 0;
+        if (!(await confirmer('Reprendre les photos du fournisseur ?', 'La tour télécharge de nouveau ' + (n > 1 ? 'les ' + n + ' photos' : 'la photo') + ' que la lecture de la fiche n\'a pas pu garder, puis Nils les regarde (environ ' + dollars(x.devis) + ' sur ta clé Claude). Les photos déjà là ne changent pas.', 'Reprendre'))) return;
+        a.disabled = true;
+        const r = await agir('photos_reprendre', { id: b.id });
+        appliquer(r.boutique); demarrerSuivi();
+        toast(r.ajoutees ? r.ajoutees + ' photo' + (r.ajoutees > 1 ? 's reprises' : ' reprise') + (r.vues ? ', regardée' + (r.vues > 1 ? 's' : '') + ' par Nils' + (r.texte ? ' (' + r.texte + ' avec du texte : hors de la page)' : '') : '') + (r.ratees ? ' · ' + r.ratees + ' toujours injoignable' + (r.ratees > 1 ? 's' : '') : '') : (r.ratees ? 'Le fournisseur ne répond toujours pas : réessaie plus tard.' : 'Rien de nouveau chez le fournisseur.'), r.ajoutees ? 'ok' : 'ko');
+        return;
       }
       if (act === 'photos-relire') {
         const x = b.photos_non_vues || {};

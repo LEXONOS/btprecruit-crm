@@ -5580,6 +5580,23 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([/nv1/.test(h), /nv2|nv3|vu1/.test(galerie), Number(bp2.cout_usd) > 0], [true, false, true], 'la galerie ne garde que la photo propre (une capture couverte de texte ne sort que s\'il n\'y en a aucune), et la relecture est comptée');
     egal((await api('POST', { op: 'photos_relire', id: bp.id })).d.vues, 0, 'relire une boutique sans photo à regarder ne coûte rien');
     delete CLAUDE.photosTexte;
+    // les photos du fournisseur ratées à la lecture de la fiche (le fournisseur lent) : reprises en un clic, puis regardées
+    // par Nils ; une photo toujours injoignable reste comptée ; une fiche sans adresses gardées se relit chez le fournisseur
+    // (Allumo, 22 déc. : la lampe en bois n'avait gardé qu'une photo sur huit)
+    await db.update('hq_boutiques', { source: { lien: 'https://fr.aliexpress.com/item/1005.html', lue: true, photos_ratees: 2, photos_ratees_urls: ['https://ae01.alicdn.com/kf/S2.jpg', 'https://ae01.alicdn.com/kf/S9.jpg'] } }, { eq: { id: bp.id } });
+    r = await api('GET', { op: 'boutique', id: bp.id });
+    const avantRep = r.d.boutique.photos_reprise, nImg0 = (await db.one('hq_boutiques', { eq: { id: bp.id } })).images.length, appelsRep = CLAUDE.appels.length;
+    r = await api('POST', { op: 'photos_reprendre', id: bp.id });
+    let bp3 = await db.one('hq_boutiques', { eq: { id: bp.id } });
+    egal([avantRep && avantRep.n, avantRep && avantRep.devis > 0, r.code, r.d.ajoutees, r.d.ratees, r.d.vues, bp3.images.length - nImg0, bp3.source.photos_ratees, bp3.source.photos_ratees_urls, K.photosNonVues(bp3).length, CLAUDE.appels.slice(appelsRep).map((x) => x.outil), r.d.boutique.photos_reprise.n],
+      [2, true, 200, 1, 1, 1, 1, 1, ['https://ae01.alicdn.com/kf/S9.jpg'], 0, ['relire_photos'], 1], 'la photo reprise arrive regardée par Nils ; celle qui ne répond toujours pas reste à reprendre');
+    await db.update('hq_boutiques', { source: Object.assign({}, bp3.source, { photos_ratees_urls: null }) }, { eq: { id: bp.id } });
+    r = await api('POST', { op: 'photos_reprendre', id: bp.id });
+    bp3 = await db.one('hq_boutiques', { eq: { id: bp.id } });
+    const shasRep = bp3.images.map((i) => i.sha);
+    egal([r.code, r.d.ajoutees >= 2, shasRep.length === new Set(shasRep).size, bp3.source.photos_ratees === (bp3.source.photos_ratees_urls || []).length && r.d.ratees === bp3.source.photos_ratees, !!bp3.source.photos_reprises_le], [200, true, true, true, true], 'sans adresses gardées, la fiche se relit chez le fournisseur : ses autres photos arrivent, aucune en double, les injoignables comptées avec leur adresse');
+    await db.update('hq_boutiques', { source: {} }, { eq: { id: bp.id } });
+    egal([(await api('POST', { op: 'photos_reprendre', id: bp.id })).code, (await api('GET', { op: 'boutique', id: bp.id })).d.boutique.photos_reprise], [409, null], 'sans fournisseur à relire, la reprise le dit et ne propose rien');
     // une nouvelle fiche : Nils regarde jusqu'à huit photos d'un coup, puis les suivantes, et les range
     const rang = require('../lib/comptoir/chaine').rangerPhotos([im('a', { vu: true, qualite: 4 }), im('b', {}), im('c', { vu: true, texte: true, qualite: 4 }), im('d', { depot: true })]);
     egal([rang.map((i) => i.sha), require('../lib/comptoir/chaine').VUES_FICHE], [['d', 'a', 'b', 'c'], 8], 'le rang : les photos de Louis, les regardées propres, les jamais regardées, celles à texte');
