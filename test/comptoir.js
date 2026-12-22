@@ -6262,6 +6262,19 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     CLAUDE.suite = null;
     egal([st.dossier.principal.mot_cle, st.dossier.collections.map((x) => x.cle).join(','), st.dossier.guides[0].pieces.join(','), jn.guides[0].slug, jn.guides[0].pieces.join(','), K.rendue(Object.assign({}, mS, { guides: jn.guides }), 'journal')],
       ['mobilier design', 'tables', 'K1', 'choisir-une-table-basse', 'K1', true], 'Sofia balise chaque collection (pas une collection inventée), Jeanne écrit le journal relié aux vraies pièces');
+    // une pièce archivée n'est plus de la maison ; les consignes de Louis passent dans les deux prompts
+    const nAp = CLAUDE.appels.length;
+    const mS2 = Object.assign({}, mS, { source: Object.assign({}, mS.source || {}, { notes: 'Aucune applique : ne parle pas d\'appliques.' }), dossier: { assortiment: { collections: [{ cle: 'tables', nom: 'Tables' }, { cle: 'appliques', nom: 'Appliques' }], produits: [{ pid: 'K1', nom_fr: 'Table Dune', collection: 'tables' }, { pid: 'K2', nom_fr: 'Applique', collection: 'appliques' }], retenus: ['K1', 'K2'] } } });
+    const filsS2 = [{ id: 99901, statut: 'archivee', source: { cj: { pid: 'K2' } } }];
+    const avantSelect = db.select;
+    db.select = async (t, o) => (t === 'hq_boutiques' && o && o.eq && o.eq.maison_id === mS2.id ? filsS2 : avantSelect.call(db, t, o));
+    const ps2 = await SEOx.piecesMaison(db, mS2);
+    CLAUDE.suite = [(body, outil) => (outil !== 'strategie_seo_maison' ? null : { content: [{ name: outil, input: { principal: { mot_cle: 'Mobilier design', intention: 'commerciale' }, collections: [], questions: [], articles: [] } }] })];
+    await SEOx.strategieMaison(db, cL, mS2).catch(() => null);
+    CLAUDE.suite = null;
+    db.select = avantSelect;
+    const apS2 = CLAUDE.appels.slice(nAp).find((x) => x.outil === 'strategie_seo_maison') || {};
+    egal([ps2.map((x) => x.pid).join(','), /Consignes de Louis \(elles priment\) : Aucune applique/.test(apS2.prompt || ''), /"cle":"appliques"/.test(apS2.prompt || '')], ['K1', true, false], 'une pièce archivée sort du SEO et du journal (sa collection vide aussi), les consignes de Louis y passent');
     // g) Max et Zoé pour la maison : les budgets de la marge médiane, trois campagnes Google en pause, la mise en avant
     const psU = [{ offre: { economie: { unite: { cpa_max: 30, marge: 40, roas_seuil: 2 } } } }, { offre: { economie: { unite: { cpa_max: 60, marge: 80, roas_seuil: 1.8 } } } }, { offre: {} }];
     const u20 = CRx.uniteMaison(psU);
