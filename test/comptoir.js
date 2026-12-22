@@ -6256,6 +6256,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       [true, true, false, true, false, true], 'une grande photo carrée est cadrée (la pièce entière) ; une photo en paysage remplit la pleine largeur');
     egal(['Allumo, la lampe de table en bois', 'Allumo : le lampadaire', 'Table Dune', 'Allumo'].map((t) => VMx.nomDe({ contenu: { titre_produit: t }, marque: { nom: 'Allumo' } })),
       ['Lampe de table en bois', 'Lampadaire', 'Table Dune', 'Allumo'], 'dans les listes de la maison, une pièce se nomme sans la marque devant');
+    // une collection où toutes les pièces ont le même prix : « 2 pièces, 100 € chacune », pas « de 100 € à 100 € »
+    egal([VMx.fourchette([100, 100]), VMx.fourchette([69, 120, 100]), VMx.fourchette([100]), VMx.fourchette([])].map((x) => x.replace(/\u00a0|\u202f/g, ' ')),
+      [', 100 € chacune', ', de 69 € à 120 €', ', 100 €', ''], 'la fourchette de prix : « chacune » quand les prix sont égaux');
     // l'adresse d'une collection : celle que Sofia a choisie et que la maison garde ; l'ancienne (sa clé) y renvoie
     const mAd = Object.assign({}, mA, { dossier: Object.assign({}, mA.dossier, { assortiment: Object.assign({}, mA.dossier.assortiment, { collections: [{ cle: 'tables', nom: 'Tables', slug: 'tables-basses-design' }, { cle: 'assises', nom: 'Assises', slug: 'Pas Une Adresse!' }] }) }) });
     const ctxAd = PUB.contexteMaison(PUB.contexteLive(mAd, 'comptoir-boutiques.vercel.app', vendA, null), mAd, psA);
