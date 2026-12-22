@@ -692,6 +692,7 @@ V.forcer(async (url, o) => {
     if (manquants.length) return vrep(400, { error: { code: 'missing_files', message: 'Missing files', missing: manquants } });
     const id = 'dpl_' + (VC.deploiements.length + 1);
     VC.deploiements.push({ id, files: b.files, meta: b.meta, projet: b.project, nom: b.name });
+    if (VC.pendant) { const f = VC.pendant; VC.pendant = null; await f(); }
     return vrep(200, { id, url: 'comptoir-boutiques-' + id + '.vercel.app' });
   }
   if (m === 'GET' && /^\/v13\/deployments\//.test(p)) return vrep(200, { id: p.split('/').pop(), readyState: VC.etat, errorMessage: VC.etat === 'ERROR' ? 'Build failed' : null });
@@ -3996,6 +3997,15 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal([VC.deploiements.length - depsV, (await PUB.lireEtat(db)).en_cours.signature], [1, PUB.SIGNATURE], 'le code des vitrines a changé : les boutiques se republient seules');
   for (let i = 0; i < 3; i++) await PUB.suivre(db);
   egal([VC.deploiements.length - depsV, (await PUB.lireEtat(db)).signature], [1, PUB.SIGNATURE], 'une seule fois');
+  // une demande de publication arrivée pendant la construction d'un déploiement ne se perd pas : elle repart à la fin
+  for (let i = 0; i < 4 && (await PUB.lireEtat(db)).en_cours; i++) await PUB.suivre(db);
+  const depsP = VC.deploiements.length;
+  let pendant = null;
+  VC.pendant = async () => { pendant = await PUB.demander(db, 'une pièce change de collection'); };
+  await PUB.publier(db, { raison: 'essai' });
+  const ePend = await PUB.lireEtat(db);
+  for (let i = 0; i < 4 && ((await PUB.lireEtat(db)).en_cours || (await PUB.lireEtat(db)).a_publier); i++) await PUB.suivre(db);
+  egal([!!pendant && pendant.publie, ePend.a_publier, VC.deploiements.length - depsP, (await PUB.lireEtat(db)).a_publier], [false, true, 2, false], 'une demande arrivée pendant la construction reste en attente, puis repart : deux déploiements, plus rien en attente');
 
   /* 7. les portes */
   r = await api('POST', { op: 'modifier', id, offre: { prix: 1 } }, { origine: 'https://ailleurs.test' });
