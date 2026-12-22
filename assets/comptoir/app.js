@@ -392,6 +392,12 @@
     const ps = m.produits || [];
     const enFab = ps.filter((p) => p.statut === 'fabrication').length, prets = ps.filter((p) => p.statut === 'prete').length, enLigne = ps.filter((p) => p.statut === 'en_ligne').length;
     const domaine = blocDomaine(b);
+    // (les consignes de la maison, relues par l'équipe à chaque mission : à corriger quand l'assortiment réel s'écarte de
+    // l'idée de départ, puis « Refaire » la mission concernée)
+    const consignes = '<details class="assort-recomposer"><summary class="petit">Les consignes de la maison</summary><form data-form="maison-consignes" class="formulaire" novalidate>' +
+      '<label class="champ"><span>Le secteur</span><input name="secteur" type="text" maxlength="80" value="' + esc(m.secteur || '') + '" required></label>' +
+      '<label class="champ"><span>Consignes</span><textarea name="notes" rows="5" maxlength="900">' + esc(m.notes || '') + '</textarea></label>' +
+      '<div class="video-actions"><button class="btn" type="submit">Enregistrer les consignes</button></div><p class="petit doux">L\'équipe les lit avant chaque mission. Pour réécrire ce qui est déjà fait, « Refaire » la mission (la stratégie SEO refait aussi l\'accueil et le journal).</p></form></details>';
     const photos = ps.filter((p) => p.studio_possible);
     return '<div class="maison-panneau"><div class="maison-intro"><p class="surtitre">Les produits de la maison</p><h2>' + esc((b.marque || {}).nom || b.nom) + '</h2>' +
       '<p class="petit doux">' + [enLigne ? enLigne + ' en ligne' : null, prets ? prets + ' prêt' + (prets > 1 ? 's' : '') + ' (ils ouvrent avec la maison)' : null, enFab ? enFab + ' en fabrication' : null].filter(Boolean).join(' · ') + (m.marque_prete ? '' : ' · Les textes, l\'offre et les photos de chaque produit attendent la marque de la maison (son nom, sa plateforme, sa charte).') + '</p></div>' +
@@ -399,7 +405,7 @@
         '<span class="carte-infos"><strong>' + esc(p.produit_nom || p.nom) + '</strong><span class="carte-pied"><span class="pill ' + (STATUT_CLASSE[p.statut] || '') + '">' + esc(p.statut_nom) + '</span>' + (p.prix ? '<span class="mono">' + eur(p.prix) + '</span>' : '') + (p.role ? '<span class="doux petit">' + esc(ROLE_NOM[p.role] || p.role) + '</span>' : '') + '</span>' +
         (p.statut === 'fabrication' ? '<span class="progression" aria-label="' + p.avancement.faites + ' étapes sur ' + p.avancement.total + '"><i style="width:' + Math.round((p.avancement.faites / Math.max(1, p.avancement.total)) * 100) + '%"></i></span>' : '') + '</span></a>').join('') + '</div>' +
       (photos.length ? '<div class="devis-videos"><div><p class="surtitre">Les photos du studio, pour tous les produits</p><p class="petit doux">Iris met en scène chacun des ' + photos.length + ' produit' + (photos.length > 1 ? 's' : '') + ' prêt' + (photos.length > 1 ? 's' : '') + ' (le vrai produit, contrôlé contre ses photos), un par un : environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ' au plus en tout, ' + dollars(m.photos_devis || 3.45) + ' par produit, sur ton budget IA du jour.</p></div>' +
-        '<div class="video-actions"><button type="button" class="btn" data-action="maison-photos" data-n="' + photos.length + '" data-devis="' + esc(photos.length * (m.photos_devis || 3.45)) + '">Faire les photos (environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ')</button></div></div>' : '') + domaine + '</div>';
+        '<div class="video-actions"><button type="button" class="btn" data-action="maison-photos" data-n="' + photos.length + '" data-devis="' + esc(photos.length * (m.photos_devis || 3.45)) + '">Faire les photos (environ ' + dollars(photos.length * (m.photos_devis || 3.45)) + ')</button></div></div>' : '') + domaine + consignes + '</div>';
   }
   // Le domaine de la maison : chercher (gratuit), acheter sur ton clic (le prix est celui du registre), suivre
   function exempleDomaine(b) {
@@ -2457,7 +2463,15 @@
       if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); f.secteur.focus(); return; }
       if (f.dataset.recomposer && !(await confirmer('Recomposer l\'assortiment ?', 'Nils cherche de nouveau dans le catalogue de ton fournisseur et propose un autre assortiment, qui remplace celui-ci. Quelques centimes sur ta clé Claude. Rien n\'est acheté.', 'Recomposer'))) return;
       const bt = $('button[type="submit"]', f); if (bt) bt.disabled = true;
-      try { const r = await agir('maison_regler', Object.assign({ id: S.b.id, secteur, gamme }, f.notes ? { notes: f.notes.value.trim() } : {})); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); toast('Nils repart avec « ' + secteur + ' »', 'ok'); }
+      try { const r = await agir('maison_regler', Object.assign({ id: S.b.id, secteur, gamme }, f.notes ? { notes: f.notes.value.trim() } : {})); S.sale = false; S.b = null; appliquer(r.boutique, true); demarrerSuivi(); toast('Nils repart avec « ' + secteur + ' »', 'ok'); }
+      catch (x) { toast(x.message, 'ko'); if (bt) bt.disabled = false; }
+      return;
+    }
+    if (t === 'maison-consignes') {
+      const secteur = f.secteur.value.trim();
+      if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); f.secteur.focus(); return; }
+      const bt = $('button[type="submit"]', f); if (bt) bt.disabled = true;
+      try { const r = await agir('maison_consignes', { id: S.b.id, secteur, notes: f.notes.value.trim() }); S.sale = false; S.b = null; appliquer(r.boutique, true); toast('Consignes enregistrées : l\'équipe les lit à sa prochaine mission', 'ok'); }
       catch (x) { toast(x.message, 'ko'); if (bt) bt.disabled = false; }
       return;
     }

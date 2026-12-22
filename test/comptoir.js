@@ -5587,6 +5587,12 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, !!my.dossier.assortiment, my.dossier.assortiment_precedent.produits, my.source.secteur, my.source.notes, my.chaine.assortiment.etat, r.d.boutique.maison.notes],
       [200, false, 1, 'luminaires sans travaux', 'Rien à raccorder au mur.', 'attente', 'Rien à raccorder au mur.'], 'un assortiment proposé se recompose (secteur, gamme, consignes) : Nils repart, la proposition est remplacée');
     await db.update('hq_boutiques', { dossier: { assortiment: { produits: [{ pid: 'P1' }], valide_le: '2026-12-22T11:00:00Z' } } }, { eq: { id: cree.boutique.id } });
+    // une fois validée, les consignes et le secteur se corrigent quand même (l'assortiment réel s'écarte de l'idée de départ)
+    r = await api('POST', { op: 'maison_consignes', id: cree.boutique.id, secteur: 'lampadaires et lampes à poser', notes: 'Aucune lampe rechargeable : ne promets ni batterie ni sans fil.' });
+    const mz = await db.one('hq_boutiques', { eq: { id: cree.boutique.id } });
+    egal([r.code, mz.source.secteur, mz.source.notes, !!mz.source.consignes_le, mz.dossier.assortiment.valide_le, r.d.boutique.maison.notes],
+      [200, 'lampadaires et lampes à poser', 'Aucune lampe rechargeable : ne promets ni batterie ni sans fil.', true, '2026-12-22T11:00:00Z', 'Aucune lampe rechargeable : ne promets ni batterie ni sans fil.'], 'les consignes d\'une maison validée se corrigent, l\'assortiment ne bouge pas');
+    egal((await api('POST', { op: 'maison_consignes', id: cree.boutique.id, secteur: 'x' })).code, 400, 'un secteur trop court est refusé');
     r = await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'luminaires' });
     egal([r.code, /déjà validé/.test(r.d.erreur)], [400, true], 'une fois l\'assortiment validé, une autre maison pour un autre secteur');
     await db.remove('hq_boutiques', { eq: { id: cree.boutique.id } });
