@@ -493,6 +493,9 @@ global.fetch = async function (url, opts) {
   if (url.indexOf('pixabay.com/get/') >= 0) return imageFausse(url, /_640/.test(url) ? 640 : 1280, /_640/.test(url) ? 427 : 853);
   if (url.indexOf('picsum.photos') >= 0) return imageFausse(url, 1920, 1280);
   if (url.indexOf('api.kapso.ai') >= 0) return kapso(url, opts);
+  // l'API refuse toute la demande quand un texte porte une moitié d'émoji (un surrogate seul, que JSON.stringify écrit
+  // \udXXX) : vu le 22 déc. 2026 sur le bureau des tendances (légendes TikTok coupées)
+  if (url.indexOf('api.anthropic.com') >= 0 && /(^|[^\\])(\\\\)*\\ud[89a-f][0-9a-f]{2}/i.test(String(opts.body || ''))) return { ok: false, status: 400, json: async function () { return { type: 'error', error: { type: 'invalid_request_error', message: 'The request body is not valid JSON: unexpected end of hex escape at line 1 column 3965. A string contains an unpaired surrogate.' } }; } };
   if (url.indexOf('api.anthropic.com') >= 0) { const corps = JSON.parse(opts.body); const r = await claude(corps); return corps.stream && r && r.ok ? enFlux(r, corps) : r; }
   if (url.indexOf('api.vercel.com') >= 0) return vercel(url, opts);
   if (url.indexOf('api.stripe.com') >= 0) return stripe(url, opts);
