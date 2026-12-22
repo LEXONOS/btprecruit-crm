@@ -1411,6 +1411,12 @@ async function action(req, res, db, e) {
     const patch = {};
     if (e.contenu) patch.contenu = fusionContenu(b.contenu, e.contenu);
     if (e.offre) patch.offre = fusionOffre(b.offre, e.offre);
+    // (les variantes que la boutique ne vend pas : chaque option en garde au moins une)
+    if (e.offre && Array.isArray(e.offre.hors_vente)) {
+      const hv = K.horsVenteValide(b, e.offre.hors_vente);
+      if (hv.erreur) return json(res, 400, { erreur: hv.erreur });
+      patch.offre.hors_vente = hv.hors_vente;
+    }
     if (e.reglages) patch.reglages = fusionReglages(b.reglages, e.reglages);
     if (e.images) patch.images = fusionImages(b.images, e.images);
     if (e.da && typeof e.da === 'object') {

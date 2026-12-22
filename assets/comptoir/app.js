@@ -973,11 +973,21 @@
       (o.justification_prix ? '<p class="petit doux">Ava : ' + esc(o.justification_prix) + '</p>' : '') + blocEconomie(b) +
       '<h3 class="titre-bloc">Lots</h3><p class="petit doux">Des lots seulement si on en achète plusieurs (cadeau, famille, consommable). Le total est arrondi à ,90 et la remise affichée est la vraie.</p><div class="lots">' +
       lots.map((x, i) => '<div class="lot-ligne"><label><span class="sr">Quantité</span><input type="number" min="1" max="5" step="1" name="lot_q_' + i + '" value="' + esc(x.quantite) + '" placeholder="Qté"' + (i === 0 ? ' readonly' : '') + '></label><span class="doux">produits, remise</span><label><span class="sr">Remise</span><div class="avec-unite"><input type="number" min="0" max="35" step="1" name="lot_r_' + i + '" value="' + esc(x.remise_pct) + '" placeholder="0"' + (i === 0 ? ' readonly' : '') + '><span>%</span></div></label><span class="lot-total mono" data-lot-total="' + i + '"></span></div>').join('') + '</div>' +
+      blocVariantesVente(b) +
       '<h3 class="titre-bloc">Livraison</h3><div class="grille-2"><label class="case"><input type="checkbox" name="gratuite"' + (l.gratuite ? ' checked' : '') + '> Livraison offerte</label><label class="champ" data-si-payante' + (l.gratuite ? ' hidden' : '') + '><span>Frais de port</span><div class="avec-unite"><input name="port" type="number" step="0.1" min="0" max="100" value="' + esc(l.prix || 0) + '"><span>€</span></div></label></div>' +
       '<div class="grille-2"><label class="champ"><span>Délai de transport, au plus tôt</span><div class="avec-unite"><input name="delai_min" type="number" min="1" max="30" value="' + esc(l.delai_min) + '"><span>jours ouvrés</span></div></label><label class="champ"><span>Au plus tard</span><div class="avec-unite"><input name="delai_max" type="number" min="1" max="45" value="' + esc(l.delai_max) + '"><span>jours ouvrés</span></div></label></div>' +
       '<p class="petit doux">S\'y ajoute la préparation (onglet Vente). Annonce un délai prudent : un colis en retard coûte plus cher qu\'un délai long.</p>' +
       ((o.idees_contenu || []).length ? '<h3 class="titre-bloc">Idées de vidéos (Ava)</h3><ol class="idees">' + o.idees_contenu.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ol><p class="petit doux">Kenza les tournera à la mission suivante. En attendant, tu peux les filmer toi-même.</p>' : '') +
       '</form>';
+  }
+  // Ce que la boutique vend de la fiche du fournisseur : un autre modèle glissé dans la fiche se décoche ; un lot, une
+  // version sans ampoule et une prise d'un autre pays sortent d'office (Allumo, 22 déc.)
+  const RAISON_HV = { lot: 'lot du fournisseur : la boutique vend ses propres lots', sans_source: 'sans ampoule : jamais vendue', prise: 'prise d\'un autre pays', autre_modele: 'un autre modèle, selon Nils', autre: 'non vendue' };
+  function blocVariantesVente(b) {
+    const gs = (b.variantes_vente || []).filter((g) => g.valeurs.length > 1);
+    if (!gs.length) return '';
+    return '<h3 class="titre-bloc">Ce que la boutique vend</h3><p class="petit doux">Décoche ce qui n\'est pas ce produit (un autre modèle glissé dans la fiche du fournisseur) : le client ne peut plus le choisir. Chaque option garde au moins un choix.</p>' +
+      gs.map((g) => '<fieldset class="hv-groupe"><legend>' + esc(g.option) + '</legend>' + g.valeurs.map((v) => '<label class="case' + (v.choix ? '' : ' doux') + '"><input type="checkbox" data-hv="' + esc(g.option) + '" value="' + esc(v.nom) + '"' + (v.vendue ? ' checked' : '') + (v.choix ? '' : ' disabled') + '> <span>' + esc(v.nom) + (v.raison && RAISON_HV[v.raison] ? ' <small class="doux">(' + esc(RAISON_HV[v.raison]) + ')</small>' : '') + '</span></label>').join('') + '</fieldset>').join('');
   }
   function vueMarge(m, prix) {
     if (m.complet) return '<span class="doux petit">Marge avant la pub</span><strong class="mono ' + (m.reste < 8 ? 'rouge-texte' : '') + '">' + eur(m.reste) + '</strong><span class="petit doux">' + eur(prix) + ' − produit ' + eur(m.cout) + ' − port ' + eur(m.port) + (m.douane ? ' − douane ' + eur(m.douane) : '') + (m.tva ? ' − TVA ' + eur(m.tva) : '') + ' − Stripe ' + eur(m.stripe) + ' − emballage ' + eur(m.emballage) + '</span><span class="petit">ROAS de rentabilité : <strong class="mono">' + (m.roas ? String(m.roas).replace('.', ',') : 'perte') + '</strong></span>';
@@ -1006,7 +1016,15 @@
   async function enregistrerProduit() {
     const f = $('[data-form="produit"]');
     const lots = [0, 1, 2].map((i) => ({ quantite: Number(f['lot_q_' + i].value), remise_pct: Number(f['lot_r_' + i].value) || 0 })).filter((x) => x.quantite >= 1);
-    return sauver({ offre: { prix: Number(f.prix.value), lots, livraison: { gratuite: f.gratuite.checked, prix: Number(f.port.value) || 0, delai_min: Number(f.delai_min.value), delai_max: Number(f.delai_max.value) } } }, 'Offre enregistrée');
+    const offre = { prix: Number(f.prix.value), lots, livraison: { gratuite: f.gratuite.checked, prix: Number(f.port.value) || 0, delai_min: Number(f.delai_min.value), delai_max: Number(f.delai_max.value) } };
+    // (les variantes décochées ne se vendent plus ; une option sans aucun choix coché ne part pas)
+    const cases = $$('input[data-hv]', f);
+    if (cases.length) {
+      const vide = Array.from(new Set(cases.map((x) => x.getAttribute('data-hv')))).find((o) => !cases.some((x) => x.getAttribute('data-hv') === o && x.checked));
+      if (vide) { toast('Garde au moins un choix pour « ' + vide + ' ».', 'ko'); return false; }
+      offre.hors_vente = cases.filter((x) => !x.disabled && !x.checked).map((x) => x.getAttribute('data-hv') + ' : ' + x.value);
+    }
+    return sauver({ offre }, 'Offre enregistrée');
   }
 
   // Design : la direction artistique (la vitrine ne change pas, seuls la palette, les polices et les formes changent)
