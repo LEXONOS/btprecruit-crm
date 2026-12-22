@@ -866,6 +866,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal(lots.map((l) => l.remise), [0, 17, 25], 'la remise affichée est celle qui sort vraiment du prix');
   egal(lots.filter((l) => l.etiquette).map((l) => l.quantite), [3], 'une seule étiquette factuelle, sur le meilleur prix à l\'unité');
   egal(K.lots({ prix: 19.9, lots: [{ quantite: 2, remise_pct: 10 }] }).map((l) => l.quantite), [1, 2], 'l\'unité est toujours proposée');
+  egal([K.lots({ prix: 69, lots: [{ quantite: 2, remise_pct: 10 }] })[1], K.lots({ prix: 100, lots: [{ quantite: 2, remise_pct: 5 }, { quantite: 3, remise_pct: 15 }] }).map((l) => l.total + '/' + l.unitaire + '/' + l.remise).join(' '), K.lots({ prix: 39.9, lots: [{ quantite: 2, remise_pct: 10 }] })[1].total],
+    [{ quantite: 2, total: 124, unitaire: 62, brut: 138, economie: 14, remise: 10, etiquette: 'Meilleur prix à l\'unité' }, '100/100/0 190/95/5 255/85/15', 70.9], 'un prix rond donne des lots ronds (le total et le prix à l\'unité en euros entiers) ; un prix à ,90 garde ses lots à ,90');
   egal(K.arrondiPsy(50.83), 49.9, 'arrondi psychologique sous le montant');
   const d0 = new Date('2026-12-18T10:00:00Z');           // un vendredi
   const liv = K.datesLivraison({ livraison: { delai_min: 3, delai_max: 6 } }, { preparation_jours: 1 }, d0);
