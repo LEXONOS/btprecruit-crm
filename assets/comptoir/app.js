@@ -399,6 +399,8 @@
       '<label class="champ"><span>Consignes</span><textarea name="notes" rows="5" maxlength="900">' + esc(m.notes || '') + '</textarea></label>' +
       // (le nom de chaque collection qui a encore une pièce : celui que le site montre et que toute l'équipe lit)
       ((m.collections || []).length ? '<fieldset class="champ"><legend>Le nom des collections</legend>' + m.collections.map((x) => '<label class="champ"><span>' + esc('Collection de ' + x.pieces + ' pièce' + (x.pieces > 1 ? 's' : '')) + '</span><input name="col-' + esc(x.cle) + '" data-cle="' + esc(x.cle) + '" type="text" maxlength="40" value="' + esc(x.nom || '') + '"></label>').join('') + '</fieldset>' : '') +
+      // (la collection de chaque pièce : une pièce rangée dans la mauvaise famille se déplace ici)
+      ((m.collections || []).length > 1 && (m.pieces_collections || []).length ? '<fieldset class="champ"><legend>La collection de chaque pièce</legend>' + m.pieces_collections.map((p) => '<label class="champ"><span>' + esc(p.nom) + '</span><select data-piece="' + esc(p.id) + '">' + m.collections.map((x) => '<option value="' + esc(x.cle) + '"' + (x.cle === p.collection ? ' selected' : '') + '>' + esc(x.nom) + '</option>').join('') + '</select></label>').join('') + '</fieldset>' : '') +
       '<div class="video-actions"><button class="btn" type="submit">Enregistrer les consignes</button></div><p class="petit doux">L\'équipe les lit avant chaque mission. Pour réécrire ce qui est déjà fait, « Refaire » la mission (la stratégie SEO refait aussi l\'accueil et le journal).</p></form></details>';
     const photos = ps.filter((p) => p.studio_possible);
     return '<div class="maison-panneau"><div class="maison-intro"><p class="surtitre">Les produits de la maison</p><h2>' + esc((b.marque || {}).nom || b.nom) + '</h2>' +
@@ -2474,7 +2476,8 @@
       if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); f.secteur.focus(); return; }
       const bt = $('button[type="submit"]', f); if (bt) bt.disabled = true;
       const collections = Array.from(f.querySelectorAll('input[data-cle]')).map((i) => ({ cle: i.getAttribute('data-cle'), nom: i.value.trim() })).filter((x) => x.nom.length >= 2);
-      try { const r = await agir('maison_consignes', { id: S.b.id, secteur, notes: f.notes.value.trim(), collections }); S.sale = false; S.b = null; appliquer(r.boutique, true); toast('Consignes enregistrées : l\'équipe les lit à sa prochaine mission', 'ok'); }
+      const pieces = Array.from(f.querySelectorAll('select[data-piece]')).map((s) => ({ id: Number(s.getAttribute('data-piece')), collection: s.value }));
+      try { const r = await agir('maison_consignes', { id: S.b.id, secteur, notes: f.notes.value.trim(), collections, pieces }); S.sale = false; S.b = null; appliquer(r.boutique, true); toast('Consignes enregistrées : l\'équipe les lit à sa prochaine mission', 'ok'); }
       catch (x) { toast(x.message, 'ko'); if (bt) bt.disabled = false; }
       return;
     }

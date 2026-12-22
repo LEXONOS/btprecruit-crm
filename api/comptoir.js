@@ -180,6 +180,8 @@ async function vue(db, c, b) {
       // (les collections qui ont encore une pièce, sous leur nom public, pour les renommer dans les consignes)
       collections: (((b.dossier || {}).assortiment || {}).collections || []).filter((x) => x && x.cle && ps.some((p) => p.statut !== 'archivee' && ((p.source || {}).maison || {}).collection === x.cle))
         .map((x) => ({ cle: x.cle, nom: ((((b.contenu || {}).collections || []).find((y) => y && y.cle === x.cle) || {}).nom) || x.nom, pieces: ps.filter((p) => p.statut !== 'archivee' && ((p.source || {}).maison || {}).collection === x.cle).length })),
+      // (la collection de chaque pièce, pour la changer dans les consignes)
+      pieces_collections: ps.filter((p) => p.statut !== 'archivee').map((p) => ({ id: p.id, nom: ((p.contenu || {}).titre_produit) || p.nom, collection: ((p.source || {}).maison || {}).collection || null })),
       pieces: MS.piecesVoulues((b.source || {}).pieces), style: (b.source || {}).direction || 'auto',
       // (ce que la fabrication d'un produit coûte en Claude : la fiche, l'offre, le SEO, les textes, l'audit, la relecture)
       devis_produit: CH.devisReprise(c, K.PRODUIT_FAB),
@@ -747,7 +749,7 @@ async function action(req, res, db, e) {
     const r = await MS.consignes(db, m, e);
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
     // (une collection renommée se voit sur le site en ligne : la maison est republiée)
-    if (r.renommees) await enLigneTouchee(db, r.boutique, 'collections renommées').catch(() => null);
+    if (r.renommees || r.deplacees) await enLigneTouchee(db, r.boutique, 'collections de la maison').catch(() => null);
     return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
   }
   if (op === 'maison_valider') {
