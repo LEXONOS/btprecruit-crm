@@ -6159,6 +6159,14 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       [true, false], 'la maison a ses collections, son index, son atelier, son journal et ses pages communes (son fichier robots seulement sur son domaine)');
     egal([/<html lang="fr" class="d-architecture/.test(accA), (accA.match(/class="m-carte"/g) || []).length, /data-forme="l"/.test(accA), /690\u00a0€/.test(accA), /449,90\u00a0€/.test(accA), /Livré en 2 jours/.test(accA), /L'ensemble<\/span><span>1\u00a0110\u00a0€/.test(accA), /"@type":"OnlineStore"/.test(accA)],
       [true, 3, true, true, true, false, true, true], 'l\'accueil d\'un studio : trois vignettes en grille de magazine, les prix ronds sans centimes, la composition et le prix de l\'ensemble, une phrase au délai faux qui tombe');
+    // une seule pièce en ligne, avec la seule photo du fournisseur (1 000 pixels) : l'ouverture la cadre au lieu de l'étirer, la
+    // carte se centre sur la moitié (Allumo, 22 déc.)
+    const psB = [Object.assign({}, psA[0], { images: [ph('v9', null, 1000, 1000)] })];
+    const ctxB = PUB.contexteMaison(PUB.contexteLive(mA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psB);
+    ctxB.contexteDe = ctxA.contexteDe;
+    const accB = (VT.rendre(mA, ctxB).find((f) => f.chemin === 'index.html') || {}).contenu || '';
+    egal([/class="m-ouverture-image[^"]*cadree/.test(accB), /<a class="m-carte" data-forme="centre"/.test(accB), /<a class="m-carte" data-forme="plein"/.test(accB), VMx.assezGrande({ largeur: 1000 }), VMx.assezGrande({ largeur: 1000, studio: { place: 'large' } }), VMx.assezGrande({ largeur: 2000 })],
+      [true, true, false, false, true, true], 'une petite photo n\'est jamais étirée sur tout l\'écran : ouverture cadrée, pièce seule centrée');
     egal([(idxA.match(/class="m-index-ligne"/g) || []).length, /<span class="m-index-mat">Travertin<\/span><span class="m-index-dim">110 × 60 × 32 cm<\/span>/.test(idxA), /<h1 class="m-titre-xxl">Tables<\/h1>/.test(colA), /<title>Tables basses design \| Calme<\/title>/.test(colA), /"@type":"CollectionPage"/.test(colA), /"@type":"BreadcrumbList"/.test(colA), /"@type":"BlogPosting"/.test(artA), /href="\/b\/table-dune\/"/.test(artA)],
       [3, true, true, true, true, true, true, true], 'l\'index range chaque pièce (matière, dimensions, prix) ; une collection a ses balises de Sofia ; un article montre les pièces dont il parle');
     const planA = pageA('sitemap.xml');
