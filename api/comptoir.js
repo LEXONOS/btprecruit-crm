@@ -147,7 +147,7 @@ async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
   // (un produit d'une maison se montre avec la marque de sa maison)
   if (K.dansMaison(b)) { const m0 = await db.one('hq_boutiques', { eq: { id: b.maison_id, createur_id: c.id } }).catch(() => null); if (m0) b = K.avecMaison(b, m0); }
-  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), M3.chemins(b), RU.chemins(b), PH.chemins(b), FI.chemins(b)), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), VI.cheminsPlan(b), M3.chemins(b), RU.chemins(b), PH.chemins(b), FI.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);

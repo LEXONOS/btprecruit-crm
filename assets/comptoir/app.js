@@ -812,7 +812,7 @@
 
   /* ── les onglets d'édition ── */
   const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['fournisseur', 'Fournisseur'], ['commandes', 'Commandes'], ['avis', 'Avis']];
-  const ONGLETS_MAISON = [['maison', 'Produits'], ['dossier', 'Dossier'], ['marque', 'Marque'], ['design', 'Design'], ['pub', 'Pub et SEO'], ['reglages', 'Vente'], ['commandes', 'Commandes'], ['avis', 'Avis']];
+  const ONGLETS_MAISON = [['maison', 'Produits'], ['dossier', 'Dossier'], ['marque', 'Marque'], ['design', 'Design'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reglages', 'Vente'], ['commandes', 'Commandes'], ['avis', 'Avis']];
   function onglets(b) { return b && b.genre === 'maison' ? ONGLETS_MAISON : b && b.maison_id ? ONGLETS.filter(([id]) => id !== 'marque' && id !== 'design') : ONGLETS; }
   function majOnglets() {
     const z = $('.onglets');
@@ -3356,13 +3356,18 @@
     const v = b.videos || {}, pl = v.plan, t = v.tournage, m = S.d.moi;
     const avecN = (o) => Object.entries(o || {}).map(([n, p]) => Object.assign({ n: Number(n) }, p)).filter((p) => p.ok && p.video);
     const anciennes = avecN(v.anciennes);
+    // (la maison : ses vidéos montrent plusieurs pièces ; les vraies vidéos se déposent sur chaque pièce)
+    const enMaison = b.genre === 'maison';
+    if (!pl && enMaison) return attenteEquipe('Kenza écrit trois vidéos de la maison (une composition entière, une collection, la maison en quelques pièces) dès que ses pièces ont leurs photos et leur 3D : les angles de Zoé, aux formats étudiés dans Pub et SEO, avec les vraies pièces seulement.') +
+      (anciennes.length ? '<div class="formulaire"><h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div></div>' : '');
     if (!pl) return blocRushes(b) + attenteEquipe('Kenza écrit trois pubs vidéo verticales (TikTok, Reels, Shorts) une fois la boutique en ligne : les angles de Zoé, montés sur tes vraies vidéos du produit, ses plans 3D et ses vraies photos.') +
       (anciennes.length ? '<div class="formulaire"><h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div></div>' : '');
-    let h = blocRushes(b) + '<div class="formulaire">';
+    let h = (enMaison ? '' : blocRushes(b)) + '<div class="formulaire">';
     // les vidéos montées
     const pretes = t && t.etat === 'pret' ? avecN(t.pubs) : [];
-    if (pretes.length) h += '<h3 class="titre-bloc">Les pubs prêtes</h3><div class="videos-grille">' + pretes.map((p) => carteVideo(b, p, pl.pubs.find((x) => x.n === p.n))).join('') + '</div>' +
-      '<p class="petit doux">Verticales 1080 x 1920, son à -14 LUFS, sous-titres incrustés. Les images sont le vrai produit : ses plans 3D (reconstruits depuis ses photos et validés) et ses vraies photos. La voix est une voix de synthèse.</p>';
+    const mot = enMaison ? 'vidéos' : 'pubs';
+    if (pretes.length) h += '<h3 class="titre-bloc">Les ' + mot + ' prêtes</h3><div class="videos-grille">' + pretes.map((p) => carteVideo(b, p, pl.pubs.find((x) => x.n === p.n))).join('') + '</div>' +
+      '<p class="petit doux">Verticales 1080 x 1920, son à -14 LUFS, sous-titres incrustés. ' + (enMaison ? 'Les images sont les vraies pièces de la maison : leurs plans 3D (reconstruits depuis leurs photos et validés) et leurs vraies photos.' : 'Les images sont le vrai produit : ses plans 3D (reconstruits depuis ses photos et validés) et ses vraies photos.') + ' La voix est une voix de synthèse.</p>';
     // la préparation en cours, ou arrêtée
     if (t && (t.etat === 'tournage' || t.etat === 'montage')) {
       const pr = t.progres || {}, f = (x) => (x ? x[0] + '/' + x[1] : '');
@@ -3377,18 +3382,20 @@
     if (!t || t.etat === 'pret') {
       const dv = v.devis || {}, d = dv.detail || {};
       const manque = !m.fal ? 'Il faut la clé fal (studio, Réglages, Connexions).' : !m.usine ? 'L\'usine de montage n\'est pas branchée (jeton GitHub de la tour).' : manque3d ? 'Ces pubs utilisent les plans 3D du produit : le studio 3D ne les a pas encore (onglet Studio 3D).' : manqueFilm ? 'Ces pubs utilisent une vidéo que tu as supprimée : demande à Kenza de réécrire les pubs (bouton plus haut).' : '';
-      h += '<div class="devis-videos"><div><p class="surtitre">' + (t ? 'Refaire les pubs' : 'Préparer les pubs') + '</p><p><strong class="mono">' + dollars(dv.total) + '</strong> pour les ' + pl.pubs.length + ' pubs</p>' +
+      h += '<div class="devis-videos"><div><p class="surtitre">' + (t ? 'Refaire les ' : 'Préparer les ') + mot + '</p><p><strong class="mono">' + dollars(dv.total) + '</strong> pour les ' + pl.pubs.length + ' ' + mot + '</p>' +
         '<p class="petit doux">Les voix (' + (dv.caracteres || 0) + ' caractères, ' + dollars(d.voix) + ') et une musique (' + dollars(d.musique) + '), chez fal. Les images ne coûtent rien de plus : ce sont les plans 3D déjà rendus et les vraies photos. Pris sur ton budget IA du jour ; ce qui ne sert pas est rendu.</p></div>' +
-        (manque ? '<p class="petit rouge-texte">' + esc(manque) + '</p>' : '<div class="video-actions"><button type="button" class="btn noir" data-action="videos-tourner">' + (t ? 'Refaire' : 'Préparer') + ' les ' + pl.pubs.length + ' pubs</button></div>') + '</div>';
+        (manque ? '<p class="petit rouge-texte">' + esc(manque) + '</p>' : '<div class="video-actions"><button type="button" class="btn noir" data-action="videos-tourner">' + (t ? 'Refaire' : 'Préparer') + ' les ' + pl.pubs.length + ' ' + mot + '</button></div>') + '</div>';
     }
     if (anciennes.length && !pretes.length) h += '<h3 class="titre-bloc">Les vidéos précédentes</h3><div class="videos-grille">' + anciennes.map((p) => carteVideo(b, p, null, true)).join('') + '</div>';
     // le plan de Kenza : chaque plan est le vrai produit (un plan 3D ou une vraie photo)
     const L = b.liens || {}, f3 = ((b.modele3d || {}).fichiers || {}).plans || {};
     const filmee = (p) => { const c = ((b.rushes || {}).clips || []).find((x) => x.id === p.clip); return c ? (c.scenes || []).find((x) => x.n === p.scene) : null; };
-    const imageDe = (p) => { if (!p) return null; if (p.source === 'video') { const x = filmee(p); return x && x.vignette ? L[x.vignette] : null; } if (p.source === 'plan3d') { const x = f3[p.plan3d]; return x && x.vignette ? L[x.vignette] : null; } const s = (pl.sources || [])[p.image]; return s ? L[s.chemin] : null; };
+    const imageDe = (p) => { if (!p) return null; if (p.vignette && L[p.vignette]) return L[p.vignette]; if (p.source === 'video') { const x = filmee(p); return x && x.vignette ? L[x.vignette] : null; } if (p.source === 'plan3d') { const x = f3[p.plan3d]; return x && x.vignette ? L[x.vignette] : null; } const s = (pl.sources || [])[p.image]; return s ? L[s.chemin] : null; };
     const srcDe = (id) => imageDe(pl.banque.find((x) => x.id === id));
-    h += '<h3 class="titre-bloc">Les plans du vrai produit (réutilisés dans chaque pub)</h3><div class="banque">' + pl.banque.map((p) => '<figure><span class="banque-img">' + (imageDe(p) ? '<img src="' + esc(imageDe(p)) + '" alt="" loading="lazy">' : '') + '<b>' + esc(p.id) + '</b>' + (p.source === 'plan3d' ? '<i class="pill bleu">3D</i>' : p.source === 'video' ? '<i class="pill vert">Filmé</i>' : '') + '</span><figcaption class="petit"><strong>' + esc(p.idee || '') + '</strong><br><span class="doux">' + esc(p.source === 'video' ? 'ta vidéo, ' + String(p.duree || '').replace('.', ',') + ' s' : p.source === 'plan3d' ? PLAN3D[p.plan3d] || 'plan 3D' : ZOOM[p.mouvement] || 'vraie photo') + (p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0 ? ' · pas encore rendu' : '') + (p.source === 'video' && (v.manque || []).indexOf(p.id) >= 0 ? ' · vidéo supprimée' : '') + '</span></figcaption></figure>').join('') + '</div>';
-    h += pl.pubs.map((p) => '<article class="script"><div class="script-tete"><strong>' + esc(p.nom) + '</strong><span class="doux petit">' + esc(p.angle || '') + ' · environ ' + String(p.duree).replace('.', ',') + ' s · voix ' + esc(p.voix) + '</span></div>' +
+    const nomPiece = (id) => ((pl.pieces || []).find((x) => x.id === id) || {}).nom || '';
+    h += '<h3 class="titre-bloc">' + (enMaison ? 'Les plans des vraies pièces (réutilisés dans chaque vidéo)' : 'Les plans du vrai produit (réutilisés dans chaque pub)') + '</h3><div class="banque">' + pl.banque.map((p) => '<figure><span class="banque-img">' + (imageDe(p) ? '<img src="' + esc(imageDe(p)) + '" alt="" loading="lazy">' : '') + '<b>' + esc(p.id) + '</b>' + (p.source === 'plan3d' ? '<i class="pill bleu">3D</i>' : p.source === 'video' ? '<i class="pill vert">Filmé</i>' : '') + '</span><figcaption class="petit"><strong>' + esc(p.idee || '') + '</strong><br>' + (enMaison && nomPiece(p.piece) ? '<span>' + esc(nomPiece(p.piece)) + '</span><br>' : '') + '<span class="doux">' + esc(p.source === 'video' ? 'ta vidéo, ' + String(p.duree || '').replace('.', ',') + ' s' : p.source === 'plan3d' ? PLAN3D[String(p.plan3d || '').split(':').pop()] || 'plan 3D' : ZOOM[p.mouvement] || 'vraie photo') + (p.source === 'plan3d' && prets.indexOf(p.plan3d) < 0 ? ' · pas encore rendu' : '') + (p.source === 'video' && (v.manque || []).indexOf(p.id) >= 0 ? ' · vidéo supprimée' : '') + '</span></figcaption></figure>').join('') + '</div>';
+    const SUJET = { composition: 'Composition', collection: 'Collection', maison: 'La maison' };
+    h += pl.pubs.map((p) => '<article class="script"><div class="script-tete"><strong>' + esc(p.nom) + '</strong><span class="doux petit">' + [p.sujet ? esc(SUJET[p.sujet] || p.sujet) + (p.sujet_nom ? ' : ' + esc(p.sujet_nom) : '') + (p.prix_carte ? ', ' + esc(p.prix_carte) : '') + (p.format ? ', format « ' + esc(p.format) + ' »' : '') : '', esc(p.angle || ''), 'environ ' + String(p.duree).replace('.', ',') + ' s', 'voix ' + esc(p.voix)].filter(Boolean).join(' · ') + '</span></div>' +
       '<p class="accroche-ecran">' + esc(p.accroche || '') + '</p><ol class="repliques">' + p.repliques.map((r) => '<li><span class="banque-mini">' + (srcDe(r.plan) ? '<img src="' + esc(srcDe(r.plan)) + '" alt="" loading="lazy">' : '') + '</span><span>' + esc(r.texte) + (r.ecran ? ' <span class="pill contour">' + esc(r.ecran) + '</span>' : '') + '</span></li>').join('') + '</ol>' +
       '<p class="petit"><strong>Fin :</strong> ' + esc(p.cta) + (p.mention ? '<br><span class="doux">Mention sur la carte de fin : « ' + esc(p.mention) + ' »</span>' : '') + '</p>' + (p.legende ? '<p class="petit doux">' + esc(p.legende) + ' ' + esc((p.hashtags || []).join(' ')) + '</p>' : '') + '</article>').join('') +
       ((pl.ecartees || []).length ? '<p class="petit doux">' + pl.ecartees.length + ' pub' + (pl.ecartees.length > 1 ? 's' : '') + ' de Kenza écartée' + (pl.ecartees.length > 1 ? 's' : '') + ' par le code : ' + esc(pl.ecartees.map((x) => x.nom + ' (' + x.raisons.join(', ') + ')').join(' ; ')) + '.</p>' : '');
