@@ -95,6 +95,7 @@ const PAGES_WEB = {
   'https://www.amazon.fr/dp/B0TESTLAMP': CONCURRENT('Lampe à pince Amazon', '15.99', '4.3', '5120')
 };
 W.telecharger = async (url) => (/aliexpress/.test(url) ? { html: PAGE, statut: 200, url } : PAGES_WEB[url] ? { html: PAGES_WEB[url], statut: 200, url } : { erreur: 'injoignable' });
+const telechargerImageVrai = W.telechargerImage;
 W.telechargerImage = async (url) => { const k = url.replace(/_\d+x\d+\.jpg$/, ''); return IMAGES[k] ? { data: IMAGES[k], url } : { erreur: 'HTTP 404' }; };
 
 // Claude : chaque agent rend son outil (en flux, comme la vraie API)
@@ -5597,6 +5598,17 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, r.d.ajoutees >= 2, shasRep.length === new Set(shasRep).size, bp3.source.photos_ratees === (bp3.source.photos_ratees_urls || []).length && r.d.ratees === bp3.source.photos_ratees, !!bp3.source.photos_reprises_le], [200, true, true, true, true], 'sans adresses gardées, la fiche se relit chez le fournisseur : ses autres photos arrivent, aucune en double, les injoignables comptées avec leur adresse');
     await db.update('hq_boutiques', { source: {} }, { eq: { id: bp.id } });
     egal([(await api('POST', { op: 'photos_reprendre', id: bp.id })).code, (await api('GET', { op: 'boutique', id: bp.id })).d.boutique.photos_reprise], [409, null], 'sans fournisseur à relire, la reprise le dit et ne propose rien');
+    // la cause : le CDN de CJ annonce « image/jpg » (un type qui n'existe pas) ; une photo se juge sur ses octets
+    {
+      const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40)]), pngx = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]), svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+      const servis = { 'https://cf.cjdropshipping.com/quick/product/a.jpg': ['image/jpg', jpg], 'https://cdn.exemple.com/b': ['application/octet-stream', pngx], 'https://cdn.exemple.com/c.svg': ['image/svg+xml', svg], 'https://cdn.exemple.com/d': ['application/octet-stream', svg], 'https://cdn.exemple.com/e.jpg': ['image/jpeg', pngx] };
+      const fetch0 = global.fetch, ND0 = require('../lib/chasse/nd-moteur'), hote0 = ND0.hotePublic;
+      global.fetch = async (u) => { const v = servis[u]; return { status: 200, ok: true, headers: new Map([['content-type', v[0]]]), body: { cancel() {} }, arrayBuffer: async () => v[1] }; };
+      ND0.hotePublic = async () => true;
+      const lus = [];
+      try { for (const u of Object.keys(servis)) { const x = await telechargerImageVrai(u, 1e6); lus.push(x.erreur ? 'refus' : x.type); } } finally { global.fetch = fetch0; ND0.hotePublic = hote0; }
+      egal(lus, ['image/jpeg', 'image/png', 'refus', 'refus', 'image/png'], 'une photo annoncée « image/jpg » ou sans type se lit à ses octets ; un SVG ou un fichier qui n\'est pas une image reste refusé');
+    }
     // une nouvelle fiche : Nils regarde jusqu'à huit photos d'un coup, puis les suivantes, et les range
     const rang = require('../lib/comptoir/chaine').rangerPhotos([im('a', { vu: true, qualite: 4 }), im('b', {}), im('c', { vu: true, texte: true, qualite: 4 }), im('d', { depot: true })]);
     egal([rang.map((i) => i.sha), require('../lib/comptoir/chaine').VUES_FICHE], [['d', 'a', 'b', 'c'], 8], 'le rang : les photos de Louis, les regardées propres, les jamais regardées, celles à texte');
