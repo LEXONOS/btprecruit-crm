@@ -180,7 +180,7 @@ function sortieDe(outil, prompt) {
   if (outil === 'noms_fr') return { noms: prompt.split('\n').map((l) => /^(\d+)\. (.+)$/.exec(l)).filter(Boolean).map((m) => ({ n: Number(m[1]), fr: /Pet Gate/.test(m[2]) ? 'barrière de sécurité pour chien.' : 'produit ' + m[1] })) };
   if (outil === 'mots_en') return { en: /cave/.test(prompt) ? 'wine cooler' : 'thing' };
   // la relecture des photos : une photo dont l'adresse porte une des marques de CLAUDE.photosTexte a du texte incrusté
-  if (outil === 'relire_photos') return { images: (prompt.match(/\[image [^\]]+\]/g) || []).map((u, k) => ({ index: k, garder: true, role: 'produit', fond_blanc: false, texte_incruste: (CLAUDE.photosTexte || []).some((x) => u.indexOf(x) >= 0), qualite: 3, alt: 'Photo ' + (k + 1) })) };
+  if (outil === 'relire_photos') return { images: (prompt.match(/\[image [^\]]+\]/g) || []).map((u, k) => (CLAUDE.photosNonRecues || []).some((x) => u.indexOf(x) >= 0) ? { index: k, vue: false, garder: false, role: 'ecarte', qualite: 1, alt: 'Photo non reçue, impossible à juger' } : ({ index: k, garder: true, role: 'produit', fond_blanc: false, texte_incruste: (CLAUDE.photosTexte || []).some((x) => u.indexOf(x) >= 0), qualite: 3, alt: 'Photo ' + (k + 1) })) };
   if (outil === 'fiche_produit') return { nom_generique: 'Lampe de lecture à pince rechargeable', nom_court: 'lampe', categorie: 'maison', resume: 'Une lampe LED à pince, rechargeable en USB-C.', caracteristiques: [{ nom: 'Autonomie', valeur: '40 h' }, { nom: 'Poids', valeur: '86 g' }], usages: ['Lire au lit'], problemes: ['Le plafonnier réveille'], public: 'Les lecteurs du soir.', variantes: [{ option: 'Couleur', valeurs: [{ nom: 'Noir', couleur: '#1c1c1e', image: 0 }, { nom: 'Crème', couleur: '#e8e4dc', image: 1 }] }], prix_source: { montant: 6.4, devise: 'EUR' }, cout_estime_eur: 6.4, livraison: { depuis: 'chine', delai_min: 8, delai_max: 15 }, images: [{ index: 0, garder: true, role: 'produit', fond_blanc: true, texte_incruste: false, qualite: 4, alt: 'La lampe noire' }, { index: 1, garder: true, role: 'produit', fond_blanc: true, texte_incruste: false, qualite: 5, alt: 'La lampe crème' }, { index: 2, garder: false, role: 'ecarte', texte_incruste: true, qualite: 2 }], points_vigilance: ['Batterie lithium : marquage CE à vérifier'], manques: ['Une photo d\'ambiance'], verdict: { vendable: !CLAUDE.contrefacon, raison: CLAUDE.contrefacon ? 'réplique d\'une marque' : 'produit générique' } };
   if (outil === 'offre') return { public_cible: 'Les lecteurs du soir', angle: 'Lire sans réveiller', promesse: 'Une lumière sur la page, pas dans la chambre.', objections: [{ objection: 'Ça tient ?', reponse: 'Pince de 4 cm.' }], prix: 29.43, justification_prix: '4,6 fois le coût.', lots: [{ quantite: 1, remise_pct: 0 }, { quantite: 2, remise_pct: 15 }], livraison: { gratuite: true, delai_min: 8, delai_max: 15 }, retours_jours: 30, idees_contenu: ['Le geste de la pince', 'Le voisin qui dort', 'La batterie en accéléré'] };
   if (outil === 'marque_da') return { noms: [{ nom: 'Lumo', raison: 'lumière' }, { nom: 'Liseo', raison: 'lire' }, { nom: 'Nuitée', raison: 'la nuit' }], nom: 'Lumo', slogan: 'La lumière qui lit avec vous', ton: 'Calme et précis.', direction: 'atelier', accent: '#C2410C', hero: 'galerie', raison: 'Un objet de chevet chaleureux.' };
@@ -5598,6 +5598,23 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, r.d.ajoutees >= 2, shasRep.length === new Set(shasRep).size, bp3.source.photos_ratees === (bp3.source.photos_ratees_urls || []).length && r.d.ratees === bp3.source.photos_ratees, !!bp3.source.photos_reprises_le], [200, true, true, true, true], 'sans adresses gardées, la fiche se relit chez le fournisseur : ses autres photos arrivent, aucune en double, les injoignables comptées avec leur adresse');
     await db.update('hq_boutiques', { source: {} }, { eq: { id: bp.id } });
     egal([(await api('POST', { op: 'photos_reprendre', id: bp.id })).code, (await api('GET', { op: 'boutique', id: bp.id })).d.boutique.photos_reprise], [409, null], 'sans fournisseur à relire, la reprise le dit et ne propose rien');
+    // une photo que Nils n'a pas reçue n'est pas jugée : elle reste à regarder ; un ancien jugement « Photo non reçue »
+    // (qui l'avait écartée) ne compte pas, elle repasse chez lui (la lampe en bois d'Allumo, 22 déc.)
+    {
+      const [bq] = await db.insert('hq_boutiques', Object.assign({}, fixe, { id: undefined, createur_id: moi.id, slug: 'photos-recues', nom: 'Photos reçues', statut: 'en_ligne', publie_le: new Date().toISOString(), chaine: {}, dossier: {},
+        images: [im('pr-ok1', { ordre: 0 }), im('pr-nr1', { ordre: 1, garde: false, role: 'ecarte', vu: true, qualite: 1, alt: 'Photo non reçue, impossible à juger' }), im('pr-nr2', { ordre: 2 })] }));
+      const avantNR = K.photosNonVues(bq).map((i) => i.sha);
+      CLAUDE.photosNonRecues = ['pr-nr2'];
+      let rq = await api('POST', { op: 'photos_relire', id: bq.id });
+      let bq2 = await db.one('hq_boutiques', { eq: { id: bq.id } });
+      const parQ = Object.fromEntries(bq2.images.map((i) => [i.sha, i]));
+      egal([avantNR, rq.code, rq.d.vues, parQ['pr-nr1'].garde, parQ['pr-nr1'].role, parQ['pr-nr1'].alt, parQ['pr-nr2'].vu, parQ['pr-nr2'].garde, K.photosNonVues(bq2).map((i) => i.sha)],
+        [['pr-ok1', 'pr-nr1', 'pr-nr2'], 200, 2, true, 'produit', 'Photo 2', undefined, true, ['pr-nr2']], 'la photo écartée comme « non reçue » est enfin jugée (gardée) ; celle que Nils ne reçoit pas cette fois reste à regarder, gardée');
+      delete CLAUDE.photosNonRecues;
+      rq = await api('POST', { op: 'photos_relire', id: bq.id });
+      bq2 = await db.one('hq_boutiques', { eq: { id: bq.id } });
+      egal([rq.d.vues, K.photosNonVues(bq2).length, K.photoNonRecue({ alt: 'Photo non reçue, impossible à juger' }), K.photoNonRecue({ alt: 'Photo non reçue', depot: true }), K.photoNonRecue({ alt: 'Lampe en bois sur fond blanc' })], [1, 0, true, false, false], 'reçue au regard suivant, elle est jugée à son tour ; une photo de Louis ne passe jamais pour non reçue');
+    }
     // la cause : le CDN de CJ annonce « image/jpg » (un type qui n'existe pas) ; une photo se juge sur ses octets
     {
       const jpg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(40)]), pngx = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]), svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>');
