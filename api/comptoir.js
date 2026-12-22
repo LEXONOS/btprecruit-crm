@@ -1397,7 +1397,9 @@ async function action(req, res, db, e) {
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
   }
   if (op === 'refaire') {
-    if (K.MISSIONS.indexOf(e.etape) < 0) return json(res, 400, { erreur: 'étape inconnue' });
+    // (les missions de cette boutique : une maison a les siennes, le journal de Jeanne par exemple ; « étape inconnue »
+    // tombait sur le bouton Refaire du journal d'Allumo)
+    if (K.missionsDe(b).indexOf(e.etape) < 0) return json(res, 400, { erreur: 'étape inconnue' });
     // une boutique déjà en ligne reste visible telle quelle pendant que l'équipe refait : la nouvelle version remplace
     // l'ancienne à la fin de la chaîne
     try { b = await CH.refaire(db, b, e.etape); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }

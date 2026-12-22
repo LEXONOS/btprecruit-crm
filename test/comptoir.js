@@ -5622,6 +5622,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, ma.dossier.assortiment.retenus.join(','), ma.dossier.assortiment.retires.map((x) => x.pid).join(','), resumeM.collections.join('|'), resumeM.produits.length, (await MSx.retirerArchivees(db, ma)) === ma],
       [200, 'P1', 'P2', 'Lampes à poser', 1, true], 'une pièce archivée sort de la sélection de sa maison (et sa collection vide du résumé que lit l\'équipe) ; une seconde passe ne change rien');
     egal((await api('GET', { op: 'boutique', id: cree.boutique.id })).d.boutique.maison.collections.map((x) => x.cle + ':' + x.nom + ':' + x.pieces).join('|'), 'sansfil:Lampes à poser:1', 'les consignes proposent de renommer les collections qui ont encore une pièce, sous leur nom public');
+    // le bouton Refaire d'une mission de maison (le journal de Jeanne) : la maison le refait, un produit n'en a pas
+    r = await api('POST', { op: 'refaire', id: cree.boutique.id, etape: 'journal' });
+    const rj = await api('POST', { op: 'refaire', id: e1.id, etape: 'journal' });
+    egal([r.code, (await db.one('hq_boutiques', { eq: { id: cree.boutique.id } })).chaine.journal.etat, rj.code], [200, 'attente', 400], 'une maison refait son journal ; un produit n\'a pas de journal à refaire');
     await db.remove('hq_boutiques', { eq: { id: e1.id } });
     await db.remove('hq_boutiques', { eq: { id: e2.id } });
     r = await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'luminaires' });
