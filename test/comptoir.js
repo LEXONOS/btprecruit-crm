@@ -5106,6 +5106,21 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([vendues([g('Finition', ['Noir', 'Couleur bois', 'Noir, lot de 2']), g('Prise', ['EU', 'US'])]), vendues([g('Puissance', ['18W', '18W 2pcs', 'Set of 3'])]), vendues([g('Conditionnement', ['Lot de 2', 'Lot de 4'])]),
       vendues([g('Modèle', ['Maillot 2 pièces', 'Une pièce', 'Lampe 1 pc'])]), K.estLotFournisseur('Black 2PC'), K.estLotFournisseur('Pack de 3'), K.estLotFournisseur('Lampe 12W')],
       ['Finition:Noir/Couleur bois | Prise:EU', 'Puissance:18W', 'Conditionnement:Lot de 2/Lot de 4', 'Modèle:Maillot 2 pièces/Une pièce/Lampe 1 pc', true, true, false], 'les lots du fournisseur sortent des variantes vendues, tant qu\'il reste une vraie variante');
+    // une lampe vendue sans sa lumière n'est pas une variante ; un autre objet glissé dans la fiche (vu par Nils) non plus,
+    // tant que Louis n'a rien choisi ; son choix prime ensuite (Allumo, 22 déc.)
+    const plisse = [g('Éclairage', ['Lumière blanche', 'Lumière chaude']), { option: 'Modèle / couleur', valeurs: [{ nom: 'Triangle (abat-jour plissé)' }, { nom: 'Noir', autre_modele: true }, { nom: 'Noir et or' }] }];
+    const vendO = (vars, offre) => noms(K.variantesVendues({ produit: { variantes: vars }, offre }));
+    egal([vendues([g('Source lumineuse', ['Sans ampoule', 'Lumière chaude monochrome', 'Lumière variable trois couleurs'])]), vendues([g('Bulb', ['Without bulb', 'With bulb'])]), vendues([g('Ampoule', ['Sans ampoule', 'Bulb not included'])]),
+      ['Sans fil', 'Ampoule E27 incluse', 'Lumière chaude sans variateur', 'No light source', 'Ampoule non fournie'].map(K.estSansSource),
+      vendO(plisse), vendO(plisse, { hors_vente: ['modèle / couleur : noir et or'] }), vendO(plisse, { hors_vente: ['Modèle / couleur : Noir', 'Modèle / couleur : Noir et or'] }), vendO(plisse, { hors_vente: [] })],
+      ['Source lumineuse:Lumière chaude monochrome/Lumière variable trois couleurs', 'Bulb:With bulb', 'Ampoule:Sans ampoule/Bulb not included', [false, false, false, true, true],
+        'Éclairage:Lumière blanche/Lumière chaude | Modèle / couleur:Triangle (abat-jour plissé)/Noir et or', 'Éclairage:Lumière blanche/Lumière chaude | Modèle / couleur:Triangle (abat-jour plissé)/Noir',
+        'Éclairage:Lumière blanche/Lumière chaude | Modèle / couleur:Triangle (abat-jour plissé)', 'Éclairage:Lumière blanche/Lumière chaude | Modèle / couleur:Triangle (abat-jour plissé)/Noir/Noir et or'],
+      'sans ampoule et autre modèle sortent des variantes vendues ; la liste de Louis remplace l\'avis de Nils, même vide');
+    egal([K.variantesDetail({ produit: { variantes: plisse.concat([g('Prise', ['US', 'EU'])]).concat([]) } }).map((x) => x.option + ':' + x.valeurs.map((v) => v.nom + (v.vendue ? '' : '(' + v.raison + ')') + (v.choix ? '' : '!')).join('/')),
+      K.horsVenteValide({ produit: { variantes: plisse } }, ['Éclairage : Lumière blanche', 'éclairage : lumière chaude']), K.horsVenteValide({ produit: { variantes: plisse } }, ['Modèle / couleur : Noir', 'Inconnue : X', 'modèle / couleur : noir'])],
+      [['Éclairage:Lumière blanche/Lumière chaude', 'Modèle / couleur:Triangle (abat-jour plissé)/Noir(autre_modele)/Noir et or', 'Prise:US(prise)!/EU'], { erreur: 'Garde au moins une valeur vendue pour « Éclairage ».' }, { hors_vente: ['modèle / couleur : noir'] }],
+      'l\'onglet Offre : chaque valeur, vendue ou non et pourquoi ; une prise d\'un autre pays ne se coche pas ; une liste qui vide une option est refusée');
     egal([K.prisesManquantes(bx([g('Prise', ['US', 'UK'])])), vendues([g('Prise', ['US', 'UK'])]), K.prisesManquantes(bx([g('Prise', ['US', 'EU'])])), K.prisesManquantes(bx([g('Couleur', ['Noir', 'Blanc'])])), K.prisesManquantes(bx([g('Prise', ['US', 'UK'])], ['IE']))],
       [{ option: 'Prise', prises: ['US', 'UK'], voulues: ['EU'] }, 'Prise:US/UK', null, null, null], 'aucune prise des pays de vente : le groupe reste entier, et c\'est dit');
     // la boutique en ligne, avec le choix de prise du fournisseur en plus de ses couleurs
@@ -5137,6 +5152,18 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // (la commande naît au paiement : ce que la caisse a envoyé à Stripe porte déjà la prise, et le libellé la dit au client)
     const f12 = ST.params[ST.params.length - 1];
     egal([JSON.parse(f12['metadata[lignes]']), /Prise : EU/.test(f12['line_items[0][price_data][product_data][description]'] || f12['line_items[0][price_data][product_data][name]'] || '')], [[[1, 1, { Couleur: 'Noir', Prise: 'EU' }]], true], 'la commande porte sa prise, et le client la lit sur la page de paiement');
+    // ce que la boutique vend, choisi dans l'onglet Offre : une couleur décochée ne se choisit plus, ni sur la page ni à
+    // la caisse ; une option garde toujours un choix ; une clé inconnue est ignorée
+    r = await api('POST', { op: 'modifier', id, offre: { hors_vente: ['Couleur : Crème', 'Taille : XXL'] } });
+    const vv12 = r.d && r.d.boutique && r.d.boutique.variantes_vente;
+    const hv12 = [r.code, ((await db.one('hq_boutiques', { eq: { id } })).offre || {}).hors_vente, (vv12 || []).map((g2) => g2.option + ':' + g2.valeurs.map((v) => v.nom + (v.vendue ? '' : '(' + v.raison + ')')).join('/'))];
+    r = await client({ op: 'commander', boutique: 'lumo', lignes: [{ lot: 1, qte: 1, variante: { Couleur: 'Crème', Prise: 'EU' } }] });
+    const refusCreme = r.code;
+    r = await api('POST', { op: 'modifier', id, offre: { hors_vente: ['Couleur : Noir', 'Couleur : Crème'] } });
+    egal(hv12.concat([refusCreme, r.code, (r.d || {}).erreur]), [200, ['couleur : crème'], ['Couleur:Noir/Crème(hors_vente)', 'Prise:US(prise)/EU/UK(prise)'], 400, 400, 'Garde au moins une valeur vendue pour « Couleur ».'],
+      'une couleur décochée ne se vend plus (ni la page ni la caisse) ; décocher tout le reste est refusé');
+    r = await api('POST', { op: 'modifier', id, offre: { hors_vente: [] } });
+    egal([r.code, K.variantesVendues(await db.one('hq_boutiques', { eq: { id } })).map((x) => x.valeurs.length)], [200, [2, 1]], 'tout recoché : tout se vend de nouveau');
     await db.update('hq_boutiques', { reglages: Object.assign({}, b.reglages, { ventes: ventesAvant }) }, { eq: { id } });
     // Basile ne lit que ce qui se vend ; Rose bloque un produit qui n'a aucune prise des pays de vente
     const AG12 = require('../lib/comptoir/agents');
