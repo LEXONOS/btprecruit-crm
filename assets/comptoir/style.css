@@ -1612,6 +1612,8 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .assort-recomposer { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--ligne, rgba(0,0,0,.08)); }
 .assort-recomposer summary { cursor: pointer; }
 .assort-recomposer form { margin-top: 12px; }
+.assort-recomposer fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: grid; gap: 10px; }
+.assort-recomposer legend { font-size: 12.5px; font-weight: 560; color: var(--encre-2); padding: 0; margin-bottom: 4px; }
 .barre-valider { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 12px 0; background: linear-gradient(to top, var(--fond) 70%, transparent); }
 .maison-produits { display: grid; gap: 8px; }
 .maison-produit { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--surface); color: inherit; text-decoration: none; }

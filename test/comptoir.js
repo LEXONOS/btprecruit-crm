@@ -5600,6 +5600,26 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, mz.source.secteur, mz.source.notes, !!mz.source.consignes_le, mz.dossier.assortiment.valide_le, r.d.boutique.maison.notes],
       [200, 'lampadaires et lampes à poser', 'Aucune lampe rechargeable : ne promets ni batterie ni sans fil.', true, '2026-12-22T11:00:00Z', 'Aucune lampe rechargeable : ne promets ni batterie ni sans fil.'], 'les consignes d\'une maison validée se corrigent, l\'assortiment ne bouge pas');
     egal((await api('POST', { op: 'maison_consignes', id: cree.boutique.id, secteur: 'x' })).code, 400, 'un secteur trop court est refusé');
+    // le nom des collections se corrige aussi : celui de Louis remplace le nom de travail de Nils et celui de l'accueil
+    // de Basile (« Lampes à poser sans fil » égarait toute l'équipe ; Allumo, 22 déc.)
+    await db.update('hq_boutiques', { dossier: { assortiment: { produits: [{ pid: 'P1', collection: 'sansfil' }, { pid: 'P2', collection: 'lampadaires' }], collections: [{ cle: 'sansfil', nom: 'Lampes à poser sans fil' }, { cle: 'lampadaires', nom: 'Lampadaires' }], retenus: ['P1', 'P2'], valide_le: '2026-12-22T11:00:00Z' } },
+      contenu: { collections: [{ cle: 'sansfil', nom: 'Lampes sans fil', texte: 'Deux lampes.' }] } }, { eq: { id: cree.boutique.id } });
+    r = await api('POST', { op: 'maison_consignes', id: cree.boutique.id, secteur: 'lampadaires et lampes à poser', collections: [{ cle: 'sansfil', nom: ' Lampes  à poser ' }, { cle: 'lampadaires', nom: 'Lampadaires' }, { cle: 'inconnue', nom: 'Autre' }, { cle: 'lampadaires', nom: 'x' }] });
+    const mr = await db.one('hq_boutiques', { eq: { id: cree.boutique.id } });
+    egal([r.code, mr.dossier.assortiment.collections.map((x) => x.nom).join('|'), mr.contenu.collections.map((x) => x.nom + ':' + x.texte).join('|'), mr.dossier.assortiment.valide_le, mr.dossier.assortiment.retenus.join(',')],
+      [200, 'Lampes à poser|Lampadaires', 'Lampes à poser:Deux lampes.', '2026-12-22T11:00:00Z', 'P1,P2'], 'une collection se renomme (le nom de Nils et celui de l\'accueil), rien d\'autre ne bouge');
+    // une pièce archivée sort de la sélection de sa maison : les rédacteurs de la maison ne la citent plus (ni sa collection vide)
+    const enfant = (pid, col, statut) => Object.assign({}, fixe, { id: undefined, createur_id: louis.id, slug: 'piece-' + pid.toLowerCase(), nom: pid, genre: 'produit', statut, maison_id: cree.boutique.id, source: { cj: { pid }, maison: { collection: col } }, chaine: {}, dossier: {} });
+    const [e1] = await db.insert('hq_boutiques', enfant('P1', 'sansfil', 'fabrication'));
+    const [e2] = await db.insert('hq_boutiques', enfant('P2', 'lampadaires', 'fabrication'));
+    r = await api('POST', { op: 'archiver', id: e2.id });
+    const ma = await db.one('hq_boutiques', { eq: { id: cree.boutique.id } });
+    const resumeM = JSON.parse(require('../lib/comptoir/equipe/commun').produit(ma));
+    egal([r.code, ma.dossier.assortiment.retenus.join(','), ma.dossier.assortiment.retires.map((x) => x.pid).join(','), resumeM.collections.join('|'), resumeM.produits.length, (await MSx.retirerArchivees(db, ma)) === ma],
+      [200, 'P1', 'P2', 'Lampes à poser', 1, true], 'une pièce archivée sort de la sélection de sa maison (et sa collection vide du résumé que lit l\'équipe) ; une seconde passe ne change rien');
+    egal((await api('GET', { op: 'boutique', id: cree.boutique.id })).d.boutique.maison.collections.map((x) => x.cle + ':' + x.nom + ':' + x.pieces).join('|'), 'sansfil:Lampes à poser:1', 'les consignes proposent de renommer les collections qui ont encore une pièce, sous leur nom public');
+    await db.remove('hq_boutiques', { eq: { id: e1.id } });
+    await db.remove('hq_boutiques', { eq: { id: e2.id } });
     r = await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'luminaires' });
     egal([r.code, /déjà validé/.test(r.d.erreur)], [400, true], 'une fois l\'assortiment validé, une autre maison pour un autre secteur');
     await db.remove('hq_boutiques', { eq: { id: cree.boutique.id } });
@@ -6167,6 +6187,21 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const accB = (VT.rendre(mA, ctxB).find((f) => f.chemin === 'index.html') || {}).contenu || '';
     egal([/class="m-ouverture-image[^"]*cadree/.test(accB), /<a class="m-carte" data-forme="centre"/.test(accB), /<a class="m-carte" data-forme="plein"/.test(accB), VMx.assezGrande({ largeur: 1000 }), VMx.assezGrande({ largeur: 1000, studio: { place: 'large' } }), VMx.assezGrande({ largeur: 2000 })],
       [true, true, false, false, true, true], 'une petite photo n\'est jamais étirée sur tout l\'écran : ouverture cadrée, pièce seule centrée');
+    // l'adresse d'une collection : celle que Sofia a choisie et que la maison garde ; l'ancienne (sa clé) y renvoie
+    const mAd = Object.assign({}, mA, { dossier: Object.assign({}, mA.dossier, { assortiment: Object.assign({}, mA.dossier.assortiment, { collections: [{ cle: 'tables', nom: 'Tables', slug: 'tables-basses-design' }, { cle: 'assises', nom: 'Assises', slug: 'Pas Une Adresse!' }] }) }) });
+    const ctxAd = PUB.contexteMaison(PUB.contexteLive(mAd, 'comptoir-boutiques.vercel.app', vendA, null), mAd, psA);
+    ctxAd.contexteDe = ctxA.contexteDe;
+    const pagesAd = VT.rendre(mAd, ctxAd), pageAd = (ch) => (pagesAd.find((f) => f.chemin === ch) || {}).contenu || '';
+    const renvoiAd = pageAd('collections/tables/index.html'), planAd = pageAd('sitemap.xml');
+    const pAd = K.avecMaison(psA[0], mAd), htPAd = VT.rendre(pAd, PUB.contexteMaison(PUB.contexteLive(pAd, 'comptoir-boutiques.vercel.app', vendA, null), mAd, psA, pAd))[0].contenu;
+    egal([/<h1 class="m-titre-xxl">Tables<\/h1>/.test(pageAd('collections/tables-basses-design/index.html')), /http-equiv="refresh" content="0; url=\.\.\/tables-basses-design\/"/.test(renvoiAd), /name="robots" content="noindex"/.test(renvoiAd), /rel="canonical" href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/calme-essai\/collections\/tables-basses-design\/"/.test(renvoiAd),
+      !!pageAd('collections/assises/index.html') && !/http-equiv/.test(pageAd('collections/assises/index.html')), /href="\/b\/calme-essai\/collections\/tables-basses-design\/"/.test(pageAd('index.html')), /\/collections\/tables\/"/.test(pageAd('index.html')),
+      planAd.indexOf('/b/calme-essai/collections/tables-basses-design/') >= 0, planAd.indexOf('/b/calme-essai/collections/tables/') >= 0, /href="\/b\/calme-essai\/collections\/tables-basses-design\/">Tables<\/a>/.test(htPAd),
+      /<h1 class="m-titre-xxl">Tables<\/h1>/.test(VMx.unePage(mAd, ctxAd, 'collections/tables')), VMx.adresseCollection(mAd, 'tables'), VMx.adresseCollection(mAd, 'assises'), VMx.adresseCollection(mA, 'tables')],
+      [true, true, true, true, true, true, false, true, false, true, true, 'tables-basses-design', 'assises', 'tables'], 'une collection a l\'adresse de son mot-clé (liens, plan du site, fil d\'Ariane des pièces) ; sa clé renvoie vers elle sans être indexée ; une adresse mal formée reste la clé');
+    egal([SEOx.adresse('Lampes à poser'), SEOx.adresse('Œuvres d’art lumineuses design premium'), SEOx.adresse('x'), SEOx.adresses([{ cle: 'sansfil' }, { cle: 'lampadaires', slug: 'lampadaires-design' }, { cle: 'bureau' }],
+      [{ cle: 'sansfil', slug: 'Lampes à poser' }, { cle: 'lampadaires', slug: 'autre-chose' }, { cle: 'bureau', mot_cle: 'lampadaires' }]).map((x) => x.cle + '=' + x.slug).join(',')],
+      ['lampes-a-poser', 'oeuvres-d-art-lumineuses', '', 'sansfil=lampes-a-poser,lampadaires=lampadaires-design,bureau=null'], 'Sofia : une adresse en quatre mots sans accent ; celle que la maison a déjà ne change plus ; jamais la clé d\'une autre collection');
     egal([(idxA.match(/class="m-index-ligne"/g) || []).length, /<span class="m-index-mat">Travertin<\/span><span class="m-index-dim">110 × 60 × 32 cm<\/span>/.test(idxA), /<h1 class="m-titre-xxl">Tables<\/h1>/.test(colA), /<title>Tables basses design \| Calme<\/title>/.test(colA), /"@type":"CollectionPage"/.test(colA), /"@type":"BreadcrumbList"/.test(colA), /"@type":"BlogPosting"/.test(artA), /href="\/b\/table-dune\/"/.test(artA)],
       [3, true, true, true, true, true, true, true], 'l\'index range chaque pièce (matière, dimensions, prix) ; une collection a ses balises de Sofia ; un article montre les pièces dont il parle');
     const planA = pageA('sitemap.xml');

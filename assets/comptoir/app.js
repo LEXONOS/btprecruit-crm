@@ -397,6 +397,8 @@
     const consignes = '<details class="assort-recomposer"><summary class="petit">Les consignes de la maison</summary><form data-form="maison-consignes" class="formulaire" novalidate>' +
       '<label class="champ"><span>Le secteur</span><input name="secteur" type="text" maxlength="80" value="' + esc(m.secteur || '') + '" required></label>' +
       '<label class="champ"><span>Consignes</span><textarea name="notes" rows="5" maxlength="900">' + esc(m.notes || '') + '</textarea></label>' +
+      // (le nom de chaque collection qui a encore une pièce : celui que le site montre et que toute l'équipe lit)
+      ((m.collections || []).length ? '<fieldset class="champ"><legend>Le nom des collections</legend>' + m.collections.map((x) => '<label class="champ"><span>' + esc('Collection de ' + x.pieces + ' pièce' + (x.pieces > 1 ? 's' : '')) + '</span><input name="col-' + esc(x.cle) + '" data-cle="' + esc(x.cle) + '" type="text" maxlength="40" value="' + esc(x.nom || '') + '"></label>').join('') + '</fieldset>' : '') +
       '<div class="video-actions"><button class="btn" type="submit">Enregistrer les consignes</button></div><p class="petit doux">L\'équipe les lit avant chaque mission. Pour réécrire ce qui est déjà fait, « Refaire » la mission (la stratégie SEO refait aussi l\'accueil et le journal).</p></form></details>';
     const photos = ps.filter((p) => p.studio_possible);
     return '<div class="maison-panneau"><div class="maison-intro"><p class="surtitre">Les produits de la maison</p><h2>' + esc((b.marque || {}).nom || b.nom) + '</h2>' +
@@ -2471,7 +2473,8 @@
       const secteur = f.secteur.value.trim();
       if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); f.secteur.focus(); return; }
       const bt = $('button[type="submit"]', f); if (bt) bt.disabled = true;
-      try { const r = await agir('maison_consignes', { id: S.b.id, secteur, notes: f.notes.value.trim() }); S.sale = false; S.b = null; appliquer(r.boutique, true); toast('Consignes enregistrées : l\'équipe les lit à sa prochaine mission', 'ok'); }
+      const collections = Array.from(f.querySelectorAll('input[data-cle]')).map((i) => ({ cle: i.getAttribute('data-cle'), nom: i.value.trim() })).filter((x) => x.nom.length >= 2);
+      try { const r = await agir('maison_consignes', { id: S.b.id, secteur, notes: f.notes.value.trim(), collections }); S.sale = false; S.b = null; appliquer(r.boutique, true); toast('Consignes enregistrées : l\'équipe les lit à sa prochaine mission', 'ok'); }
       catch (x) { toast(x.message, 'ko'); if (bt) bt.disabled = false; }
       return;
     }
