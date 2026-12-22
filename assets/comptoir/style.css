@@ -1609,6 +1609,9 @@ input:not([type=checkbox]):not([type=radio]):not([type=color]):not([type=file]),
 .assort-potentiel { display: block; height: 5px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 .assort-potentiel i { display: block; height: 100%; border-radius: inherit; background: var(--accent); }
 .assort-ecartes summary { cursor: pointer; }
+.assort-recomposer { margin-top: 8px; padding-top: 12px; border-top: 1px solid var(--ligne, rgba(0,0,0,.08)); }
+.assort-recomposer summary { cursor: pointer; }
+.assort-recomposer form { margin-top: 12px; }
 .barre-valider { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 14px; padding: 12px 0; background: linear-gradient(to top, var(--fond) 70%, transparent); }
 .maison-produits { display: grid; gap: 8px; }
 .maison-produit { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px; border: 1px solid var(--ligne); border-radius: 12px; background: var(--surface); color: inherit; text-decoration: none; }

@@ -513,7 +513,8 @@ CJ.forcer(async (url, o) => {
     const q = Object.fromEntries(u.searchParams);
     CJX.listes.push(q);
     const min = Number(q.startSellPrice) || 0, max = Number(q.endSellPrice) || Infinity, mots = String(q.keyWord || '').toLowerCase().split(' ');
-    const tous = CJX.maison.filter((x) => mots.filter(Boolean).every((w) => x.nameEn.toLowerCase().indexOf(w) >= 0)).filter((x) => { const pr = Number(String(x.nowPrice || x.sellPrice).split('-')[0]); return pr >= min && pr <= max; });
+    const tous = CJX.maison.filter((x) => mots.filter(Boolean).every((w) => x.nameEn.toLowerCase().indexOf(w) >= 0)).filter((x) => { const pr = Number(String(x.nowPrice || x.sellPrice).split('-')[0]); return pr >= min && pr <= max; })
+      .filter((x) => !q.categoryId || x.categoryId === q.categoryId);
     return ok({ pageSize: Number(q.size), pageNumber: Number(q.page), totalRecords: tous.length, totalPages: 1, content: [{ productList: tous, relatedCategoryList: [], keyWord: q.keyWord || '' }] });
   }
   if (p === '/product/listV2' && CJX.catalogue) {
@@ -5579,9 +5580,15 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, mx.source.secteur, mx.source.gamme, mx.nom, mx.chaine.assortiment.etat, mx.chaine.assortiment.erreur, mx.statut], [200, 'cheminées et poêles d\'intérieur', 'classique', 'cheminées et poêles d\'intérieur', 'attente', null, 'fabrication'],
       'le secteur et la gamme corrigés, Nils repart de l\'assortiment');
     egal((await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'x' })).code, 400, 'un secteur trop court est refusé');
-    await db.update('hq_boutiques', { dossier: { assortiment: { produits: [{ pid: 'P1' }] } } }, { eq: { id: cree.boutique.id } });
+    // un assortiment proposé mais pas validé se recompose : secteur, gamme et consignes changent, la proposition est remplacée
+    await db.update('hq_boutiques', { dossier: { assortiment: { produits: [{ pid: 'P1' }], candidats: 47, le: '2026-12-22T10:46:00Z' } } }, { eq: { id: cree.boutique.id } });
+    r = await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'luminaires sans travaux', gamme: 'classique', notes: 'Rien à raccorder au mur.' });
+    const my = await db.one('hq_boutiques', { eq: { id: cree.boutique.id } });
+    egal([r.code, !!my.dossier.assortiment, my.dossier.assortiment_precedent.produits, my.source.secteur, my.source.notes, my.chaine.assortiment.etat, r.d.boutique.maison.notes],
+      [200, false, 1, 'luminaires sans travaux', 'Rien à raccorder au mur.', 'attente', 'Rien à raccorder au mur.'], 'un assortiment proposé se recompose (secteur, gamme, consignes) : Nils repart, la proposition est remplacée');
+    await db.update('hq_boutiques', { dossier: { assortiment: { produits: [{ pid: 'P1' }], valide_le: '2026-12-22T11:00:00Z' } } }, { eq: { id: cree.boutique.id } });
     r = await api('POST', { op: 'maison_regler', id: cree.boutique.id, secteur: 'luminaires' });
-    egal([r.code, /déjà proposé/.test(r.d.erreur)], [400, true], 'une fois l\'assortiment proposé, une autre maison pour un autre secteur');
+    egal([r.code, /déjà validé/.test(r.d.erreur)], [400, true], 'une fois l\'assortiment validé, une autre maison pour un autre secteur');
     await db.remove('hq_boutiques', { eq: { id: cree.boutique.id } });
   }
   {
@@ -6094,6 +6101,20 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const cand = await NI.candidats(db, cL, md0, [{ cle: 'assises', nom: 'Assises', requete_en: 'lounge', encombrant: true }]);
     egal([CJX.listes.map((q) => q.countryCode || '-').join(','), cand.map((x) => x.pid).join(','), cand[0] && cand[0].europe, (cand.exclus[0] || {}).pid, cand[0] && cand[0].eco.hors_ue],
       ['FR,DE,-', 'PD001', 'FR', 'PD002', false], 'un fauteuil se cherche d\'abord en stock en France et en Allemagne (port d\'Europe), la réplique d\'un Eames est écartée avant Claude');
+
+    // une famille cherchée dans son rayon, par pertinence, et seulement l'objet de la famille : le chargeur qui partage le
+    // mot « cordless » n'est pas lu (maison de luminaires, 22 déc.) ; un lampadaire plus cher que la gamme se cherche jusqu'au double
+    CJX.maison = [{ id: 'PL001', nameEn: 'Cordless Table Lamp Aluminium', sku: 'L1', bigImage: 'https://cf.cjdropshipping.com/l/l1.jpg', sellPrice: '18.00', listedNum: 900, warehouseInventoryNum: 400, categoryId: 'CAT-LAMP' },
+      { id: 'PL002', nameEn: 'Cordless Fast Charger 65W Rechargeable', sku: 'L2', bigImage: 'https://cf.cjdropshipping.com/l/l2.jpg', sellPrice: '9.00', listedNum: 9000, warehouseInventoryNum: 9000 },
+      { id: 'PL003', nameEn: 'Cordless Floor Lamps Arc Minimal', sku: 'L3', bigImage: 'https://cf.cjdropshipping.com/l/l3.jpg', sellPrice: '52.00', listedNum: 120, warehouseInventoryNum: 80, categoryId: 'CAT-LAMP' },
+      { id: 'PL004', nameEn: 'Cordless Lampshade Fabric', sku: 'L4', bigImage: 'https://cf.cjdropshipping.com/l/l4.jpg', sellPrice: '12.00', listedNum: 50, warehouseInventoryNum: 50 }];
+    CJX.listes = [];
+    const fam = { cle: 'lampes', nom: 'Lampes sans fil', requete_en: 'cordless', noms: NI.nomsDe(['Lamps', 'light']), rayon: NI.rayonDe([{ id: 'CAT-LAMP', nom: 'Table Lamps (Indoor Lighting)', feuille: 'Table Lamps' }], 'table lamps'), plus_cher: true };
+    const candL = await NI.candidats(db, cL, Object.assign({}, md0, { source: Object.assign({}, md0.source, { gamme: 'classique' }) }), [fam]);
+    egal([candL.map((x) => x.pid).join(','), CJX.listes.map((q) => (q.categoryId || '-') + ':' + q.orderBy + ':' + q.size + ':' + q.endSellPrice).join(','), fam.noms.join(','), fam.rayon.id],
+      ['PL001,PL003', 'CAT-LAMP:0:40:70,-:0:40:70', 'lamp,light', 'CAT-LAMP'], 'dans le rayon puis partout (trop peu dans le rayon), par pertinence, quarante fiches lues ; le chargeur et l\'abat-jour ne sont pas l\'objet : écartés avant Claude');
+    egal([NI.deLaFamille({ noms: ['sconce'] }, 'Wall Sconces Plug In'), NI.deLaFamille({ noms: ['lamp'] }, 'Lampshade'), NI.deLaFamille({}, 'Tout passe'), NI.rayonDe([{ id: 'A', nom: 'Lighting (Moto)', feuille: 'Lighting' }, { id: 'B', nom: 'Lighting (Auto)', feuille: 'Lighting' }], 'lighting')],
+      [true, false, true, null], 'le pluriel compte, un mot plus long non ; un nom de rayon ambigu ne choisit rien');
     CJX.maison = null;
     // c) Salomé : une direction imposée garde ses polices, quoi qu'elle propose ; elle choisit l'accent
     const MAx = require('../lib/comptoir/equipe/marque');
