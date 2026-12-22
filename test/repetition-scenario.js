@@ -57,6 +57,8 @@ module.exports = async function (o) {
       await aller('#/b/' + maisonVideos.id);
       if (await page.$('nav.onglets [data-onglet="videos"]')) { await page.click('nav.onglets [data-onglet="videos"]'); await attendre(800); await panneauEntier('maison-videos'); }
       else journal.push('maison-videos : pas d\'onglet Vidéos');
+      if (await page.$('nav.onglets [data-onglet="reseaux"]')) { await page.click('nav.onglets [data-onglet="reseaux"]'); await attendre(800); await panneauEntier('maison-reseaux'); }
+      else journal.push('maison-videos : pas d\'onglet Réseaux');
     });
   }
   // les commandes et leur tiroir (le paiement, le fournisseur, la réclamation, le remboursement) : une avec réclamation,

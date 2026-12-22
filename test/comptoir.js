@@ -6328,7 +6328,52 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     rv = await porteUsine('POST', { op: 'pub_fini', boutique: mV.id, jeton: cmdV.jeton, pubs: [{ n: 1, ok: true, chemins: rv.d.chemins, duree: 14.2, taille: 2700000 }] });
     const tfV = (await db.one('hq_boutiques', { eq: { id: mV.id } })).videos.tournage;
     egal([rv.code, tfV.etat, tfV.pubs[1].video, tfV.reserve === tfV.depense], [200, 'pret', 'b/' + mV.id + '/videos/' + cmdV.jeton.slice(0, 8) + '-1-video.mp4', true], 'la vidéo de la maison rangée dans son espace, la réservation soldée');
+    // e) Yann publie les vidéos de la maison : les prix qu'il peut écrire sont ceux des pièces et de l'ensemble montré
+    const RXx = require('../lib/comptoir/equipe/reseaux'), mVx = await db.one('hq_boutiques', { eq: { id: mV.id } });
+    egal([['69000', '42000', '44990', '113990'].every((c) => RXx.prixVrais(mVx).has(Number(c))), RXx.prixPermis(mVx).indexOf('1\u00a0139,90\u00a0€') >= 0, RXx.prixPermis(mVx).indexOf('690\u00a0€') >= 0], [true, true, true],
+      'les prix vrais d\'une maison : chaque pièce montrée, l\'ensemble de la composition');
+    const nY = CLAUDE.appels.length;
+    await RXx.ecrire(db, cV, mVx).catch(() => null);
+    const apY = CLAUDE.appels.slice(nY).find((x) => x.outil === 'legendes_reseaux') || {};
+    egal([/Les seuls prix que tu peux écrire sont ceux des pièces et des ensembles montrés : 420\u00a0€, 449,90\u00a0€, 690\u00a0€, 1\u00a0139,90\u00a0€/.test(apY.system || ''), /"maison":true/.test(apY.prompt || '')], [true, true], 'Yann écrit les textes de la maison avec ses vrais prix et son assortiment');
+    const vraisV = RXx.prixVrais(mVx);
+    egal([RXx.texteSur('Le salon complet : 1 139,90 €. Une table à 690 €.', 200, vraisV), RXx.texteSur('Le salon à 1 199 €. La table.', 200, vraisV)], ['Le salon complet : 1 139,90 €. Une table à 690 €.', 'La table.'],
+      'un prix à milliers se lit en entier : le vrai reste, le faux tombe');
     await api('POST', { op: 'archiver', id: mV.id }).catch(() => null);
+  }
+
+  {
+    // ── 22. IndexNow : la clé posée à la racine, les pages qui ont changé chez une boutique qui vend annoncées à Bing ;
+    // une boutique fermée ne s'annonce pas
+    const IDXx = require('../lib/comptoir/indexnow'), envois = [];
+    IDXx._fetch = async (u, o) => { envois.push({ u, corps: JSON.parse(o.body) }); return { status: 202 }; };
+    const lumoI = await db.one('hq_boutiques', { eq: { slug: 'lumo', createur_id: louis.id } });
+    const reglagesAvant = lumoI.reglages, statutAvant = lumoI.statut;
+    await db.update('hq_boutiques', { statut: 'en_ligne', reglages: Object.assign({}, lumoI.reglages || {}, { ventes: true }) }, { eq: { id: lumoI.id } });
+    await PUB.suivre(db).catch(() => null);
+    await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
+    await PUB.publier(db, { raison: 'essai IndexNow, la base' });
+    await PUB.suivre(db);
+    const n0 = envois.length, etI = await PUB.lireEtat(db);
+    const depI = VC.deploiements.filter((x) => x.projet === 'prj_boutiques').slice(-1)[0], fCle = depI.files.find((x) => x.file === etI.indexnow + '.txt');
+    egal([IDXx.cleValide(etI.indexnow), !!fCle, fCle ? VC.fichiers.get(fCle.sha).toString('utf8') : null], [true, true, etI.indexnow], 'la clé IndexNow, gardée d\'une publication à l\'autre, posée à la racine de l\'adresse des boutiques');
+    // l'accroche de Lumo change : sa page se republie et seule elle est annoncée
+    await db.update('hq_boutiques', { contenu: Object.assign({}, lumoI.contenu || {}, { accroche: 'Une lumière chaude, posée sur la page : la vôtre seulement.' }), version: (Number(lumoI.version) || 1) + 1 }, { eq: { id: lumoI.id } });
+    await PUB.publier(db, { raison: 'essai IndexNow, une accroche' });
+    await PUB.suivre(db);
+    const nouveaux = envois.slice(n0), c1 = (nouveaux[0] || {}).corps || {};
+    egal([nouveaux.length, (nouveaux[0] || {}).u, c1.host, c1.key === etI.indexnow, c1.keyLocation, (c1.urlList || []).indexOf('https://comptoir-boutiques.vercel.app/b/lumo/') >= 0, (c1.urlList || []).every((u) => /^https:\/\/comptoir-boutiques\.vercel\.app\/b\/lumo\//.test(u))],
+      [1, IDXx.POINT, 'comptoir-boutiques.vercel.app', true, 'https://comptoir-boutiques.vercel.app/' + etI.indexnow + '.txt', true, true], 'une page qui a changé chez une boutique qui vend : annoncée à Bing, et seulement elle');
+    // fermée : rien n'est annoncé, même si la page change
+    await db.update('hq_boutiques', { reglages: Object.assign({}, lumoI.reglages || {}, { ventes: false }), contenu: Object.assign({}, lumoI.contenu || {}, { accroche: 'Une troisième accroche.' }) }, { eq: { id: lumoI.id } });
+    const n1 = envois.length;
+    await PUB.publier(db, { raison: 'essai IndexNow, fermée' });
+    await PUB.suivre(db);
+    egal(envois.length - n1, 0, 'une boutique fermée ne s\'annonce pas');
+    egal([IDXx.pagesChangees([{ file: 'b/x/index.html', sha: '1' }], [{ file: 'b/x/index.html', sha: '1' }, { file: 'b/x/cgv/index.html', sha: '2' }, { file: 'b/x/img/a.png', sha: '3' }]), IDXx.adresseDe('calme.design', 'index.html'), IDXx.adresseDe('calme.design', 'pieces/index.html')],
+      [['b/x/cgv/index.html'], 'https://calme.design/', 'https://calme.design/pieces/'], 'les pages changées et leurs adresses');
+    await db.update('hq_boutiques', { reglages: reglagesAvant, statut: statutAvant, contenu: lumoI.contenu }, { eq: { id: lumoI.id } });
+    IDXx._fetch = null;
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');

@@ -812,7 +812,7 @@
 
   /* ── les onglets d'édition ── */
   const ONGLETS = [['dossier', 'Dossier'], ['marque', 'Marque'], ['textes', 'Textes'], ['produit', 'Offre'], ['design', 'Design'], ['photos', 'Photos'], ['studio3d', 'Studio 3D'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['fournisseur', 'Fournisseur'], ['commandes', 'Commandes'], ['avis', 'Avis']];
-  const ONGLETS_MAISON = [['maison', 'Produits'], ['dossier', 'Dossier'], ['marque', 'Marque'], ['design', 'Design'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reglages', 'Vente'], ['commandes', 'Commandes'], ['avis', 'Avis']];
+  const ONGLETS_MAISON = [['maison', 'Produits'], ['dossier', 'Dossier'], ['marque', 'Marque'], ['design', 'Design'], ['pub', 'Pub et SEO'], ['videos', 'Vidéos'], ['reseaux', 'Réseaux'], ['reglages', 'Vente'], ['commandes', 'Commandes'], ['avis', 'Avis']];
   function onglets(b) { return b && b.genre === 'maison' ? ONGLETS_MAISON : b && b.maison_id ? ONGLETS.filter(([id]) => id !== 'marque' && id !== 'design') : ONGLETS; }
   function majOnglets() {
     const z = $('.onglets');
