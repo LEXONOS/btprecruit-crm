@@ -165,6 +165,8 @@ async function vue(db, c, b) {
     reprise: vides.length ? { missions: vides, devis: CH.devisReprise(c, vides) } : null, concept_devis: CH.devisReprise(c, ['concept']),
     // les photos gardées que Nils n'a jamais regardées (elles peuvent porter du texte), et ce que les relire coûte
     photos_non_vues: (function () { const n = K.photosNonVues(b).length; return n ? { n, devis: CH.devisPhotos(c, n) } : null; })(),
+    // les photos du fournisseur ratées à la lecture de la fiche, et ce que les faire regarder par Nils coûtera
+    photos_reprise: (function () { const s = b.source || {}, n = Number(s.photos_ratees) || 0; return n && ((s.cj || {}).pid || s.lien) ? { n, devis: CH.devisPhotos(c, n) } : null; })(),
     import: (b.source || {}).import ? TF.diffDe(b) : null,
     tiktok_shop: TT.etat(b, vendeur),
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
@@ -1389,6 +1391,11 @@ async function action(req, res, db, e) {
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
   }
   // Nils regarde les photos gardées que personne n'a regardées : celles qui portent du texte quittent la page
+  // les photos du fournisseur qui n'ont pas pu être importées : reprises, puis regardées par Nils
+  if (op === 'photos_reprendre') {
+    try { const r = await CH.reprendrePhotos(db, c, b); return json(res, 200, { ok: true, ajoutees: r.ajoutees, ratees: r.ratees, vues: r.vues, texte: r.texte, boutique: await vue(db, c, r.b) }); }
+    catch (x) { return json(res, x && x.bloque ? 409 : 502, { erreur: court(x && x.message, 300) }); }
+  }
   if (op === 'photos_relire') {
     if (!K.photosNonVues(b).length) return json(res, 200, { ok: true, vues: 0, boutique: await vue(db, c, b) });
     try { const r = await CH.relirePhotos(db, c, b); return json(res, 200, { ok: true, vues: r.vues, texte: r.texte, boutique: await vue(db, c, r.b) }); }
