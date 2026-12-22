@@ -6205,6 +6205,14 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const accB = (VT.rendre(mA, ctxB).find((f) => f.chemin === 'index.html') || {}).contenu || '';
     egal([/class="m-ouverture-image[^"]*cadree/.test(accB), /<a class="m-carte" data-forme="centre"/.test(accB), /<a class="m-carte" data-forme="plein"/.test(accB), VMx.assezGrande({ largeur: 1000 }), VMx.assezGrande({ largeur: 1000, studio: { place: 'large' } }), VMx.assezGrande({ largeur: 2000 })],
       [true, true, false, false, true, true], 'une petite photo n\'est jamais étirée sur tout l\'écran : ouverture cadrée, pièce seule centrée');
+    // une grande photo carrée (un lampadaire de 1 920 pixels) est cadrée aussi : en pleine largeur elle perdait la tête de
+    // la pièce ; une photo en paysage, elle, remplit l'ouverture
+    const accDe = (img) => { const psX = [Object.assign({}, psA[0], { images: [img] })]; const cX = PUB.contexteMaison(PUB.contexteLive(mA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psX); cX.contexteDe = ctxA.contexteDe; return (VT.rendre(mA, cX).find((f) => f.chemin === 'index.html') || {}).contenu || ''; };
+    const accCarre = accDe(ph('v8', null, 1920, 1920)), accLarge = accDe(ph('v7', null, 2400, 1500));
+    egal([/class="m-ouverture-image[^"]*cadree/.test(accCarre), /data-forme="centre"/.test(accCarre), /class="m-ouverture-image[^"]*cadree/.test(accLarge), /<a class="m-carte" data-forme="plein"/.test(accLarge), VMx.pleineLargeur({ largeur: 1920, hauteur: 1920 }), VMx.pleineLargeur({ largeur: 2400, hauteur: 1500 })],
+      [true, true, false, true, false, true], 'une grande photo carrée est cadrée (la pièce entière) ; une photo en paysage remplit la pleine largeur');
+    egal(['Allumo, la lampe de table en bois', 'Allumo : le lampadaire', 'Table Dune', 'Allumo'].map((t) => VMx.nomDe({ contenu: { titre_produit: t }, marque: { nom: 'Allumo' } })),
+      ['Lampe de table en bois', 'Lampadaire', 'Table Dune', 'Allumo'], 'dans les listes de la maison, une pièce se nomme sans la marque devant');
     // l'adresse d'une collection : celle que Sofia a choisie et que la maison garde ; l'ancienne (sa clé) y renvoie
     const mAd = Object.assign({}, mA, { dossier: Object.assign({}, mA.dossier, { assortiment: Object.assign({}, mA.dossier.assortiment, { collections: [{ cle: 'tables', nom: 'Tables', slug: 'tables-basses-design' }, { cle: 'assises', nom: 'Assises', slug: 'Pas Une Adresse!' }] }) }) });
     const ctxAd = PUB.contexteMaison(PUB.contexteLive(mAd, 'comptoir-boutiques.vercel.app', vendA, null), mAd, psA);
