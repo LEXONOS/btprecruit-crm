@@ -882,6 +882,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     vrai(contraste(p.sur_btn, p.btn) >= 4.5, id + ' ' + accent + ' : bouton lisible (' + contraste(p.sur_btn, p.btn).toFixed(2) + ')');
     vrai(contraste(p.accent_texte, p.fond) >= 4.5, id + ' ' + accent + ' : accent en texte lisible');
   }));
+  egal([K.slugDe('Comment choisir un lampadaire pour un petit salon'), K.slugDe('Éclairer une pièce sans plafonnier : le lampadaire qui fait le travail', 60), K.slugDe('Antidisestablishmentarianismantidisestablishment')],
+    ['comment-choisir-un-lampadaire', 'eclairer-une-piece-sans-plafonnier-le-lampadaire-qui-fait', 'antidisestablishmentarianismantidisestab'], 'une adresse se coupe entre deux mots, sans petit mot pendu à la fin (un mot trop long seul est coupé)');
   egal([K.slugDe('Élan & Cie'), K.prefixeCommande('Lumo'), K.prefixeCommande('Ô'), P.suffixeReleve('Maison Lumière Paris')], ['elan-cie', 'LUM', 'OBT', 'MAISON'], 'adresse, préfixe de commande, nom sur le relevé');
   // l'économie : calculée par le code, jamais par l'IA
   const u1 = E.uniteDeVente({ prix: 29.9, achat: 6.4, port: 3.5, hors_ue: true });
@@ -6298,7 +6300,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const jn = await SEOx.journalMaison(db, cL, Object.assign({}, mS, { dossier: Object.assign({}, mS.dossier, { mots_cles: st.dossier }) }));
     CLAUDE.suite = null;
     egal([st.dossier.principal.mot_cle, st.dossier.collections.map((x) => x.cle).join(','), st.dossier.guides[0].pieces.join(','), jn.guides[0].slug, jn.guides[0].pieces.join(','), K.rendue(Object.assign({}, mS, { guides: jn.guides }), 'journal')],
-      ['mobilier design', 'tables', 'K1', 'choisir-une-table-basse', 'K1', true], 'Sofia balise chaque collection (pas une collection inventée), Jeanne écrit le journal relié aux vraies pièces');
+      ['mobilier design', 'tables', 'K1', 'choisir-table-basse', 'K1', true], 'Sofia balise chaque collection (pas une collection inventée), Jeanne écrit le journal relié aux vraies pièces');
     // une pièce archivée n'est plus de la maison ; les consignes de Louis passent dans les deux prompts
     const nAp = CLAUDE.appels.length;
     const mS2 = Object.assign({}, mS, { source: Object.assign({}, mS.source || {}, { notes: 'Aucune applique : ne parle pas d\'appliques.' }), dossier: { assortiment: { collections: [{ cle: 'tables', nom: 'Tables' }, { cle: 'appliques', nom: 'Appliques' }], produits: [{ pid: 'K1', nom_fr: 'Table Dune', collection: 'tables' }, { pid: 'K2', nom_fr: 'Applique', collection: 'appliques' }], retenus: ['K1', 'K2'] } } });
