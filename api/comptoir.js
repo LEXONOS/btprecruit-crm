@@ -738,6 +738,13 @@ async function action(req, res, db, e) {
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
     return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
   }
+  if (op === 'maison_consignes') {
+    const m = await maBoutique(db, c, e.id);
+    if (!m) return json(res, 404, { erreur: 'boutique introuvable' });
+    const r = await MS.consignes(db, m, e);
+    if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
+  }
   if (op === 'maison_valider') {
     let m = await maBoutique(db, c, e.id);
     if (!m || !K.estMaison(m)) return json(res, 404, { erreur: 'maison introuvable' });
