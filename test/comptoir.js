@@ -5796,6 +5796,12 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await M3x.verifier(db, cL, await db.one('hq_boutiques', { eq: { id: lum.id } })).catch((e) => ({ erreur: e.message }));
     CLAUDE.infidele = false; CLAUDE.reparable = null;
     egal([((await db.one('hq_boutiques', { eq: { id: lum.id } })).modele3d || {}).etat], ['a_retoucher'], 'dans la chaîne, la retouche part seule (le prix du studio 3D la compte)');
+    // fal à sec au moment de repeindre : le modèle reste écarté, la pièce n'est pas bloquée (elle garde ses vraies photos)
+    FALX.sansCredit = true;
+    r = await api('POST', { op: 'modele3d_avancer', id: lum.id });
+    FALX.sansCredit = false;
+    const mR = ((await db.one('hq_boutiques', { eq: { id: lum.id } })).modele3d || {});
+    egal([r.code, mR.etat, /plus de crédit/.test(mR.erreur || ''), M3x.retouchable(mR)], [200, 'rejete', true, null], 'fal sans crédit au moment de repeindre : le modèle reste écarté, la pièce continue, la retouche se relance une fois fal réglé');
     await db.update('hq_boutiques', sauve, { eq: { id: lum.id } });
   }
   {
