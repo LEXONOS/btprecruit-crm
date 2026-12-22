@@ -381,7 +381,13 @@
         '<div class="assort-grille">' + cartes + '</div>' +
         ((a.ensembles || []).length ? '<div class="assort-compos"><p class="surtitre">Les compositions de Nils</p><ul class="liste-simple">' + a.ensembles.map((x) => '<li><strong>' + esc(x.nom) + '</strong> <span class="doux petit">' + esc((x.pids || []).map((pid) => { const p = a.produits.find((y) => y.pid === pid); return p ? (p.nom_fr || p.nom) : null; }).filter(Boolean).join(', ')) + '</span>' + (x.idee ? '<br><span class="petit">' + esc(x.idee) + '</span>' : '') + '</li>').join('') + '</ul><p class="petit doux">Le site les montre comme des intérieurs complets : la scène, les pièces, le prix de l\'ensemble.</p></div>' : '') +
         ((a.ecartes || []).length ? '<details class="assort-ecartes"><summary class="petit">' + a.ecartes.length + ' produit' + (a.ecartes.length > 1 ? 's' : '') + ' écarté' + (a.ecartes.length > 1 ? 's' : '') + ' par Nils</summary><ul class="liste-simple">' + a.ecartes.map((x) => '<li><strong>' + esc(x.nom) + '</strong> <span class="doux petit">' + esc(x.raison) + '</span></li>').join('') + '</ul></details>' : '') +
-        '<div class="barre-valider"><span class="doux" data-assort-compte></span><button type="button" class="btn noir" data-action="maison-valider">Valider l\'assortiment</button></div></div>';
+        '<div class="barre-valider"><span class="doux" data-assort-compte></span><button type="button" class="btn noir" data-action="maison-valider">Valider l\'assortiment</button></div>' +
+        // (un assortiment trop maigre ou à côté : Nils recompose avec un autre secteur, une autre gamme, d'autres consignes)
+        '<details class="assort-recomposer"><summary class="petit">Recomposer l\'assortiment</summary>' +
+        '<form data-form="maison-regler" data-recomposer="1" class="formulaire" novalidate><label class="champ"><span>Le secteur</span><input name="secteur" type="text" maxlength="80" value="' + esc(m.secteur || b.nom || '') + '" required></label>' +
+        '<fieldset class="champ gammes-choix"><legend>La gamme</legend><div class="segment">' + [['petit', 'Petit prix'], ['classique', 'Classique'], ['premium', 'Premium'], ['prestige', 'Très haut de gamme']].map(([v, n]) => '<label><input type="radio" name="gamme" value="' + v + '"' + (v === (m.gamme || 'classique') ? ' checked' : '') + '><span>' + n + '</span></label>').join('') + '</div></fieldset>' +
+        '<label class="champ"><span>Consignes</span><textarea name="notes" rows="4" maxlength="900">' + esc(m.notes || '') + '</textarea></label>' +
+        '<div class="video-actions"><button class="btn" type="submit">Recomposer (quelques centimes)</button></div><p class="petit doux">La proposition actuelle est remplacée. Rien n\'est acheté.</p></form></details></div>';
     }
     const ps = m.produits || [];
     const enFab = ps.filter((p) => p.statut === 'fabrication').length, prets = ps.filter((p) => p.statut === 'prete').length, enLigne = ps.filter((p) => p.statut === 'en_ligne').length;
@@ -2449,8 +2455,9 @@
     if (t === 'maison-regler') {
       const secteur = f.secteur.value.trim(), gamme = (f.querySelector('input[name="gamme"]:checked') || {}).value;
       if (secteur.length < 3) { toast('Donne le secteur de la maison.', 'ko'); f.secteur.focus(); return; }
+      if (f.dataset.recomposer && !(await confirmer('Recomposer l\'assortiment ?', 'Nils cherche de nouveau dans le catalogue de ton fournisseur et propose un autre assortiment, qui remplace celui-ci. Quelques centimes sur ta clé Claude. Rien n\'est acheté.', 'Recomposer'))) return;
       const bt = $('button[type="submit"]', f); if (bt) bt.disabled = true;
-      try { const r = await agir('maison_regler', { id: S.b.id, secteur, gamme }); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); toast('Nils repart avec « ' + secteur + ' »', 'ok'); }
+      try { const r = await agir('maison_regler', Object.assign({ id: S.b.id, secteur, gamme }, f.notes ? { notes: f.notes.value.trim() } : {})); S.b = null; appliquer(r.boutique, true); demarrerSuivi(); toast('Nils repart avec « ' + secteur + ' »', 'ok'); }
       catch (x) { toast(x.message, 'ko'); if (bt) bt.disabled = false; }
       return;
     }

@@ -176,7 +176,7 @@ async function vue(db, c, b) {
     out.maison = {
       produits: ps.map((p) => K.resume(p, { image_url: liensP[K.resume(p).image] || null, url: p.statut === 'en_ligne' ? PUB.url(pub, p) : null, collection: ((p.source || {}).maison || {}).collection || null, role: ((p.source || {}).maison || {}).role || null, prochaine: K.prochaine(p), studio: (p.studio_photo || {}).etat || null, studio_possible: !PH.demandable(p, c) })),
       photos_devis: Math.min(PH.reglagesDe(c).plafond, PH.devis()),
-      assortiment: (b.dossier || {}).assortiment || null, gamme: (b.source || {}).gamme || 'classique', secteur: (b.source || {}).secteur || '', marque_prete: K.marquePrete(b),
+      assortiment: (b.dossier || {}).assortiment || null, gamme: (b.source || {}).gamme || 'classique', secteur: (b.source || {}).secteur || '', notes: (b.source || {}).notes || '', marque_prete: K.marquePrete(b),
       pieces: MS.piecesVoulues((b.source || {}).pieces), style: (b.source || {}).direction || 'auto',
       // (ce que la fabrication d'un produit coûte en Claude : la fiche, l'offre, le SEO, les textes, l'audit, la relecture)
       devis_produit: CH.devisReprise(c, K.PRODUIT_FAB),
