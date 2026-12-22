@@ -351,6 +351,8 @@ FAL.forcer(async (url, o) => {
     const u = new URL(url);
     if ((o.method || 'GET') === 'POST') {
       const modele = u.pathname.slice(1), corps = JSON.parse(o.body);
+      // le compte fal à sec (vu le 22 déc. 2026) : la file refuse tout, rien n'est facturé
+      if (FALX.sansCredit) return repJson(403, { detail: 'User is locked. Reason: Exhausted balance. Top up your balance at fal.ai/dashboard/billing.' });
       FALX.appels.push({ modele, corps, file: true });
       const k = ++FALX.n, idr = 'req-' + k, base = 'https://queue.fal.run/' + modele.split('/').slice(0, 2).join('/') + '/requests/' + idr;
       FALQ.jobs.set(idr, { modele, corps, vu: 0, k });
@@ -4087,6 +4089,11 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal([b.modele3d.etat, b.modele3d.verdict.note, b.modele3d.verdict.fidele, b.images.filter((i) => i.rendu3d).length, VID.plans3dDe(b), r.d.boutique.modele3d.verdict.ecarts.length], ['rejete', 5, false, 0, [], 1],
     'Claude dit « fidèle » mais note 5 sur 10 : la tour écarte le modèle, rien n\'entre dans la galerie ni dans les pubs');
   vrai(VC.deploiements.length > depsM && !/<figure class="vue vue-3d"/.test(fichierDeploye('b/lumo/index.html')) && !VC.deploiements[VC.deploiements.length - 1].files.some((f) => /\/3d\//.test(f.file)), 'la boutique en ligne est republiée sans l\'ancien modèle 3D');
+  /* 8 quinquies. fal à sec : la 3D n'est pas possible pour l'instant, la boutique ne reste pas bloquée */
+  FALX.sansCredit = true;
+  r = await api('POST', { op: 'modele3d_refaire', id });
+  FALX.sansCredit = false;
+  egal([r.code, r.d.boutique.modele3d.etat, /plus de crédit/.test((await db.one('hq_boutiques', { eq: { id } })).modele3d.raison || '')], [200, 'impossible', true], 'fal sans crédit : pas de 3D pour l\'instant, dit avec sa raison, sans bloquer la boutique');
   {
     // la chaîne refaite après un modèle écarté repart d'un modèle neuf (jamais celui qu'on a écarté)
     const ch = require('../lib/comptoir/chaine');
