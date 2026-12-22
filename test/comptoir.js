@@ -6241,6 +6241,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const pA = K.avecMaison(psA[0], mA), pagesPA = VT.rendre(pA, PUB.contexteMaison(PUB.contexteLive(pA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psA, pA)), htPA = pagesPA[0].contenu;
     egal([/<nav class="m-fil cadre"/.test(htPA), /href="\/b\/calme-essai\/collections\/tables\/">Tables<\/a>/.test(htPA), /Dans la composition/.test(htPA), /De la même collection/.test(htPA), /"@type":"BreadcrumbList"/.test(htPA), /class="m-panier"/.test(htPA)],
       [true, true, true, true, true, true], 'une pièce : son fil d\'Ariane jusqu\'à sa collection, sa composition, ses voisines, l\'en-tête de la maison');
+    // le pied d'une fiche ne liste que les collections qui ont une pièce en ligne (pas une famille retirée, vers une page vide)
+    const mVide = Object.assign({}, mA, { contenu: Object.assign({}, mA.contenu, { collections: mA.contenu.collections.concat([{ cle: 'appliques', nom: 'Appliques retirées', texte: 'x' }]) }) });
+    const pV = K.avecMaison(psA[0], mVide), htV = VT.rendre(pV, PUB.contexteMaison(PUB.contexteLive(pV, 'comptoir-boutiques.vercel.app', vendA, null), mVide, psA, pV))[0].contenu;
+    egal([/Appliques retirées/.test(htV), /collections\/appliques\//.test(htV), /collections\/tables\//.test(htV)], [false, false, true], 'le pied d\'une fiche ne liste que les collections qui ont une pièce en ligne');
     // (sur son domaine : la maison à la racine, ses pièces à leur adresse, son fichier robots avec son plan)
     const adrD = (p) => (K.estMaison(p) ? '/' : '/' + p.slug + '/');
     const kA = { cle: 'sk_test_x', mode: 'test' };
