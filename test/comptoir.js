@@ -326,6 +326,8 @@ function sortieDe(outil, prompt) {
 }
 CL.forcer(async (url, o) => {
   if (/cle-morte/.test(String(o.headers['x-api-key'] || o.headers.authorization || ''))) return repJson(401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+  // l'API refuse toute la demande quand un texte porte une moitié d'émoji (surrogate seul, écrit \udXXX par JSON.stringify)
+  if (/(^|[^\\])(\\\\)*\\ud[89a-f][0-9a-f]{2}/i.test(String(o.body || ''))) { CLAUDE.moities = (CLAUDE.moities || 0) + 1; return repJson(400, { type: 'error', error: { type: 'invalid_request_error', message: 'The request body is not valid JSON: unexpected end of hex escape at line 1 column 3965. A string contains an unpaired surrogate.' } }); }
   if (/\/models/.test(url)) return repJson(200, { data: [] });
   const body = JSON.parse(o.body);
   if (!body.tools) return repJson(200, { content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } });
@@ -6374,6 +6376,16 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       [['b/x/cgv/index.html'], 'https://calme.design/', 'https://calme.design/pieces/'], 'les pages changées et leurs adresses');
     await db.update('hq_boutiques', { reglages: reglagesAvant, statut: statutAvant, contenu: lumoI.contenu }, { eq: { id: lumoI.id } });
     IDXx._fetch = null;
+  }
+
+  // 23. Une moitié d'émoji (légende TikTok coupée, texte venu d'une page) ne fait plus refuser une demande à Claude
+  {
+    const U = require('../lib/util');
+    const moitie = (t) => /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(t);
+    const a = U.court('x'.repeat(58) + '😀😀', 60), b = U.coupe('y'.repeat(59) + '😀😀', 61), c = U.court('ok \uD83D fin', 40);
+    egal([a, moitie(a), moitie(b), c, U.court('Top 😀 du jour', 40)], ['x'.repeat(58) + '…', false, false, 'ok fin', 'Top 😀 du jour'], 'une coupe ne tombe plus au milieu d\'un émoji, et une moitié déjà là est retirée');
+    const brut = CL.corpsJson({ messages: [{ role: 'user', content: [{ type: 'text', text: 'Légende TikTok coupée : top des lampes \uD83D' }, { type: 'text', text: '\uDE00 suite 😀' }] }] });
+    egal([/\\ud[89a-f]/i.test(brut), JSON.parse(brut).messages[0].content.map((x) => x.text), CLAUDE.moities || 0], [false, ['Légende TikTok coupée : top des lampes ', ' suite 😀'], 0], 'une moitié d\'émoji est retirée de la demande avant l\'envoi (Claude ne la refuse plus), et aucune n\'est partie de tous les essais');
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');
