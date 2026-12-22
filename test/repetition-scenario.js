@@ -50,6 +50,15 @@ module.exports = async function (o) {
       for (const id of onglets) { await page.click('nav.onglets [data-onglet="' + id + '"]'); await attendre(600); await panneauEntier('maison-' + id); }
     });
   }
+  // les vidéos d'une maison écrites par Kenza (la maison des essais, archivée après eux) : les plans pris dans ses pièces
+  const maisonVideos = boutiques.find((b) => b.genre === 'maison' && b.videos && b.videos.plan && b.videos.plan.maison && b.createur_id === louis.id);
+  if (maisonVideos) {
+    await etape('maison-videos', async () => {
+      await aller('#/b/' + maisonVideos.id);
+      if (await page.$('nav.onglets [data-onglet="videos"]')) { await page.click('nav.onglets [data-onglet="videos"]'); await attendre(800); await panneauEntier('maison-videos'); }
+      else journal.push('maison-videos : pas d\'onglet Vidéos');
+    });
+  }
   // les commandes et leur tiroir (le paiement, le fournisseur, la réclamation, le remboursement) : une avec réclamation,
   // une payée chez CJ, une remboursée, une avec rétractation, si la base en a
   const tiroirEntier = async (nom) => {

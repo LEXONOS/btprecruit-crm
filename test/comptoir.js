@@ -294,6 +294,14 @@ function sortieDe(outil, prompt) {
       { texte: 'Regarde comme elle se pince sur ton livre.', plan: 'v1' }, { texte: 'Elle éclaire tes pages, pas ton voisin.', plan: 'v2' }, { texte: 'Trois intensités, lumière chaude.', plan: 'p2' }, { texte: 'Le lien est dans la bio.', plan: 'v1' }] }],
     musique: { prompt: 'Warm lo-fi beat, 90 bpm, instrumental' }
   };
+  if (outil === 'videos_maison') {
+    const ps = jsonDe(/Pièces \([^)]*\) : (\[[^\n]*\])/), compos = jsonDe(/Compositions \([^)]*\) : (\[[^\n]*\])/), cols = jsonDe(/Collections : (\[[^\n]*\])/);
+    const banque = [];
+    ps.slice(0, 5).forEach((x) => { if ((x.photos || []).length) banque.push({ id: 'p' + (banque.length + 1), piece: x.piece, source: 'photo', image: 0, mouvement: 'zoom_avant', idee: x.nom + ', la vraie photo' }); if ((x.plans3d || []).length) banque.push({ id: 'p' + (banque.length + 1), piece: x.piece, source: 'plan3d', plan3d: x.plans3d[0].plan3d, idee: x.nom + ' en 3D' }); });
+    const ids = banque.map((y) => y.id), rep = (k) => ({ texte: ['Trois pièces, une seule ligne.', 'Le bois, la pierre, le lin.', 'Chaque pièce a sa place.', 'Livrées chez vous.'][k] , plan: ids[k % ids.length] });
+    const pub = (nom, sujet, cle) => ({ nom, sujet, cle, accroche: 'Un salon en trois pièces', repliques: [0, 1, 2, 3].map(rep), cta: 'Voir la maison', legende: 'Des pièces qui vont ensemble.', hashtags: ['#deco', '#design'], voix: 'Jessica' });
+    return { banque, pubs: [pub('Le salon complet', 'composition', (compos[0] || {}).cle), pub('La collection', 'collection', (cols[0] || {}).cle), pub('La maison', 'maison')], musique: { prompt: 'Soft ambient piano' } };
+  }
   if (outil === 'videos_pub') return {
     banque: [
       { id: 'p1', source: 'plan3d', plan3d: 'tour', idee: 'La lampe tourne sur elle-même' },
@@ -6256,6 +6264,71 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const { JS: JSA } = require('../lib/comptoir/vitrine/client');
     egal([/data-prix>690\u00a0€</.test(htPA), /690,00/.test(htPA), /RONDS\?s\.replace/.test(JSA)], [true, false, true],
       'la page d\'une pièce affiche 690 €, pas 690,00 € ; le programme de la page garde les prix ronds quand on change de lot');
+  }
+
+  {
+    // ── 21. Les vidéos de la maison : Kenza prend ses plans dans plusieurs pièces (leurs vraies photos, leurs plans 3D),
+    // trois vidéos (une composition, une collection, la maison), le prix de l'ensemble sur la carte de fin ; puis la voix,
+    // la musique et l'usine, comme pour un produit
+    const VIx = require('../lib/comptoir/equipe/videos'), cV = await db.one('hq_createurs', { eq: { identifiant: 'louis' } });
+    const imgV = (tag) => { const buf = png(900, 900, tag); const sha = IM.sha1(buf); const ch = 'comptoir/vm/' + sha + '.png'; STOCK.set(ch, buf); return { sha, chemin: ch, largeur: 900, hauteur: 900, taille: buf.length, garde: true, role: 'produit', ordre: 0, vu: true, source: 'fournisseur' }; };
+    const mV = (await db.insert('hq_boutiques', { createur_id: cV.id, genre: 'maison', slug: 'calme-videos', nom: 'Mobilier design', statut: 'en_ligne', etape: 'mise_en_ligne', publie_le: new Date(Date.now() - 3 * 86400000).toISOString(), chaine: {}, source: { secteur: 'Mobilier design', direction: 'architecture' },
+      marque: { nom: 'Calme' }, da: require('../lib/comptoir/directions').composer({ direction: 'architecture', accent: '#2A41C9' }), images: [], reglages: Object.assign({}, K.REGLAGES), guides: [], identite: {}, offre: { livraison: { gratuite: false, prix: 9.9, delai_min: 6, delai_max: 12 } },
+      dossier: { assortiment: { ensembles: [{ cle: 'le-salon', nom: 'Le salon', pids: ['V1', 'V3'] }] }, formats: { compte: '@reference', formats: [{ nom: 'La pièce dans le salon', type: 'mise_en_scene', duree_s: 12 }], jamais: ['leurs phrases'] }, pub_social: { angles: [{ nom: 'Un intérieur complet', accroche: 'Tout le salon' }] } },
+      contenu: { collections: [{ cle: 'tables', nom: 'Tables' }, { cle: 'assises', nom: 'Assises' }], compositions: [{ cle: 'le-salon', nom: 'Le salon', texte: 'Une table et un fauteuil.' }] } }))[0];
+    const pieceV = async (k, slug, nom, col, prix, pid, extra) => (await db.insert('hq_boutiques', Object.assign({ createur_id: cV.id, slug, nom, statut: 'en_ligne', etape: 'mise_en_ligne', maison_id: mV.id, rang: k, chaine: {}, source: { maison: { collection: col }, cj: { pid } },
+      contenu: { titre_produit: nom }, produit: { nom_generique: nom }, offre: { prix }, images: [imgV(slug + 'a'), Object.assign(imgV(slug + 'b'), { ordre: 1 })], reglages: Object.assign({}, K.REGLAGES), dossier: {}, guides: [], identite: {} }, extra || {})))[0];
+    const v1 = await pieceV(1, 'table-dune-v', 'Table Dune', 'tables', 690, 'V1');
+    const v2 = await pieceV(2, 'console-ligne-v', 'Console Ligne', 'tables', 420, 'V2');
+    const v3 = await pieceV(3, 'fauteuil-ourse-v', 'Fauteuil Ourse', 'assises', 449.9, 'V3', { modele3d: { etat: 'pret', fichiers: { plans: { tour: { video: 'b/9/3d/abcd1234-tour-plan.mp4', vignette: 'b/9/3d/abcd1234-tour.jpg' } } } } });
+    // a) une pièce encore en fabrication, une maison en ligne depuis peu : Kenza attend
+    await db.update('hq_boutiques', { statut: 'fabrication' }, { eq: { id: v2.id } });
+    const att = await VIx.planMaison(db, cV, Object.assign({}, mV, { publie_le: new Date().toISOString() }));
+    egal([!!att.attendre, /2 sur 3 prêtes/.test(att.note)], [true, true], 'les pièces n\'ont pas fini leurs photos et leur 3D : Kenza attend (deux jours au plus)');
+    await db.update('hq_boutiques', { statut: 'en_ligne' }, { eq: { id: v2.id } });
+    // b) le plan : des plans de plusieurs pièces, trois vidéos, le prix de l'ensemble
+    const nKV = CLAUDE.appels.length;
+    CLAUDE.suite = [(body, outil) => (outil !== 'videos_maison' ? null : { content: [{ name: outil, input: {
+      banque: [{ id: 'p1', piece: 0, source: 'photo', image: 1, mouvement: 'zoom_avant', idee: 'La table, de près' }, { id: 'p2', piece: 2, source: 'plan3d', plan3d: 'tour', idee: 'Le fauteuil tourne' }, { id: 'p3', piece: 1, source: 'photo', image: 0, idee: 'La console' },
+        { id: 'p4', piece: 9, source: 'photo', image: 0, idee: 'une pièce qui n\'existe pas' }, { id: 'p5', piece: 0, source: 'plan3d', plan3d: 'tour', idee: 'pas de 3D pour la table' }],
+      pubs: [{ nom: 'Le salon complet', sujet: 'composition', cle: 'le-salon', format: 'La pièce dans le salon', accroche: 'Un salon en deux pièces', repliques: [{ texte: 'Une table en travertin', plan: 'p1' }, { texte: 'Un fauteuil en laine bouclée', plan: 'p2' }, { texte: 'Une seule ligne', plan: 'p1' }, { texte: 'Le salon est prêt', plan: 'p2' }], cta: 'Voir le salon', legende: 'Deux pièces qui vont ensemble.', hashtags: ['#deco', 'salon design'], voix: 'Jessica' },
+        { nom: 'Les tables', sujet: 'collection', cle: 'tables', accroche: 'Deux tables, une matière', repliques: [{ texte: 'La table Dune', plan: 'p1' }, { texte: 'La console Ligne', plan: 'p3' }, { texte: 'Des plateaux épais', plan: 'p1' }], cta: 'Voir les tables', legende: 'Les tables.', hashtags: ['#tables'], voix: 'Jessica' },
+        { nom: 'La maison', sujet: 'maison', accroche: 'Trois pièces, une maison', repliques: [{ texte: 'La table', plan: 'p1' }, { texte: 'La console', plan: 'p3' }, { texte: 'Le fauteuil', plan: 'p2' }], cta: 'Voir la maison', legende: 'La maison.', hashtags: ['#design'], voix: 'Jessica' }],
+      musique: { prompt: 'Soft ambient piano' } } }] })];
+    const plV = (await VIx.planMaison(db, cV, mV)).plan;
+    CLAUDE.suite = null;
+    const apV = CLAUDE.appels.slice(nKV).find((x) => x.outil === 'videos_maison') || {};
+    const bq = Object.fromEntries(plV.banque.map((x) => [x.id, x]));
+    egal([plV.maison, plV.banque.map((x) => x.id).join(','), bq.p1.piece, plV.sources[bq.p1.image].chemin === v1.images[1].chemin, bq.p2.plan3d, bq.p2.vignette, bq.p3.image, plV.plans3d, plV.pieces.map((x) => x.nom).join(','), (apV.images || []).length],
+      [true, 'p1,p2,p3', v1.id, true, v3.id + ':tour', 'b/9/3d/abcd1234-tour.jpg', 2, [v3.id + ':tour'], 'Table Dune,Console Ligne,Fauteuil Ourse', 3], 'la banque : chaque plan vient d\'une vraie pièce (une pièce inconnue, une 3D qui n\'existe pas : écartées), les photos mises à plat, la 3D avec sa pièce');
+    egal(plV.pubs.map((x) => [x.sujet, x.cle, x.prix_carte, x.format]), [['composition', 'le-salon', '1\u00a0139,90\u00a0€', 'La pièce dans le salon'], ['collection', 'tables', 'Dès 420\u00a0€', null], ['maison', null, 'Dès 420\u00a0€', null]],
+      'trois vidéos : la composition au prix de l\'ensemble, la collection et la maison « dès » leur pièce la moins chère, le format repris');
+    egal([/La pièce dans le salon/.test(apV.prompt || ''), /jamais leurs phrases/.test(apV.prompt || ''), /Un intérieur complet/.test(apV.prompt || ''), /"le-salon"/.test(apV.prompt || ''), /jamais une fausse cliente/.test(apV.system || '')], [true, true, true, true, true],
+      'Kenza lit les formats étudiés, les angles de Zoé, les compositions, et les règles de vérité');
+    // c) la chaîne : la maison a sa mission vidéos, après le rapport ; la page montre les plans et leurs pièces
+    egal(K.MAISON_APRES.slice(-2), ['rapport', 'videos'], 'la maison : ses vidéos après le rapport (elles attendent les pièces sans bloquer le reste)');
+    await db.update('hq_boutiques', { videos: { plan: plV, auto: false, anciennes: {} } }, { eq: { id: mV.id } });
+    r = await api('GET', { op: 'boutique', id: mV.id });
+    egal([r.code, r.d.boutique.videos.plan.maison, r.d.boutique.videos.plans3d, r.d.boutique.videos.manque, !!r.d.boutique.liens['b/9/3d/abcd1234-tour.jpg'], !!r.d.boutique.liens[bq.p1.vignette], r.d.boutique.videos.devis.total > 0],
+      [200, true, [v3.id + ':tour'], [], true, true, true], 'la page de la maison : le plan, ses plans 3D, les vignettes des pièces signées, le devis de la voix et de la musique');
+    // d) une pièce perd sa 3D : rien ne part ; puis la voix, la musique et l'usine
+    const sauve3 = (await db.one('hq_boutiques', { eq: { id: v3.id } })).modele3d;
+    await db.update('hq_boutiques', { modele3d: { etat: 'refaire' } }, { eq: { id: v3.id } });
+    r = await api('POST', { op: 'videos_tourner', id: mV.id });
+    egal([r.code, /perdu un plan 3D/.test(r.d.erreur || '')], [409, true], 'une pièce a perdu la 3D que les vidéos utilisent : rien n\'est lancé, rien n\'est dépensé');
+    await db.update('hq_boutiques', { modele3d: sauve3 }, { eq: { id: v3.id } });
+    r = await api('POST', { op: 'videos_tourner', id: mV.id });
+    egal([r.code, r.d.boutique.videos.tournage.etat], [200, 'tournage'], 'la préparation de la maison part sur le clic, le devis réservé');
+    for (let k = 0; k < 8; k++) { r = await api('POST', { op: 'videos_avancer', id: mV.id }); if (r.d.boutique.videos.tournage.etat !== 'tournage') break; }
+    egal([r.d.boutique.videos.tournage.etat, GHX.filter((x) => /comptoir-pub\.yml\/dispatches$/.test(x.url)).slice(-1)[0].corps.inputs.boutique], ['montage', String(mV.id)], 'voix et musique prêtes : l\'usine monte les vidéos de la maison');
+    const cmdV = (await porteUsine('GET', { op: 'pub', boutique: String(mV.id) })).d;
+    egal([cmdV.pubs.length, /\/3d\/abcd1234-tour-plan\.mp4$/.test(cmdV.plans.p2.video || ''), cmdV.plans.p1.video, /comptoir\/vm\/[0-9a-f]{40}\.png$/.test(cmdV.plans.p1.image || ''), cmdV.pubs[0].fin.prix, cmdV.pubs[1].fin.prix, cmdV.boutique.nom, /Retours/.test(cmdV.pubs[0].fin.ligne || '')],
+      [3, true, null, true, '1\u00a0139,90\u00a0€', 'Dès 420\u00a0€', 'Calme', true], 'la commande de l\'usine : la 3D lue dans sa pièce, la vraie photo de l\'autre pièce, le prix de l\'ensemble et le « dès » sur la carte de fin');
+    let rv = await porteUsine('POST', { op: 'pub_televerser', boutique: mV.id, jeton: cmdV.jeton, n: 1, fichiers: [{ nom: 'video.mp4', taille: 2700000 }, { nom: 'vignette.jpg', taille: 80000 }] });
+    rv = await porteUsine('POST', { op: 'pub_fini', boutique: mV.id, jeton: cmdV.jeton, pubs: [{ n: 1, ok: true, chemins: rv.d.chemins, duree: 14.2, taille: 2700000 }] });
+    const tfV = (await db.one('hq_boutiques', { eq: { id: mV.id } })).videos.tournage;
+    egal([rv.code, tfV.etat, tfV.pubs[1].video, tfV.reserve === tfV.depense], [200, 'pret', 'b/' + mV.id + '/videos/' + cmdV.jeton.slice(0, 8) + '-1-video.mp4', true], 'la vidéo de la maison rangée dans son espace, la réservation soldée');
+    await api('POST', { op: 'archiver', id: mV.id }).catch(() => null);
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');
