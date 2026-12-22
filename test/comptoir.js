@@ -5626,6 +5626,12 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([r.code, ma.dossier.assortiment.retenus.join(','), ma.dossier.assortiment.retires.map((x) => x.pid).join(','), resumeM.collections.join('|'), resumeM.produits.length, (await MSx.retirerArchivees(db, ma)) === ma],
       [200, 'P1', 'P2', 'Lampes à poser', 1, true], 'une pièce archivée sort de la sélection de sa maison (et sa collection vide du résumé que lit l\'équipe) ; une seconde passe ne change rien');
     egal((await api('GET', { op: 'boutique', id: cree.boutique.id })).d.boutique.maison.collections.map((x) => x.cle + ':' + x.nom + ':' + x.pieces).join('|'), 'sansfil:Lampes à poser:1', 'les consignes proposent de renommer les collections qui ont encore une pièce, sous leur nom public');
+    // une pièce rangée dans la mauvaise famille change de collection (sa fiche et la sélection de la maison suivent) ; une
+    // collection inconnue ou une pièce archivée ne bougent pas
+    r = await api('POST', { op: 'maison_consignes', id: cree.boutique.id, secteur: 'lampadaires et lampes à poser', pieces: [{ id: e1.id, collection: 'lampadaires' }, { id: e2.id, collection: 'sansfil' }, { id: e1.id, collection: 'inconnue' }] });
+    const mp = await db.one('hq_boutiques', { eq: { id: cree.boutique.id } }), e1b = await db.one('hq_boutiques', { eq: { id: e1.id } }), e2b = await db.one('hq_boutiques', { eq: { id: e2.id } });
+    egal([r.code, e1b.source.maison.collection, mp.dossier.assortiment.produits.map((x) => x.pid + ':' + x.collection).join(','), e2b.source.maison.collection, mp.dossier.assortiment.collections.map((x) => x.nom).join('|')],
+      [200, 'lampadaires', 'P1:lampadaires,P2:lampadaires', 'lampadaires', 'Lampes à poser|Lampadaires'], 'une pièce change de collection depuis les consignes ; la sélection suit ; une pièce archivée ou une collection inconnue ne bougent pas');
     // le bouton Refaire d'une mission de maison (le journal de Jeanne) : la maison le refait, un produit n'en a pas
     r = await api('POST', { op: 'refaire', id: cree.boutique.id, etape: 'journal' });
     const rj = await api('POST', { op: 'refaire', id: e1.id, etape: 'journal' });
@@ -6235,6 +6241,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const pA = K.avecMaison(psA[0], mA), pagesPA = VT.rendre(pA, PUB.contexteMaison(PUB.contexteLive(pA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psA, pA)), htPA = pagesPA[0].contenu;
     egal([/<nav class="m-fil cadre"/.test(htPA), /href="\/b\/calme-essai\/collections\/tables\/">Tables<\/a>/.test(htPA), /Dans la composition/.test(htPA), /De la même collection/.test(htPA), /"@type":"BreadcrumbList"/.test(htPA), /class="m-panier"/.test(htPA)],
       [true, true, true, true, true, true], 'une pièce : son fil d\'Ariane jusqu\'à sa collection, sa composition, ses voisines, l\'en-tête de la maison');
+    // le pied d'une fiche ne liste que les collections qui ont une pièce en ligne (pas une famille retirée, vers une page vide)
+    const mVide = Object.assign({}, mA, { contenu: Object.assign({}, mA.contenu, { collections: mA.contenu.collections.concat([{ cle: 'appliques', nom: 'Appliques retirées', texte: 'x' }]) }) });
+    const pV = K.avecMaison(psA[0], mVide), htV = VT.rendre(pV, PUB.contexteMaison(PUB.contexteLive(pV, 'comptoir-boutiques.vercel.app', vendA, null), mVide, psA, pV))[0].contenu;
+    egal([/Appliques retirées/.test(htV), /collections\/appliques\//.test(htV), /collections\/tables\//.test(htV)], [false, false, true], 'le pied d\'une fiche ne liste que les collections qui ont une pièce en ligne');
     // (sur son domaine : la maison à la racine, ses pièces à leur adresse, son fichier robots avec son plan)
     const adrD = (p) => (K.estMaison(p) ? '/' : '/' + p.slug + '/');
     const kA = { cle: 'sk_test_x', mode: 'test' };
