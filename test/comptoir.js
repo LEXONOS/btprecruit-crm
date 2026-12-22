@@ -5092,6 +5092,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       ['Modèle:EU plug', 'Type de prise:Prise européenne', 'Plug Type:EU 220V'], 'reconnue par le nom de l\'option, ou quand toutes les valeurs sont des normes de prise');
     egal([vendues([g('Couleur', ['US Navy', 'Bleu EU']), g('Pointure', ['EU 38', 'EU 39', 'US 7']), g('Taille', ['S', 'M'])]), vendues([g('Prise', ['US', 'UK', 'USB, sans prise'])]), vendues([g('Prise', ['EU'])]), K.variantesVendues({}).length],
       ['Couleur:US Navy/Bleu EU | Pointure:EU 38/EU 39/US 7 | Taille:S/M', 'Prise:USB, sans prise', 'Prise:EU', 0], 'une couleur ou une pointure ne sont pas des prises ; une valeur sans norme reconnue reste');
+    // un lot du fournisseur n'est pas une variante (deux lampes pour le prix d'une) ; il reste s'il n'y a que des lots
+    egal([vendues([g('Finition', ['Noir', 'Couleur bois', 'Noir, lot de 2']), g('Prise', ['EU', 'US'])]), vendues([g('Puissance', ['18W', '18W 2pcs', 'Set of 3'])]), vendues([g('Conditionnement', ['Lot de 2', 'Lot de 4'])]),
+      vendues([g('Modèle', ['Maillot 2 pièces', 'Une pièce', 'Lampe 1 pc'])]), K.estLotFournisseur('Black 2PC'), K.estLotFournisseur('Pack de 3'), K.estLotFournisseur('Lampe 12W')],
+      ['Finition:Noir/Couleur bois | Prise:EU', 'Puissance:18W', 'Conditionnement:Lot de 2/Lot de 4', 'Modèle:Maillot 2 pièces/Une pièce/Lampe 1 pc', true, true, false], 'les lots du fournisseur sortent des variantes vendues, tant qu\'il reste une vraie variante');
     egal([K.prisesManquantes(bx([g('Prise', ['US', 'UK'])])), vendues([g('Prise', ['US', 'UK'])]), K.prisesManquantes(bx([g('Prise', ['US', 'EU'])])), K.prisesManquantes(bx([g('Couleur', ['Noir', 'Blanc'])])), K.prisesManquantes(bx([g('Prise', ['US', 'UK'])], ['IE']))],
       [{ option: 'Prise', prises: ['US', 'UK'], voulues: ['EU'] }, 'Prise:US/UK', null, null, null], 'aucune prise des pays de vente : le groupe reste entier, et c\'est dit');
     // la boutique en ligne, avec le choix de prise du fournisseur en plus de ses couleurs
