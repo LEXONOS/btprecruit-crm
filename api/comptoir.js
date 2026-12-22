@@ -177,13 +177,16 @@ async function vue(db, c, b) {
       produits: ps.map((p) => K.resume(p, { image_url: liensP[K.resume(p).image] || null, url: p.statut === 'en_ligne' ? PUB.url(pub, p) : null, collection: ((p.source || {}).maison || {}).collection || null, role: ((p.source || {}).maison || {}).role || null, prochaine: K.prochaine(p), studio: (p.studio_photo || {}).etat || null, studio_possible: !PH.demandable(p, c) })),
       photos_devis: Math.min(PH.reglagesDe(c).plafond, PH.devis()),
       assortiment: (b.dossier || {}).assortiment || null, gamme: (b.source || {}).gamme || 'classique', secteur: (b.source || {}).secteur || '', notes: (b.source || {}).notes || '', marque_prete: K.marquePrete(b),
+      // (les collections qui ont encore une pièce, sous leur nom public, pour les renommer dans les consignes)
+      collections: (((b.dossier || {}).assortiment || {}).collections || []).filter((x) => x && x.cle && ps.some((p) => p.statut !== 'archivee' && ((p.source || {}).maison || {}).collection === x.cle))
+        .map((x) => ({ cle: x.cle, nom: ((((b.contenu || {}).collections || []).find((y) => y && y.cle === x.cle) || {}).nom) || x.nom, pieces: ps.filter((p) => p.statut !== 'archivee' && ((p.source || {}).maison || {}).collection === x.cle).length })),
       pieces: MS.piecesVoulues((b.source || {}).pieces), style: (b.source || {}).direction || 'auto',
       // (ce que la fabrication d'un produit coûte en Claude : la fiche, l'offre, le SEO, les textes, l'audit, la relecture)
       devis_produit: CH.devisReprise(c, K.PRODUIT_FAB),
       domaine: require('../lib/comptoir/domaines').publique(b),
       // (les pages de la maison, pour l'aperçu : l'index, l'atelier, chaque collection, le journal)
       pages: [{ p: 'pieces', n: 'Index des pièces' }, { p: 'atelier', n: 'L\'atelier' }].concat(
-        ((b.contenu || {}).collections || []).filter((x) => x && x.cle).map((x) => ({ p: 'collections/' + x.cle, n: 'Collection : ' + (x.nom || x.cle) })),
+        ((b.contenu || {}).collections || []).filter((x) => x && x.cle && ps.some((p) => p.statut !== 'archivee' && ((p.source || {}).maison || {}).collection === x.cle)).map((x) => ({ p: 'collections/' + x.cle, n: 'Collection : ' + (x.nom || x.cle) })),
         (b.guides || []).filter((g) => g && g.slug).length ? [{ p: 'journal', n: 'Journal' }].concat(b.guides.filter((g) => g && g.slug).map((g) => ({ p: 'journal/' + g.slug, n: 'Article : ' + g.titre }))) : [])
     };
   } else if (K.dansMaison(b)) {
@@ -743,6 +746,8 @@ async function action(req, res, db, e) {
     if (!m) return json(res, 404, { erreur: 'boutique introuvable' });
     const r = await MS.consignes(db, m, e);
     if (r.erreur) return json(res, 400, { erreur: r.erreur });
+    // (une collection renommée se voit sur le site en ligne : la maison est republiée)
+    if (r.renommees) await enLigneTouchee(db, r.boutique, 'collections renommées').catch(() => null);
     return json(res, 200, { ok: true, boutique: await vue(db, c, r.boutique) });
   }
   if (op === 'maison_valider') {
@@ -1463,6 +1468,8 @@ async function action(req, res, db, e) {
   if (op === 'archiver') {
     const etait = b.statut;
     await db.update('hq_boutiques', { statut: 'archivee', updated_at: iso() }, { eq: { id: b.id } });
+    // (une pièce d'une maison sort aussi de sa sélection : l'accueil, le SEO et le journal ne la citent plus)
+    if (b.maison_id != null) { const m = await db.one('hq_boutiques', { eq: { id: b.maison_id, createur_id: c.id } }).catch(() => null); if (m) await MS.retirerArchivees(db, m).catch(() => null); }
     if (etait === 'en_ligne' || etait === 'pause') await PUB.demander(db, 'archive ' + b.slug).catch(() => null);
     return json(res, 200, { ok: true });
   }
