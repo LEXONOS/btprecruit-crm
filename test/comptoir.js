@@ -6107,12 +6107,14 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     CJX.maison = [{ id: 'PL001', nameEn: 'Cordless Table Lamp Aluminium', sku: 'L1', bigImage: 'https://cf.cjdropshipping.com/l/l1.jpg', sellPrice: '18.00', listedNum: 900, warehouseInventoryNum: 400, categoryId: 'CAT-LAMP' },
       { id: 'PL002', nameEn: 'Cordless Fast Charger 65W Rechargeable', sku: 'L2', bigImage: 'https://cf.cjdropshipping.com/l/l2.jpg', sellPrice: '9.00', listedNum: 9000, warehouseInventoryNum: 9000 },
       { id: 'PL003', nameEn: 'Cordless Floor Lamps Arc Minimal', sku: 'L3', bigImage: 'https://cf.cjdropshipping.com/l/l3.jpg', sellPrice: '52.00', listedNum: 120, warehouseInventoryNum: 80, categoryId: 'CAT-LAMP' },
-      { id: 'PL004', nameEn: 'Cordless Lampshade Fabric', sku: 'L4', bigImage: 'https://cf.cjdropshipping.com/l/l4.jpg', sellPrice: '12.00', listedNum: 50, warehouseInventoryNum: 50 }];
+      { id: 'PL004', nameEn: 'Cordless Lampshade Fabric', sku: 'L4', bigImage: 'https://cf.cjdropshipping.com/l/l4.jpg', sellPrice: '12.00', listedNum: 50, warehouseInventoryNum: 50 },
+      { id: 'PL005', nameEn: 'Cordless Moon Lamp Pendant Necklace', sku: 'L5', bigImage: 'https://cf.cjdropshipping.com/l/l5.jpg', sellPrice: '6.00', listedNum: 4000, warehouseInventoryNum: 900, oneCategoryName: 'Jewelry & Watches' }];
+    CJX.maison.slice(0, 3).forEach((x) => { if (x.categoryId) x.oneCategoryName = 'Home Improvement'; });
     CJX.listes = [];
-    const fam = { cle: 'lampes', nom: 'Lampes sans fil', requete_en: 'cordless', noms: NI.nomsDe(['Lamps', 'light']), rayon: NI.rayonDe([{ id: 'CAT-LAMP', nom: 'Table Lamps (Indoor Lighting)', feuille: 'Table Lamps' }], 'table lamps'), plus_cher: true };
+    const fam = { cle: 'lampes', nom: 'Lampes sans fil', requete_en: 'cordless', noms: NI.nomsDe(['Lamps', 'light']), rayon: NI.rayonDe([{ id: 'CAT-LAMP', nom: 'Table Lamps (Indoor Lighting)', feuille: 'Table Lamps', un: 'Home Improvement' }], 'table lamps'), plus_cher: true };
     const candL = await NI.candidats(db, cL, Object.assign({}, md0, { source: Object.assign({}, md0.source, { gamme: 'classique' }) }), [fam]);
     egal([candL.map((x) => x.pid).join(','), CJX.listes.map((q) => (q.categoryId || '-') + ':' + q.orderBy + ':' + q.size + ':' + q.endSellPrice).join(','), fam.noms.join(','), fam.rayon.id],
-      ['PL001,PL003', 'CAT-LAMP:0:40:70,-:0:40:70', 'lamp,light', 'CAT-LAMP'], 'dans le rayon puis partout (trop peu dans le rayon), par pertinence, quarante fiches lues ; le chargeur et l\'abat-jour ne sont pas l\'objet : écartés avant Claude');
+      ['PL001,PL003', 'CAT-LAMP:0:40:70,-:0:40:70', 'lamp,light', 'CAT-LAMP'], 'dans le rayon puis partout (trop peu dans le rayon), par pertinence, quarante fiches lues ; le chargeur et l\'abat-jour ne sont pas l\'objet, le collier « lamp » est d\'un autre grand rayon : écartés avant Claude');
     egal([NI.deLaFamille({ noms: ['sconce'] }, 'Wall Sconces Plug In'), NI.deLaFamille({ noms: ['lamp'] }, 'Lampshade'), NI.deLaFamille({}, 'Tout passe'), NI.rayonDe([{ id: 'A', nom: 'Lighting (Moto)', feuille: 'Lighting' }, { id: 'B', nom: 'Lighting (Auto)', feuille: 'Lighting' }], 'lighting')],
       [true, false, true, null], 'le pluriel compte, un mot plus long non ; un nom de rayon ambigu ne choisit rien');
     CJX.maison = null;
