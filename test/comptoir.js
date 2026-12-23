@@ -5122,6 +5122,18 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       K.horsVenteValide({ produit: { variantes: plisse } }, ['Éclairage : Lumière blanche', 'éclairage : lumière chaude']), K.horsVenteValide({ produit: { variantes: plisse } }, ['Modèle / couleur : Noir', 'Inconnue : X', 'modèle / couleur : noir'])],
       [['Éclairage:Lumière blanche/Lumière chaude', 'Modèle / couleur:Triangle (abat-jour plissé)/Noir(autre_modele)/Noir et or', 'Prise:US(prise)!/EU'], { erreur: 'Garde au moins une valeur vendue pour « Éclairage ».' }, { hors_vente: ['modèle / couleur : noir'] }],
       'l\'onglet Offre : chaque valeur, vendue ou non et pourquoi ; une prise d\'un autre pays ne se coche pas ; une liste qui vide une option est refusée');
+    // la fiche et les textes suivent ce que la boutique vend : la caractéristique qui décrit une option ne garde que les
+    // versions vendues (et la seule prise envoyée) ; des textes qui parlent encore d'une version retirée sont signalés
+    // (Allumo, 23 déc. : la lampe à boules promettait encore sa version « sans ampoule »)
+    const boules = { produit: { caracteristiques: [{ nom: 'Source lumineuse', valeur: 'Au choix : sans ampoule, lumière chaude monochrome, ou lumière variable' }, { nom: 'Tension', valeur: '220 V' }, { nom: 'Prises disponibles', valeur: 'US, EU, UK, AU' }],
+      variantes: [g('Source lumineuse', ['Sans ampoule', 'Lumière chaude monochrome', 'Lumière variable trois couleurs']), g('Prise', ['US', 'EU', 'UK', 'AU'])] }, offre: { prix: 100 }, reglages: {},
+      contenu: { faq: [{ q: 'L\'ampoule est-elle fournie ?', r: 'La version « sans ampoule » n\'en contient pas : prévoyez la vôtre.' }] } };
+    const alerteTextes = (b) => AG.verifier(b, {}).filter((x) => /parlent encore de/.test(x.texte)).map((x) => x.texte);
+    egal([K.caracteristiquesVendues(boules).map((x) => x.nom + ' = ' + x.valeur), K.valeursRetirees(boules).map((v) => v.nom + ':' + v.raison), alerteTextes(boules),
+      alerteTextes(Object.assign({}, boules, { contenu: { faq: [{ q: 'Quelle lumière ?', r: 'Chaude ou variable en trois couleurs.' }] } }))],
+      [['Source lumineuse = Au choix : lumière chaude monochrome ou lumière variable trois couleurs', 'Tension = 220 V', 'Prises disponibles = EU'], ['Sans ampoule:sans_source'],
+        ['Les textes parlent encore de « Sans ampoule », que la boutique ne vend plus : refais la mission « Les textes » (elle réécrit avec les seules versions vendues).'], []],
+      'la fiche ne garde que les versions vendues ; des textes qui promettent une version retirée sont signalés, plus rien une fois réécrits');
     egal([K.prisesManquantes(bx([g('Prise', ['US', 'UK'])])), vendues([g('Prise', ['US', 'UK'])]), K.prisesManquantes(bx([g('Prise', ['US', 'EU'])])), K.prisesManquantes(bx([g('Couleur', ['Noir', 'Blanc'])])), K.prisesManquantes(bx([g('Prise', ['US', 'UK'])], ['IE']))],
       [{ option: 'Prise', prises: ['US', 'UK'], voulues: ['EU'] }, 'Prise:US/UK', null, null, null], 'aucune prise des pays de vente : le groupe reste entier, et c\'est dit');
     // la boutique en ligne, avec le choix de prise du fournisseur en plus de ses couleurs
