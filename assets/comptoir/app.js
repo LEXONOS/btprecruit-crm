@@ -993,6 +993,10 @@
     if (m.complet) return '<span class="doux petit">Marge avant la pub</span><strong class="mono ' + (m.reste < 8 ? 'rouge-texte' : '') + '">' + eur(m.reste) + '</strong><span class="petit doux">' + eur(prix) + ' − produit ' + eur(m.cout) + ' − port ' + eur(m.port) + (m.douane ? ' − douane ' + eur(m.douane) : '') + (m.tva ? ' − TVA ' + eur(m.tva) : '') + ' − Stripe ' + eur(m.stripe) + ' − emballage ' + eur(m.emballage) + '</span><span class="petit">ROAS de rentabilité : <strong class="mono">' + (m.roas ? String(m.roas).replace('.', ',') : 'perte') + '</strong></span>';
     return '<span class="doux petit">Reste par vente, avant la pub</span><strong class="mono ' + (m.reste < 8 ? 'rouge-texte' : '') + '">' + eur(m.reste) + '</strong><span class="petit doux">' + eur(prix) + ' − achat ' + eur(m.cout) + (m.douane ? ' − douane UE ' + eur(m.douane) : '') + ' − Stripe ' + eur(m.stripe) + (m.cout ? '' : ' (coût d\'achat inconnu)') + '</span>';
   }
+  const pctE = (n) => String(Math.round(Number(n) * 100) / 100).replace('.', ',') + ' %';
+  // les pièces qu'une campagne laisse de côté (la pub ne paie pas leur vente) et le mot de la tour
+  const horsCampagne = (g) => (g.avertissement ? '<p class="petit rouge-texte">' + esc(g.avertissement) + '</p>' : '') +
+    ((g.exclues || []).length ? '<p class="petit doux">Hors campagne, la pub ne paie pas leur vente : ' + g.exclues.map((x) => esc(x.nom) + (x.prix_rentable ? ' (rentable dès ' + eur(x.prix_rentable) + ')' : '')).join(' ; ') + '. Elles vivent du trafic gratuit.</p>' : '');
   function blocEconomie(b) {
     const e = (b.offre || {}).economie;
     if (!e) return '';
@@ -1001,6 +1005,8 @@
     return '<h3 class="titre-bloc">La publicité, en chiffres</h3><p><span class="pill ' + V[0] + '">' + esc(V[1]) + '</span></p>' +
       '<div class="scenarios">' + e.scenarios.map((x) => '<div class="scenario"><b>' + esc(x.nom.replace(/^\w/, (m) => m.toUpperCase())) + '</b><small>' + String(x.conversion).replace('.', ',') + ' % des visiteurs achètent, ' + eur(x.cpc) + ' le clic</small>' +
         '<span>Pub par vente</span>' + val(x.cpa) + '<span>Reste par vente</span>' + val(x.benefice_vente) + '<span>Par jour</span>' + val(x.benefice_jour) + '</div>').join('') + '</div>' +
+      (e.seuil_conversion ? '<p class="petit">La pub se paie si au moins <strong>' + pctE(e.seuil_conversion) + '</strong> des visiteurs achètent ; une boutique neuve en convertit plutôt <strong>' + pctE(e.conversion_attendue) + '</strong> à ce prix.' + (e.verdict === 'difficile' ? ' Cette pièce vivra du trafic gratuit : les campagnes payantes la laissent de côté.' : '') + '</p>' : '') +
+      (e.verdict === 'perte' ? '<p class="petit rouge-texte">La tour ne met pas en vente une pièce à perte' + (e.prix_sans_perte ? ' : sans perte dès ' + eur(e.prix_sans_perte) : '') + '.</p>' : '') +
       '<p class="petit doux">Pour ' + eur(e.hypotheses.budget_jour) + ' de pub par jour. ' + (e.prix_rentable_moyen ? 'Prix rentable au scénario moyen : <strong>' + eur(e.prix_rentable_moyen) + '</strong>. ' : '') + 'Les lots montent le panier sans payer plus de pub.</p>';
   }
   function majCalculsProduit() {
@@ -3348,11 +3354,11 @@
     }
     if (g) {
       h += '<h3 class="titre-bloc">Google Ads (Max)</h3><div class="kpis-grille">' + '<div class="kpi-carte"><span>Budget</span><strong class="mono">' + eur(g.budget_jour) + '</strong><small>par jour</small></div><div class="kpi-carte"><span>Coût par vente visé</span><strong class="mono">' + eur(g.cpa_cible) + '</strong></div><div class="kpi-carte"><span>Maximum</span><strong class="mono">' + eur(g.cpa_max) + '</strong></div></div>' +
-        '<p class="petit">' + esc(g.strategie || '') + '</p>' + (!(g.groupes || []).length ? '<p class="petit rouge-texte">La campagne est vide (aucun groupe d\'annonces) : rien à télécharger. Elle se refait avec la stratégie de mots-clés (bandeau en haut).</p>' : '<p><a class="btn" href="' + esc(API + '?op=export_google&id=' + b.id) + '" download>Télécharger pour Google Ads Editor</a></p><p class="petit doux">' + g.groupes.length + ' groupes d\'annonces, ' + g.groupes.reduce((s, x) => s + x.mots_cles.length, 0) + ' mots-clés, ' + (g.negatifs || []).length + ' négatifs. La campagne arrive EN PAUSE : rien n\'est dépensé tant que tu ne l\'actives pas.</p>');
+        '<p class="petit">' + esc(g.strategie || '') + '</p>' + horsCampagne(g) + (!(g.groupes || []).length ? '<p class="petit rouge-texte">La campagne est vide (aucun groupe d\'annonces) : rien à télécharger. Elle se refait avec la stratégie de mots-clés (bandeau en haut).</p>' : '<p><a class="btn" href="' + esc(API + '?op=export_google&id=' + b.id) + '" download>Télécharger pour Google Ads Editor</a></p><p class="petit doux">' + g.groupes.length + ' groupes d\'annonces, ' + g.groupes.reduce((s, x) => s + x.mots_cles.length, 0) + ' mots-clés, ' + (g.negatifs || []).length + ' négatifs. La campagne arrive EN PAUSE : rien n\'est dépensé tant que tu ne l\'actives pas.</p>');
     } else if (b.statut === 'en_ligne') h += '<p class="petit doux">Max prépare Google Ads dès que la boutique est en ligne.</p>';
     if (so) {
       const rg = so.regles || {};
-      h += '<h3 class="titre-bloc">Meta et TikTok (Zoé)</h3><div class="regles"><p><strong>Budget de test :</strong> ' + eur(rg.budget_test_jour) + ' par jour</p><p><strong>Couper :</strong> ' + esc(rg.couper || '') + '</p><p><strong>Monter :</strong> ' + esc(rg.monter || '') + '</p></div>' +
+      h += '<h3 class="titre-bloc">Meta et TikTok (Zoé)</h3>' + horsCampagne(so) + '<div class="regles"><p><strong>Budget de test :</strong> ' + eur(rg.budget_test_jour) + ' par jour</p><p><strong>Couper :</strong> ' + esc(rg.couper || '') + '</p><p><strong>Monter :</strong> ' + esc(rg.monter || '') + '</p></div>' +
         '<ol class="angles">' + (so.angles || []).map((a) => '<li><strong>' + esc(a.nom) + '</strong> <span class="pill contour">' + esc(a.format) + '</span><br>« ' + esc(a.accroche) + ' »<details><summary class="petit">Le script</summary><ul class="petit">' + (a.script || []).map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul><p class="petit"><strong>Texte :</strong> ' + esc(a.texte || '') + '</p></details></li>').join('') + '</ol>';
     }
     if (so && so.boost) h += '<h3 class="titre-bloc">Mettre en avant ce qui marche</h3><div class="regles"><p><strong>Instagram :</strong> ' + esc(so.boost.instagram) + '</p><p><strong>TikTok :</strong> ' + esc(so.boost.tiktok) + '</p><p><strong>Catalogue Meta :</strong> ' + esc(so.boost.meta_catalogue) + '</p></div>' +
