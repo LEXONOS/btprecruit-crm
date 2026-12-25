@@ -893,7 +893,18 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   const u2 = E.uniteDeVente({ prix: 29.9, achat: 6.4, port: 3.5, hors_ue: false, assujetti: true });
   egal([u2.cout_rendu.droit, u2.cout_rendu.tva_import, u2.tva_vente], [0, 0, 4.98], 'depuis l\'Europe : ni droit ni TVA d\'import ; assujetti : la TVA sort du prix');
   const bil = E.bilan({ prix: 29.9, achat: 6.4, port: 3.5, hors_ue: true });
-  egal([bil.scenarios.map((x) => x.cpa), bil.verdict, bil.prix_rentable_moyen], [[37.5, 22.5, 15], 'difficile', 39.9], 'trois scénarios de pub, un verdict franc, le prix qui rend la vente rentable');
+  egal([bil.scenarios.map((x) => x.cpa), bil.verdict, bil.prix_rentable_moyen], [[43.27, 25.86, 17.24], 'difficile', 48.9], 'trois scénarios de pub, un verdict franc, le prix qui rend la vente rentable');
+  // la part des visiteurs qui achète baisse quand le prix monte (une boutique neuve sur des clics payés), sans marche
+  egal([20, 50, 100, 250, 600, 2000].map((p) => Math.round(E.conversionDe(p) * 10000) / 100), [2, 1.4, 1, 0.75, 0.5, 0.5], 'la conversion attendue suit le prix : 2 % à 20 €, 1 % à 100 €, 0,5 % au-delà de 600 €');
+  vrai([25, 40, 60, 80, 120, 180, 300, 450].every((p, k, t) => !k || E.conversionDe(p) < E.conversionDe(t[k - 1])), 'elle descend sans à-coup entre les repères');
+  egal([bil.seuil_conversion, bil.conversion_attendue, bil.prix_sans_perte, bil.scenarios.map((x) => x.conversion)], [3.38, 1.7, null, [1, 1.7, 2.6]], 'le seuil de conversion (la pub se paie si 3,38 % des visiteurs achètent) face à ce qu\'une boutique neuve fait à ce prix');
+  // les lampes d'Allumo à leurs vrais chiffres : 100 € pour 70 € rendus perd à 1 %, le plissé perd avant même la pub
+  const anneau = E.bilan({ prix: 100, achat: 70.04, port: 0, hors_ue: false }), plisse = E.bilan({ prix: 90, achat: 124.06, port: 0, hors_ue: false }), spirale = E.bilan({ prix: 69, achat: 32.06, port: 0, hors_ue: false });
+  egal([anneau.verdict, anneau.seuil_conversion, anneau.conversion_attendue, anneau.prix_rentable_moyen, spirale.verdict, plisse.verdict, plisse.prix_sans_perte, plisse.prix_rentable_moyen, plisse.seuil_conversion],
+    ['difficile', 1.62, 1, 129, 'serre', 'perte', 129, 189, null], 'Allumo : l\'anneau ne paie pas la pub (1,62 % nécessaires, 1 % attendu), la spirale est serrée, le plissé perd avant la pub (sans perte dès 129 €)');
+  vrai(E.prixRentable({ achat: 600, port: 40, hors_ue: false }) > 640 && E.prixSansPerte({ achat: 600, port: 40, hors_ue: false }) > 640 && E.PRIX_LISIBLES.slice(-1)[0] === 2999, 'au-delà de 500 € aussi, des prix lisibles qui finissent à 49 ou 99');
+  egal([E.actuelle(null), E.actuelle({ prix: 100, economie: { unite: { prix: 100, marge: 30 }, verdict: 'rentable' } }).verdict, E.actuelle({ prix: 100, economie: { verdict: 'rentable', base: { achat: 70.04, port: 0, hors_ue: false } } }).verdict], [null, 'rentable', 'difficile'],
+    'une économie enregistrée avant les nouvelles hypothèses se recalcule depuis sa base (une copie sans base reste telle quelle)');
   egal(E.score({ demande: 4, concurrence: 3, demonstrable: 5, tendance: 'hausse', risque: 2 }, u1).total, 82, 'un score sur 100 dont chaque critère se voit');
   egal([E.enEur(10, 'USD', { USD: 0.9 }), E.enEur(100, 'CNY', { CNY: 0.125 })], [9, 12.5], 'les devises des fournisseurs ramenées en euros');
   // les polices de la charte arrivent dans la vitrine, à une graisse que la police sait faire
@@ -1041,6 +1052,19 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   egal(pages.map((f) => f.chemin), ['index.html', 'merci/index.html', 'suivi/index.html', 'contact/index.html', 'retractation/index.html', 'avis/index.html', 'livraison-retours/index.html', 'cgv/index.html', 'mentions-legales/index.html', 'confidentialite/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'], 'toutes les pages de la boutique, et son flux Google Shopping');
   const fluxXml = pages.find((f) => f.chemin === 'flux/google.xml').contenu;
   vrai(/<g:price>29\.90 EUR<\/g:price>/.test(fluxXml) && (fluxXml.match(/<item>/g) || []).length === 2 && /<g:color>Crème<\/g:color>/.test(fluxXml) && /<g:availability>in_stock/.test(fluxXml), 'le flux Shopping : un article par couleur, le vrai prix, en stock quand les ventes sont ouvertes');
+  const avecEco = (prix, achat) => Object.assign({}, fixe, { offre: Object.assign({}, fixe.offre, { prix, economie: { base: { achat, port: 0, hors_ue: false }, verdict: 'rentable' } }) });
+  const etiquette = (b) => (VT.flux(b, Object.assign({}, ctx, { articlesSeuls: true })).match(/<g:custom_label_0>([^<]+)</) || [])[1] || null;
+  egal([etiquette(fixe), etiquette(avecEco(249, 60)), etiquette(avecEco(100, 62.42)), etiquette(avecEco(100, 70.04)), etiquette(avecEco(90, 124.06))], [null, 'pub-oui', 'pub-serree', 'pub-non', 'pub-non'],
+    'le flux Shopping étiquette chaque pièce (étiquette 0) : la campagne n\'enchérit que sur celles dont la marge paie la pub');
+  // le garde-fou de la marge : une pièce à perte ne se met pas en vente, une pièce que la pub ne paie pas est signalée
+  const verifs = (prix, achat) => AG.verifier(avecEco(prix, achat), vendeurTest).filter((x) => /perd|pub ne se paie/.test(x.texte));
+  const vPerte = verifs(90, 124.06), vSansPub = verifs(100, 70.04), vBien = verifs(249, 60);
+  egal([vPerte.map((x) => x.niveau), /chaque vente perd 36,06 €/.test((vPerte[0] || {}).texte || ''), /Sans perte dès 129 €, rentable avec la pub dès 189 €/.test((vPerte[0] || {}).texte || ''), vSansPub.map((x) => x.niveau), /1,62 % des visiteurs/.test((vSansPub[0] || {}).texte || ''), vBien.length],
+    [['bloquant'], true, true, ['attention'], true, 0], 'à perte : bloquant, avec les prix qui en sortent ; la pub qui ne se paie pas : signalée, la pièce vit du trafic gratuit');
+  egal(AG.verifier(Object.assign({}, fixe, { offre: Object.assign({}, fixe.offre, { prix: 5.9 }), produit: Object.assign({}, fixe.produit, { cout_estime_eur: 6.4 }) }), vendeurTest).filter((x) => /ne couvre même pas/.test(x.texte)).map((x) => x.niveau), ['bloquant'], 'sans économie calculée, un prix sous le coût d\'achat bloque aussi');
+  // la grille d'Ava suit le coût rendu : une pièce à 65 € voit des prix au-delà de 100 €
+  const gr65 = CH.grille({ achat: 65, port: 0, hors_ue: false }).map((x) => x.prix), gr6 = CH.grille({ achat: 6.4, port: 3.5, hors_ue: true }).map((x) => x.prix);
+  vrai(gr65[0] > 65 && gr65.some((p) => p > 150) && gr65.length <= 12 && gr6.indexOf(29.9) >= 0 && gr6[0] >= 19.9, 'la grille d\'Ava part au-dessus du coût rendu et monte jusqu\'à 4,5 fois (des prix premium pour une pièce chère)');
   const tout = pages.map((f) => f.contenu).join('\n');
   vrai(!/[—–]/.test(tout), 'aucun tiret long dans la boutique');
   vrai(!/undefined|NaN|\[object Object\]/.test(tout), 'aucun trou dans la boutique');
@@ -1255,7 +1279,17 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   b = await db.one('hq_boutiques', { eq: { id } });
   const pAva = CLAUDE.appels[CLAUDE.appels.length - 1].prompt;
   vrai(/Grille de la tour/.test(pAva) && /"prix":29\.9/.test(pAva) && /Lecteurs du soir en couple/.test(pAva), 'Ava choisit son prix sur la grille calculée et les études');
-  egal([b.offre.prix, b.offre.economie.unite.marge, b.offre.economie.unite.roas_seuil, b.offre.economie.verdict, b.offre.economie.prix_rentable_moyen], [29.9, 21.42, 1.4, 'serre', 31.9], 'l\'économie de l\'offre : marge, ROAS de rentabilité, verdict, prix rentable');
+  egal([b.offre.prix, b.offre.economie.unite.marge, b.offre.economie.unite.roas_seuil, b.offre.economie.verdict, b.offre.economie.prix_rentable_moyen], [29.9, 21.42, 1.4, 'serre', 36.9], 'l\'économie de l\'offre : marge, ROAS de rentabilité, verdict, prix rentable');
+  vrai(b.chaine.offre.etat === 'fait' && b.etape !== 'offre', 'une offre qui gagne de l\'argent laisse la chaîne avancer');
+  // le même produit chez un fournisseur trop cher : Ava garde 29,90 €, la chaîne s'arrête à l'offre (avant les textes)
+  const cher = (await db.insert('hq_boutiques', Object.assign({}, b, { id: undefined, slug: 'lumo-cher', statut: 'fabrication', produit: Object.assign({}, b.produit, { fournisseur: Object.assign({}, b.produit.fournisseur || {}, { nom: 'Cher', prix: 31, port: 4, entrepot: 'ue' }) }) })))[0];
+  const nAppelsCher = CLAUDE.appels.length;
+  const errCher = await CH.FONCTIONS.offre(db, louis, cher).catch((e) => e);
+  CLAUDE.appels.splice(nAppelsCher);
+  const cherApres = await db.one('hq_boutiques', { eq: { id: cher.id } });
+  egal([!!(errCher && errCher.bloque), /^À 29,90 €, chaque vente perd 6,20 € avant même la pub/.test((errCher || {}).message || ''), /Sans perte dès 36,90 €/.test((errCher || {}).message || ''), cherApres.offre.prix, cherApres.offre.economie.verdict],
+    [true, true, true, 29.9, 'perte'], 'une offre à perte bloque la chaîne à l\'offre, avec le prix qui en sort ; l\'offre reste écrite pour que Louis la corrige');
+  await db.remove('hq_boutiques', { eq: { id: cher.id } });
   // Oscar : trois territoires (un sans idée tombe), le jury note, garde le premier et l'aiguise
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
@@ -2265,6 +2299,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
       const tx = AP.texteVeille(v.b, v.faits);
       egal([v.faits.map((f) => f.quoi).sort(), AP.ruptures(v.b), v.b.appro.variantes.find((x) => x.vid === 'V1001').prix_usd, /Couleur : Noir \(Black chez CJ\) : le prix monte de 4,00 \$ à 4,60 \$ \(\+15 %\)/.test(tx.texte), /de nouveau en stock/.test(tx.texte), /le prix du fournisseur a monté/.test(tx.sujet)],
         [['hausse', 'retour'], [], 4.6, true, true, true], 'le stock revient (la couleur se revend), le prix monte de 15 % : dit avec les chiffres');
+      // la même hausse sur une offre qui n'avait presque pas de marge : la vente passe à perte, et le message le dit
+      const serree = Object.assign({}, v.b, { offre: Object.assign({}, v.b.offre, { prix: 9.9, economie: { base: { achat: 8.5, port: 0.4, hors_ue: false } } }) });
+      const txP = AP.texteVeille(serree, v.faits);
+      egal([/chaque vente perd maintenant 1,07 € avant même la pub/.test(txP.texte), /sans perte dès 11,90 €/.test(txP.texte), /fait vendre à perte/.test(txP.sujet), /perd maintenant/.test(tx.texte)], [true, true, true, false], 'une hausse qui fait vendre à perte se dit en clair, avec le prix qui en sort (rien quand la marge reste positive)');
       egal((await AP.veiller(db, cV, await bV())).faits, [], 'la hausse n\'est signalée qu\'une fois');
       // tout est en rupture : la page et Google le disent ; puis tout revient
       CJX.stock = { V1001: 0, V1002: 0 };
@@ -6456,6 +6494,19 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const csv20 = CRx.csvEditorMaison(g20.dossier, mD, (page) => 'https://calme.fr/' + (page ? page + '/' : ''));
     egal([u20.cpa_max, g20.dossier.groupes.map((x) => x.cle).join(','), g20.dossier.groupes[0].titres.length, g20.dossier.budgets.marque, /Calme \| Marque,Search,5,Maximize clicks,Paused/.test(csv20), /Calme \| Collections,Search,\d+,Maximize conversions,Paused/.test(csv20), /https:\/\/calme\.fr\/collections\/tables\//.test(csv20)],
       [30, 'tables', 3, 5, true, true, true], 'Max : la marge médiane des pièces fixe les budgets ; Marque et Collections arrivent EN PAUSE, chaque collection vers sa page');
+    const piece = (id, nom, prix, achat) => ({ id, nom, offre: { prix, economie: { base: { achat, port: 0, hors_ue: false }, unite: { prix } } } });
+    const psP = [piece(71, 'Lampe spirale', 69, 32.06), piece(72, 'Lampadaire anneau', 100, 70.04), piece(73, 'Lampadaire plissé', 90, 124.06), piece(74, 'Lampe bois', 249, 60)];
+    const uP = CRx.uniteMaison(psP);
+    egal([uP.payantes, uP.ids, uP.exclues.map((x) => x.nom + ':' + x.verdict + ':' + x.prix_rentable), uP.sans_pub, CRx.piecesPub(psP, uP).map((p) => p.id)],
+      [2, [71, 74], ['Lampadaire anneau:difficile:129', 'Lampadaire plissé:perte:189'], false, [71, 74]], 'les budgets ne comptent que les pièces que la pub paie ; les autres sont listées, avec le prix qui les rendrait rentables');
+    const uSans = CRx.uniteMaison([piece(72, 'Lampadaire anneau', 100, 70.04)]);
+    egal([uSans.sans_pub, uSans.payantes, uSans.ids, uSans.cpa_max > 0], [true, 0, null, true], 'aucune pièce ne paie la pub : la maison est marquée, ses budgets restent calculés');
+    CLAUDE.suite = [(body, outil) => (outil !== 'google_ads_maison' ? null : { content: [{ name: outil, input: { strategie: 'x', marque: { mots_cles: ['calme'], titres: ['Calme, mobilier design', 'Pièces au dessin net', 'Livraison suivie'], descriptions: ['Mobilier et luminaires au dessin net.', 'Des matières vraies, livrées chez vous.'] }, collections: [], negatifs: [], accroches: [] } }] })];
+    const gP = await CRx.googleAdsMaison(db, cL, Object.assign({}, mD, { dossier: {} }), psP, uP);
+    CLAUDE.suite = null;
+    const sysP = CLAUDE.appels.filter((x) => x.outil === 'google_ads_maison').slice(-1)[0].system;
+    egal([/hors des campagnes[^.]*Lampadaire anneau ; Lampadaire plissé/.test(sysP), gP.dossier.exclues.length, /pub-oui/.test(gP.dossier.shopping.etiquettes[0]), CRx.avertissement({ verdict: 'difficile', seuil_conversion: 1.62, conversion_attendue: 1, prix_rentable_moyen: 129 }), CRx.avertissement({ verdict: 'rentable' })],
+      [true, 2, true, 'La pub ne se paie pas à ce prix : il faudrait que 1,62 % des visiteurs achètent, une boutique neuve en convertit plutôt 1 %. Campagne prête mais déconseillée tant que le prix n\'est pas à 129,00 €.', null], 'Max laisse hors campagne les pièces que la pub ne paie pas, et le flux dit sur lesquelles enchérir');
     CLAUDE.suite = [(body, outil) => (outil !== 'pub_social' ? null : { content: [{ name: outil, input: sortieDe('pub_social', '') }] })];
     const s20 = await CRx.socialMaison(db, cL, Object.assign({}, mD, { dossier: { formats: { formats: [{ nom: 'Le salon en trois pièces', structure: ['0-2 s : la pièce vide'], accroche: 'x' }] } } }), [], u20);
     CLAUDE.suite = null;
