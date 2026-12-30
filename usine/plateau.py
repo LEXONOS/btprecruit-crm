@@ -65,6 +65,25 @@ def agrandisseur():
     return x4
 
 
+def elargir(bx, plein, src, W, H):
+    # la boîte donnée à l'œil coupe parfois le produit (le haut d'un anneau) : tant que le même objet continue au-delà de
+    # son bord, elle le suit ; pas s'il se fond dans un meuble ou tout le décor (la plus grande part serait dehors)
+    import cv2
+    m = (plein > 110).astype('uint8'); f = max(3, int(max(W, H) * .006)) | 1
+    for r in src.get('retirer') or []: m[int(r[1] * H):int(r[3] * H) + 1, int(r[0] * W):int(r[2] * W) + 1] = 0
+    n, lab, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(m, np.ones((f, f), 'uint8')))
+    p = src.get('point') or [(bx[0] + bx[2]) / 2 / W, (bx[1] + bx[3]) / 2 / H]; x, y = int(min(W - 1, p[0] * W)), int(min(H - 1, p[1] * H))
+    k = lab[y, x]
+    if not k:
+        t = np.bincount(lab[bx[1]:bx[3], bx[0]:bx[2]].ravel(), minlength=n); t[0] = 0; k = int(t.argmax()) if t.max() else 0
+    if not k: return bx
+    objet = (lab == k) & (m > 0); tout = max(1, int(objet.sum())); dedans = int(objet[bx[1]:bx[3], bx[0]:bx[2]].sum())
+    x0, y0, l, h = [int(v) for v in st[k][:4]]
+    if dedans < .45 * tout or l * h > .86 * W * H: return bx
+    g = int(max(W, H) * .02)
+    return [max(0, min(bx[0], x0 - g)), max(0, min(bx[1], y0 - g)), min(W, max(bx[2], x0 + l + g)), min(H, max(bx[3], y0 + h + g))]
+
+
 def detourer(src, photo, masque, x4, maxi=2200):
     # le produit visé (sa boîte, un point dedans), sans son fond ; les vides à l'intérieur (l'anneau d'une lampe, une anse)
     # se vident aussi ; rend l'image détourée et sa boîte dans la photo d'origine
@@ -72,7 +91,8 @@ def detourer(src, photo, masque, x4, maxi=2200):
     im = Image.open(photo).convert('RGB'); W, H = im.size
     b = src.get('boite') or [0, 0, 1, 1]; m = .035
     bx = [int(max(0, b[0] - m) * W), int(max(0, b[1] - m) * H), int(min(1, b[2] + m) * W), int(min(1, b[3] + m) * H)]
-    plein = masque(im)[bx[1]:bx[3], bx[0]:bx[2]]; coupe = im.crop(bx)
+    entier = masque(im); bx = elargir(bx, entier, src, W, H)
+    plein = entier[bx[1]:bx[3], bx[0]:bx[2]]; coupe = im.crop(bx)
     if (bx[2] - bx[0]) * (bx[3] - bx[1]) < .92 * W * H:
         # (vue de près aussi : ce qu'elle voit nettement complète la vue entière, qui perdait la base d'une lampe)
         pres = masque(coupe); a = np.maximum(plein, np.where(pres > 200, pres, 0))
