@@ -27,6 +27,7 @@ const MA = require('../lib/comptoir/equipe/marque');
 const MS = require('../lib/comptoir/maisons');
 const TR = require('../lib/comptoir/trio');
 const PH = require('../lib/comptoir/equipe/photos');
+const PL = require('../lib/comptoir/equipe/plateaux');
 const CMD = require('../lib/comptoir/commandes');
 const AG = require('../lib/comptoir/agents');
 const LV = require('../lib/comptoir/livrables');
@@ -147,7 +148,7 @@ async function vue(db, c, b) {
   const pub = await PUB.lireEtat(db);
   // (un produit d'une maison se montre avec la marque de sa maison)
   if (K.dansMaison(b)) { const m0 = await db.one('hq_boutiques', { eq: { id: b.maison_id, createur_id: c.id } }).catch(() => null); if (m0) b = K.avecMaison(b, m0); }
-  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), VI.cheminsPlan(b), M3.chemins(b), RU.chemins(b), PH.chemins(b), FI.chemins(b)), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens((b.images || []).map((i) => i.chemin).concat(LV.chemins(b), VI.chemins(b), VI.cheminsPlan(b), M3.chemins(b), RU.chemins(b), PH.chemins(b), PL.chemins(b), FI.chemins(b)), 6 * 3600).catch(() => ({}));
   const vendeur = await PUB.vendeurDe(db, c);
   const nb = await db.count('hq_commandes', { eq: { boutique_id: b.id } }).catch(() => 0);
   const nm = await db.count('hq_comptoir_messages', { eq: { boutique_id: b.id, statut: 'nouveau' }, is: { fil: null } }).catch(() => 0);
@@ -170,7 +171,7 @@ async function vue(db, c, b) {
     import: (b.source || {}).import ? TF.diffDe(b) : null,
     tiktok_shop: TT.etat(b, vendeur),
     refaire_marque: { devis: CH.devisReprise(c, ['logo']), possible: (b.statut === 'fabrication' || b.statut === 'en_ligne') && ((b.chaine || {}).logo || {}).etat === 'fait' && !((b.chaine || {}).logo || {}).reprise },
-    verifs: psMaison ? AG.verifierMaison(b, vendeur, psMaison.filter((p) => ['prete', 'en_ligne'].indexOf(p.statut) >= 0)) : AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), films: FI.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c)
+    verifs: psMaison ? AG.verifierMaison(b, vendeur, psMaison.filter((p) => ['prete', 'en_ligne'].indexOf(p.statut) >= 0)) : AG.verifier(b, vendeur), vendeur_manque: L.manques(vendeur), visite: VS.publique(b), commandes: nb, messages_nouveaux: nm, retractations: nr, avis_a_lire: na, videos: VI.publique(b), modele3d: M3.publique(b), films: FI.publique(b), rushes: RU.publique(b), studio_photo: PH.publique(b, c), plateau: PL.publique(b)
   });
   if (psMaison) {
     const ps = psMaison;
@@ -218,7 +219,7 @@ async function contexteApercu(db, c, b, autres) {
   // (les films de la fiche et leurs affiches : des liens signés, comme les photos)
   // (et ceux des autres produits de la maison, que l'accueil et les compositions montrent sur leurs scènes)
   const films = VT.filmsDe(b).concat(...(autres || []).map((p) => VT.filmsDe(p)));
-  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean), films.map((f) => f.video.chemin), films.map((f) => f.poster.chemin)), 6 * 3600).catch(() => ({}));
+  const liens = await IM.liens(imgs.map((i) => i.chemin).concat(LV.chemins(b), [w3.glb && w3.glb.chemin, w3.usdz && w3.usdz.chemin].filter(Boolean), films.map((f) => f.video.chemin), films.map((f) => f.poster.chemin), PL.chemins(b), ...(autres || []).map((p) => PL.chemins(p))), 6 * 3600).catch(() => ({}));
   const k = P.cleDe(c);
   return {
     mode: 'apercu', base: '/b/' + b.slug + '/', origine: 'https://' + (pub.hote || PUB.nomProjet() + '.vercel.app'), api: '/api/comptoir',
@@ -1153,6 +1154,7 @@ async function action(req, res, db, e) {
     }
     // le studio photo d'une boutique déjà en ligne avance aussi quand Louis regarde (sinon au passage régulier)
     if (PH.ACTIFS.indexOf((b.studio_photo || {}).etat) >= 0) await PH.horsChaine(db, c, b).catch(() => null);
+    if (['demande', 'plan', 'verifier'].indexOf((b.plateau || {}).etat) >= 0) await PL.horsChaine(db, c, b).catch(() => null);
     await PUB.suivre(db).catch(() => null);
     return json(res, 200, { ok: true, avance: false, boutique: await vue(db, c, await maBoutique(db, c, b.id)) });
   }
@@ -1322,6 +1324,13 @@ async function action(req, res, db, e) {
     } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
     finally { await R.deverrouiller(db, 'comptoir:b:' + b.id, jeton); }
     return json(res, 200, { ok: true, boutique: await vue(db, c, b) });
+  }
+  // les plateaux : le vrai produit détouré, reposé dans un décor de studio (sans rien payer que le regard de Claude)
+  if (op === 'plateau_refaire') {
+    if (K.estMaison(b)) return json(res, 409, { erreur: 'Une maison prend les images de ses pièces : ouvre une pièce pour refaire les siennes.' });
+    try { b = await PL.demander(db, b, 'louis'); } catch (x) { return json(res, 409, { erreur: court(x.message, 300) }); }
+    await PL.horsChaine(db, c, b).catch(() => null);
+    return json(res, 200, { ok: true, boutique: await vue(db, c, (await maBoutique(db, c, b.id)) || b) });
   }
   if (op === 'photos_reglages') {
     const r = Object.assign({}, c.reglages || {});

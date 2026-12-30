@@ -729,7 +729,7 @@
     if (!b) return false;
     const ml = b.chaine.find((x) => x.id === 'mise_en_ligne');
     const sp = b.studio_photo || {};
-    return b.statut === 'fabrication' || !!b.prochaine || !!(ml && ml.etat === 'en_cours') || !!(b.publication && b.publication.en_cours) || sp.etat === 'prise' || sp.etat === 'controle';
+    return b.statut === 'fabrication' || !!b.prochaine || !!(ml && ml.etat === 'en_cours') || !!(b.publication && b.publication.en_cours) || sp.etat === 'prise' || sp.etat === 'controle' || ['demande', 'plan', 'usine', 'verifier'].indexOf((b.plateau || {}).etat) >= 0;
   }
   function demarrerSuivi() {
     const b = S.b;
@@ -1069,10 +1069,24 @@
   const PLACE_STUDIO = { ouverture: 'Ouverture', pose: 'Posé', usage: 'En main', benefice: 'Bénéfice', moment: 'Moment', large: 'Bandeau', detail: 'Gros plan', nettoyage: 'Sans texte' };
   const ETAT_PLAN = { a_envoyer: ['gris', 'À faire'], attente: ['gris', 'Chez fal'], a_controler: ['bleu', 'À contrôler'], garde: ['vert', 'Gardée'], ecarte: ['rouge', 'Écartée'], echec: ['rouge', 'Ratée'] };
   const prixStudio = (s) => Math.min(Number(s.plafond) || 6, Number(s.devis_defaut) || 3.45);
+  // Les plateaux : le vrai produit détouré et posé dans un décor de studio aux couleurs de la marque, sans rien payer
+  function blocPlateau(b) {
+    if (b.genre === 'maison') return '';
+    const p = b.plateau || {}, L = b.liens || {}, vues = (b.images || []).filter((i) => i.plateau), actif = ['demande', 'plan', 'usine', 'verifier'].indexOf(p.etat) >= 0;
+    let h = '<div class="rx-bloc plateaux"><h3 class="titre-bloc">Le vrai produit, dans son décor</h3>' +
+      '<p class="petit doux">Iris choisit la meilleure vraie photo, l\'usine détoure le produit au pixel près et le pose dans un décor construit en 3D aux couleurs de la marque. Une lampe se rend deux fois, éteinte et allumée : l\'interrupteur de la boutique passe de l\'une à l\'autre. Rien n\'est inventé par une IA et il n\'y a rien à payer à fal.</p>';
+    if (actif) h += '<div class="bandeau calme"><span class="pulse" aria-hidden="true"></span><p><strong>Iris</strong> ' + (p.etat === 'usine' ? 'a lancé l\'usine : ' + (p.prevues || 0) + ' vues en préparation, ' + (p.parties || 0) + ' partie(s) sur 4 prêtes (5 à 15 minutes).' : p.etat === 'verifier' ? 'a reçu les vues, Salomé les compare au vrai produit.' : 'regarde les photos et prépare le plan.') + '</p></div>';
+    else if (p.etat === 'pret') h += '<div class="bandeau vert"><p><strong>' + vues.length + ' vue' + (vues.length > 1 ? 's' : '') + ' du vrai produit sur la boutique.</strong>' + (p.points ? ' ' + p.points + ' détails montrés du doigt.' : '') + '</p></div>';
+    else if (p.etat === 'impossible') h += '<div class="bandeau jaune"><p><strong>Pas de vue pour ce produit.</strong> ' + esc(p.raison || '') + ' Ajoute une photo où il est entier et net, puis relance.</p></div>';
+    else if (p.etat === 'erreur') h += '<div class="bandeau rouge"><p>' + esc(p.erreur || 'L\'usine s\'est arrêtée.') + '</p></div>';
+    if (vues.length) h += '<div class="studio-plans">' + vues.map((i) => '<figure class="studio-plan garde"><div class="studio-img">' + (L[i.chemin] ? '<img src="' + esc(L[i.chemin]) + '" alt="" loading="lazy">' : '') + '</div><figcaption><strong>' + esc({ large: 'Grande image', pose: 'Posé', signature: 'Signature', variante: 'Autre modèle', histoire: 'Histoire' }[i.plateau.place] || i.plateau.place) + (i.plateau.moment === 'soir' ? ', le soir' : '') + '</strong>' + (i.plateau.valeur ? '<span class="doux petit">' + esc(i.plateau.valeur) + '</span>' : '') + '</figcaption></figure>').join('') + '</div>';
+    if (!actif) h += '<div class="video-actions"><button type="button" class="btn" data-action="plateau-refaire">' + (vues.length ? 'Refaire ces vues' : 'Faire les vues') + '</button></div>';
+    return h + '</div>';
+  }
   function blocStudioPhoto(b) {
     const s = b.studio_photo || {}, L = b.liens || {}, plans = s.plans || [];
     const actif = s.etat === 'prise' || s.etat === 'controle';
-    let h = '<div class="rx-bloc studio-photo"><h3 class="titre-bloc">Le studio photo</h3>' +
+    let h = '<div class="rx-bloc studio-photo"><h3 class="titre-bloc">En option : les mises en scène par IA</h3>' +
       '<p class="petit doux">Iris met le vrai produit en scène à partir de ses photos : l\'ouverture de la galerie, le produit posé dans les couleurs de la marque, en main, une image pour chaque bénéfice promis, trois moments du quotidien, un bandeau, des gros plans recadrés dans les vraies photos. Salomé compare chaque image aux vraies photos : un produit qui a changé, un texte ajouté ou une image moyenne ne part pas. La boutique dit à ses clients quelles photos sont des mises en scène créées par IA.</p>';
     if (actif) {
       const revenues = plans.filter((p) => ['a_controler', 'garde', 'ecarte', 'echec'].indexOf(p.etat) >= 0).length;
@@ -1166,7 +1180,7 @@
   }
   function panneauPhotos(b) {
     const imgs = (b.images || []).slice();
-    return blocStudioPhoto(b) + blocFilmsDecors(b) + blocPhotosRatees(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
+    return blocPlateau(b) + blocStudioPhoto(b) + blocFilmsDecors(b) + blocPhotosRatees(b) + blocPhotosNonVues(b) + '<div class="formulaire"><div class="photos-tete"><p class="petit doux">La première photo gardée ouvre la galerie. Une photo avec du texte incrusté (souvent celles des fournisseurs) vend moins bien.</p><label class="btn"><input type="file" accept="image/jpeg,image/png,image/webp" multiple hidden data-ajout-photos>Ajouter des photos</label></div>' +
       (imgs.length ? '<ol class="photos" data-form="photos">' + imgs.map((i, k) => '<li class="photo' + (i.garde ? '' : ' ecartee') + '" data-sha="' + esc(i.sha) + '"><span class="photo-img"><img src="' + esc((b.liens || {})[i.chemin] || '') + '" alt="" loading="lazy">' + (i.texte ? '<span class="pill jaune">Texte incrusté</span>' : i.vu === false ? '<span class="pill gris" title="Nils ne l\'a pas encore regardée">Pas regardée</span>' : i.studio ? '<span class="pill bleu" title="' + esc('Studio photo' + (i.studio.legende ? ' : ' + i.studio.legende : '')) + '">' + esc(PLACE_STUDIO[i.studio.place] || 'Studio') + '</span>' : i.genere && !i.rendu3d ? '<span class="pill gris">IA</span>' : '') + (i.rendu3d ? '<span class="pill bleu">Packshot 3D</span>' : i.genere ? '<span class="pill jaune">Mise en scène IA</span>' : '') + (i.garde && i.sur_site === false && !i.genere && !i.rendu3d && !i.texte ? '<span class="pill gris" title="Le studio a fait mieux : cette photo du fournisseur reste dans le dossier mais n\'est plus montrée sur la boutique">Pas sur le site</span>' : '') + '</span>' +
         '<span class="photo-reglages"><select data-role aria-label="Rôle">' + Object.keys(ROLES).map((r) => '<option value="' + r + '"' + (i.role === r ? ' selected' : '') + '>' + ROLES[r] + '</option>').join('') + '</select>' +
         '<label class="case petit"><input type="checkbox" data-garde' + (i.garde ? ' checked' : '') + '> Gardée</label>' +
@@ -3050,6 +3064,11 @@
         a.disabled = true;
         const r = await agir('rushes_relancer', { id: b.id });
         appliquer(r.boutique); toast('C\'est reparti', 'ok'); suivreRushes(); return;
+      }
+      if (act === 'plateau-refaire') {
+        a.disabled = true;
+        const r = await agir('plateau_refaire', { id: b.id });
+        appliquer(r.boutique); demarrerSuivi(); toast('Iris prépare les vues', 'ok'); return;
       }
       if (act === 'photos-studio') {
         const s = b.studio_photo || {}, prix = prixStudio(s);
