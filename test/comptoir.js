@@ -6793,6 +6793,13 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await api('POST', { op: 'avancer', id: b.id });
     b = await db.one('hq_boutiques', { eq: { id: b.id } });
     egal([b.plateau.etat, /pied manque|Élargis/.test(b.plateau.raison), PL.aFaire(b)], ['impossible', true, false], 'deux essais, pas trois : la raison est dite, la boutique garde ce qu\'elle a');
+    // l'usine entière en panne (un paquet introuvable) : ce n'est pas la faute du produit, on réessaie plus tard
+    CLAUDE.controlePlateau = null;
+    await api('POST', { op: 'plateau_refaire', id: b.id });
+    for (const n of PL.PARTIES) { const c = (await porteUsine('GET', { op: 'plateau', boutique: String(b.id), partie: String(n) })).d; await porteUsine('POST', { op: 'plateau_partie', boutique: b.id, jeton: c.jeton, partie: n, ok: false, erreur: 'l\'usine n\'a pas pu s\'installer (outils)', secondes: 0 }); }
+    await api('POST', { op: 'avancer', id: b.id });
+    b = await db.one('hq_boutiques', { eq: { id: b.id } });
+    egal([b.plateau.etat, /pas pu s'installer/.test(b.plateau.erreur), PL.aFaire(b), PL.aFaire(Object.assign({}, b, { plateau: Object.assign({}, b.plateau, { le: new Date(Date.now() - 7 * 3600000).toISOString() }) }))], ['erreur', true, false, true], 'l\'usine en panne : ni un essai perdu ni un produit condamné, la tour réessaie six heures plus tard');
     // g. au passage régulier : une boutique en ligne jamais servie part seule, une à la fois ; une maison jamais
     CLAUDE.controlePlateau = null; CLAUDE.planPlateau = null;
     const toutes = await db.select('hq_boutiques', { in: { statut: ['en_ligne'] } });
