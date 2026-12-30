@@ -920,7 +920,13 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // qui les avait retombe sur les polices de sa direction
   const daR = DAm.composer({ direction: 'atelier', polices: { titre: 'youngserif', texte: 'fraunces' } });
   egal([daR.polices, DAm.policesDe({ direction: 'atelier', polices: { titre: 'youngserif', texte: 'unbounded' } }), DAm.palette({ direction: 'atelier' }).fond, DAm.palette({ direction: 'atelier' }).btn],
-    [undefined, { titre: 'newsreader', texte: 'hanken' }, '#FFFFFF', '#1C1A17'], 'les polices retirées retombent sur celles de la direction ; l\'atelier : fond blanc, bouton à l\'encre');
+    [undefined, { titre: 'familjen', texte: 'hanken' }, '#FFFFFF', '#1C1A17'], 'les polices retirées retombent sur celles de la direction ; l\'atelier : fond blanc, bouton à l\'encre');
+  // une charte d'avant (le fond crème de Moufli) se recalcule à l'affichage : la direction et la couleur choisies restent
+  {
+    const vieille = { direction: 'atelier', accent_choisi: '#b85a1e', polices: { titre: 'youngserif', texte: 'hanken' }, palette: Object.assign({}, DAm.composer({ direction: 'atelier', accent: '#b85a1e' }).palette, { fond: '#F6F1E8', surface: '#EFE7DA' }) }, neuve = DAm.aJour(vieille);
+    const recente = DAm.composer({ direction: 'atelier', accent: '#b85a1e' }), pop = DAm.composer({ direction: 'pop', accent: '#FF5A36' });
+    egal([neuve.palette.fond, neuve.palette.accent, neuve.accent_choisi, DAm.aJour(recente) === recente, DAm.aJour(pop) === pop, DAm.aJour(null), DAm.brandingStripe(vieille, 'Moufli').background_color], ['#FFFFFF', '#b85a1e', '#b85a1e', true, true, null, '#FFFFFF'], 'une charte au fond crème d\'avant passe au blanc d\'aujourd\'hui, sans toucher à sa couleur ; les autres ne bougent pas');
+  }
   // le SVG d'un symbole : rien qui s'exécute, rien qui va chercher ailleurs, rien qui porte un préfixe, le fond plein retiré
   const OUT = require('../lib/comptoir/outils'), SVGX = require('../lib/comptoir/svg');
   const sv = OUT.assainir('<?xml version="1.0"?><!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100"><path fill="#fff" d="M0 0H100V100H0Z"/><script>x()</script><a href="https://x" xlink:href="https://y"><path onclick="x()" fill="#c2410c" d="M20 20H80V80H20Z"/></a><image href="https://e/x.png"/><circle cx="50" cy="50" r="10" fill="url(https://e/p)" style="stroke:red;background:url(https://e/q)"/><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject><text>Lumo</text></svg>');
@@ -985,7 +991,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // les pistes de Clémence, relues : tout ce qui vient du modèle est ramené à ce que la tour sait dessiner
     const pn = MA.pisteNette({ nom: 'x'.repeat(200), typo: 'arial', casse: 'italique', approche: 0.9, poids: 5000, monogramme: 'etoile', icone: 'rouge', direction: 'cyber', accent: '#12345', titres: 'papyrus', texte: 'comic', ligne_sceau: '<b>Promo</b>' });
     egal([pn.nom.length <= 60, pn.typo, pn.casse, pn.approche, pn.poids, pn.monogramme, pn.icone, pn.direction, pn.accent, DAX.CLES_POLICES.indexOf(pn.titres) >= 0, DAX.CLES_POLICES.indexOf(pn.texte) >= 0, /</.test(pn.ligne_sceau)],
-      [true, 'newsreader', 'normale', 0.04, 600, 'cercle', 'encre', 'atelier', '#9a5b34', true, true, false], 'une piste hors des clous est ramenée à la typothèque, aux directions et aux polices de la tour');
+      [true, 'newsreader', 'normale', 0.04, 600, 'cercle', 'encre', 'atelier', '#2f6f62', true, true, false], 'une piste hors des clous est ramenée à la typothèque, aux directions et aux polices de la tour');
     // la planche d'une boutique sombre : tout se lit, rien ne déborde, et elle se rend en image deux fois de suite
     const pS = MA.pisteNette({ nom: 'La nuit', typo: 'syne', casse: 'majuscules', monogramme: 'carre', icone: 'accent', direction: 'nocturne', accent: '#8C7BFF', titres: 'schibsted', texte: 'inter', ligne_sceau: 'Écoute de nuit' });
     const bS = { id: 7, nom: 'Nocto', marque: { nom: 'Nocto', slogan: 'Le son, sans réveiller personne.' }, da: {}, produit: { categorie: 'Casque' }, contenu: { titre_produit: 'Le casque de nuit Nocto', puces: ['Arceau souple pour dormir de côté', '30 heures d\'autonomie', 'Bluetooth 5.3, une seule touche'], accroche: 'Écouter sans gêner.' }, offre: { prix: 49.9, livraison: { gratuite: true } }, images: [] };
@@ -6387,7 +6393,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const planA = pageA('sitemap.xml');
     egal([['collections/tables/', 'pieces/', 'atelier/', 'journal/choisir-une-table-basse/'].every((x) => planA.indexOf('https://comptoir-boutiques.vercel.app/b/calme-essai/' + x) >= 0), /\/b\/fauteuil-ourse\/<\/loc>/.test(planA)], [true, true], 'le plan du site donne toutes les pages de la maison et toutes ses pièces');
     const pA = K.avecMaison(psA[0], mA), pagesPA = VT.rendre(pA, PUB.contexteMaison(PUB.contexteLive(pA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psA, pA)), htPA = pagesPA[0].contenu;
-    egal([/<nav class="s-fil m-fil s-cadre"/.test(htPA), /href="\/b\/calme-essai\/collections\/tables\/">Tables<\/a>/.test(htPA), /Dans la composition/.test(htPA), /De la même collection/.test(htPA), /"@type":"BreadcrumbList"/.test(htPA), /<button class="s-panier [^"]*m-panier"/.test(htPA)],
+    egal([/<nav class="s-fil m-fil s-cadre"/.test(htPA), /href="\/b\/calme-essai\/collections\/tables\/">Tables<\/a>/.test(htPA), /Dans la composition/.test(htPA), /De la même collection|Les autres pièces/.test(htPA), /"@type":"BreadcrumbList"/.test(htPA), /<button class="s-panier [^"]*m-panier"/.test(htPA)],
       [true, true, true, true, true, true], 'une pièce : son fil d\'Ariane jusqu\'à sa collection, sa composition, ses voisines, l\'en-tête de la maison');
     // une pièce dont toutes les photos sont des montages du fournisseur : sa page reste, la maison ne la montre plus (ni
     // Google) ; si aucune pièce n'a de photo propre, on montre tout plutôt que rien
