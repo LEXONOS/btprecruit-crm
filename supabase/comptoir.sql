@@ -304,6 +304,11 @@ alter table public.hq_commandes add column if not exists expedition jsonb;
 -- images, marquées genere et studio.
 alter table public.hq_boutiques add column if not exists studio_photo jsonb;
 
+-- Les plateaux (29 décembre 2026) : le vrai produit détouré et posé dans un décor de studio rendu par l'usine
+-- (equipe/plateaux.js). Le plan, l'état de l'usine, le produit détouré, ses détails montrés du doigt, ses vraies cotes ;
+-- les vues vont dans images, marquées plateau, et les photos d'ambiance (ambiance.js) marquées ambiance.
+alter table public.hq_boutiques add column if not exists plateau jsonb;
+
 -- Les maisons (19 décembre 2026) : une boutique de secteur et ses produits. Une maison (genre « maison ») porte la
 -- marque, la charte, l'accueil, les pages communes et les commandes ; chacun de ses produits est une boutique ordinaire
 -- (maison_id), classée par potentiel (rang), qui prend la marque de sa maison.

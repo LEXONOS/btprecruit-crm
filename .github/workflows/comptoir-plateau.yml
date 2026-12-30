@@ -1,0 +1,78 @@
+# Les plateaux du Comptoir (Iris) : le vrai produit détouré sur ses vraies photos, posé dans un décor de studio aux
+# couleurs de la marque, rendu par Blender. La tour (lib/comptoir/equipe/plateaux.js) lance ces tâches en parallèle,
+# chacune rend une partie des vues (usine/plateau.js, usine/plateau.py), envoie ses fichiers dans le stockage de la tour
+# et rend compte. Rien de payant : ni image générée, ni service extérieur.
+# Comme les autres usines : le seul secret (HQ_USINE_SECRET) est posé par la tour et masqué par GitHub ; l'adresse de la
+# tour (HQ_TOUR) est une variable du dépôt, jamais une entrée.
+name: Plateaux du Comptoir
+run-name: "Plateaux de la boutique ${{ inputs.boutique }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      boutique:
+        description: "Numéro de la boutique"
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comptoir-plateau-${{ inputs.boutique }}
+  cancel-in-progress: true
+
+jobs:
+  rendre:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        partie: [1, 2, 3, 4]
+    env:
+      BOUTIQUE: ${{ inputs.boutique }}
+      PARTIE: ${{ matrix.partie }}
+    steps:
+      - name: Vérifier la demande
+        run: |
+          [[ "$BOUTIQUE" =~ ^[0-9]{1,12}$ ]] || { echo "numéro de boutique invalide"; exit 1; }
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            usine
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: usine/requirements-plateau.txt
+
+      # le modèle qui détoure (téléchargé une fois, vérifié par son empreinte à chaque départ)
+      - uses: actions/cache@v4
+        with:
+          path: ~/.plateau
+          key: plateau-modeles-v1
+
+      - name: Outils (bibliothèques de Blender, détourage, agrandissement)
+        run: |
+          for essai in 1 2 3; do
+            sudo apt-get update -qq || true
+            sudo apt-get install -y -qq --no-install-recommends libxrender1 libxxf86vm1 libxfixes3 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 libgomp1 > /dev/null && break
+            [[ "$essai" == 3 ]] && { echo "paquets introuvables après 3 essais"; exit 1; }
+            echo "liste des paquets incomplète, nouvel essai dans 20 s"; sleep 20
+          done
+          pip install -q -r usine/requirements-plateau.txt
+          python3 -c "import bpy; print('Blender', bpy.app.version_string)"
+
+      - name: Rendre
+        working-directory: usine
+        env:
+          HQ_TOUR: ${{ vars.HQ_TOUR }}
+          HQ_USINE_SECRET: ${{ secrets.HQ_USINE_SECRET }}
+        run: node plateau.js --boutique "$BOUTIQUE" --partie "$PARTIE"

@@ -217,6 +217,12 @@ function sortieDe(outil, prompt) {
     { numero: 2, surprise: 6, verite: 7, difference: 6, contenu: 7, credibilite: 8, simplicite: 8, remarque: 'Juste, mais déjà vu.' }], choisi: 1, avis: 'Le premier part d\'une gêne vécue et se filme sans rien inventer.', faiblesses: ['Le coup de lancement manquait d\'une date'],
     concept: { nom: 'Le voisin dort', idee: 'Lire tard sans réveiller personne : ta lumière reste sur ta page.', insight: 'Il se plaint dès que j\'allume la lumière.', tension: 'Le plafonnier qui réveille toute la chambre', rituel: 'Les vingt minutes de lecture avant de dormir', totem: 'Le cercle de lumière sur la page, filmé du dessus', manifeste: 'La nuit est à deux. La lumière est à toi. Tourne la page.',
       serie: { nom: 'Chapitre de nuit', format: '15 secondes, une page, un cercle de lumière', episodes: ['Le polar', 'Le bébé', 'Le train de nuit'] }, offre_signature: 'Le rituel du soir', coup: 'Un club de lecture de minuit en direct, le premier vendredi du mois', preuve: 'Faisceau dirigé, trois températures', difference: 'Les concurrents vendent une lampe, pas la paix du couple', mots: ['page', 'nuit', 'voisin'], jamais: ['révolutionnaire', 'miracle'] } };
+  // Iris et les plateaux (le vrai produit dans son décor) : par défaut aucune photo ne s'y prête, la chaîne continue ;
+  // le bloc « les plateaux » plus bas donne un vrai plan. Les ambiances : la première photo de chaque recherche.
+  if (outil === 'plan_plateaux') return JSON.parse(JSON.stringify(CLAUDE.planPlateau || { photos: [], sources: [], lampe: false, pose: 'table', murs: [], decors: [], points: [], ambiances: [], impossible: 'Les photos coupent le produit.' }));
+  if (outil === 'controle_plateaux') return JSON.parse(JSON.stringify((CLAUDE.controlePlateau && CLAUDE.controlePlateau(prompt)) || { vues: prompt.split('\n').filter((l) => /^Image \d+ : /.test(l)).map((l, k) => ({ numero: k + 1, entier: true, propre: true, credible: true, note: 8 })) }));
+  if (outil === 'choisir_ambiances') return { choix: prompt.split('\n').filter((l) => /^Recherche \d+ : /.test(l)).map((l, k) => ({ recherche: k + 1, photo: Number((/Photos (\d+)/.exec(l) || [])[1]), raison: 'juste' })) };
+  if (outil === 'sujets_photos') return { sujets: prompt.split('\n').filter((l) => /^\d+\. /.test(l)).map((l, k) => ({ numero: k + 1, requete: 'quiet evening home' })) };
   if (outil === 'plan_photo') return JSON.parse(JSON.stringify(CLAUDE.planPhoto || PLAN_PHOTO));
   if (outil === 'controle_photos') {
     // Salomé : le bandeau a changé le produit la première fois (refait, chez Bria) ; la main est notée 6 (la règle la
@@ -914,7 +920,13 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // qui les avait retombe sur les polices de sa direction
   const daR = DAm.composer({ direction: 'atelier', polices: { titre: 'youngserif', texte: 'fraunces' } });
   egal([daR.polices, DAm.policesDe({ direction: 'atelier', polices: { titre: 'youngserif', texte: 'unbounded' } }), DAm.palette({ direction: 'atelier' }).fond, DAm.palette({ direction: 'atelier' }).btn],
-    [undefined, { titre: 'newsreader', texte: 'hanken' }, '#FFFFFF', '#1C1A17'], 'les polices retirées retombent sur celles de la direction ; l\'atelier : fond blanc, bouton à l\'encre');
+    [undefined, { titre: 'familjen', texte: 'hanken' }, '#FFFFFF', '#1C1A17'], 'les polices retirées retombent sur celles de la direction ; l\'atelier : fond blanc, bouton à l\'encre');
+  // une charte d'avant (le fond crème de Moufli) se recalcule à l'affichage : la direction et la couleur choisies restent
+  {
+    const vieille = { direction: 'atelier', accent_choisi: '#b85a1e', polices: { titre: 'youngserif', texte: 'hanken' }, palette: Object.assign({}, DAm.composer({ direction: 'atelier', accent: '#b85a1e' }).palette, { fond: '#F6F1E8', surface: '#EFE7DA' }) }, neuve = DAm.aJour(vieille);
+    const recente = DAm.composer({ direction: 'atelier', accent: '#b85a1e' }), pop = DAm.composer({ direction: 'pop', accent: '#FF5A36' });
+    egal([neuve.palette.fond, neuve.palette.accent, neuve.accent_choisi, DAm.aJour(recente) === recente, DAm.aJour(pop) === pop, DAm.aJour(null), DAm.brandingStripe(vieille, 'Moufli').background_color], ['#FFFFFF', '#b85a1e', '#b85a1e', true, true, null, '#FFFFFF'], 'une charte au fond crème d\'avant passe au blanc d\'aujourd\'hui, sans toucher à sa couleur ; les autres ne bougent pas');
+  }
   // le SVG d'un symbole : rien qui s'exécute, rien qui va chercher ailleurs, rien qui porte un préfixe, le fond plein retiré
   const OUT = require('../lib/comptoir/outils'), SVGX = require('../lib/comptoir/svg');
   const sv = OUT.assainir('<?xml version="1.0"?><!DOCTYPE svg><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 100 100"><path fill="#fff" d="M0 0H100V100H0Z"/><script>x()</script><a href="https://x" xlink:href="https://y"><path onclick="x()" fill="#c2410c" d="M20 20H80V80H20Z"/></a><image href="https://e/x.png"/><circle cx="50" cy="50" r="10" fill="url(https://e/p)" style="stroke:red;background:url(https://e/q)"/><foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject><text>Lumo</text></svg>');
@@ -979,7 +991,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // les pistes de Clémence, relues : tout ce qui vient du modèle est ramené à ce que la tour sait dessiner
     const pn = MA.pisteNette({ nom: 'x'.repeat(200), typo: 'arial', casse: 'italique', approche: 0.9, poids: 5000, monogramme: 'etoile', icone: 'rouge', direction: 'cyber', accent: '#12345', titres: 'papyrus', texte: 'comic', ligne_sceau: '<b>Promo</b>' });
     egal([pn.nom.length <= 60, pn.typo, pn.casse, pn.approche, pn.poids, pn.monogramme, pn.icone, pn.direction, pn.accent, DAX.CLES_POLICES.indexOf(pn.titres) >= 0, DAX.CLES_POLICES.indexOf(pn.texte) >= 0, /</.test(pn.ligne_sceau)],
-      [true, 'newsreader', 'normale', 0.04, 600, 'cercle', 'encre', 'atelier', '#9a5b34', true, true, false], 'une piste hors des clous est ramenée à la typothèque, aux directions et aux polices de la tour');
+      [true, 'newsreader', 'normale', 0.04, 600, 'cercle', 'encre', 'atelier', '#2f6f62', true, true, false], 'une piste hors des clous est ramenée à la typothèque, aux directions et aux polices de la tour');
     // la planche d'une boutique sombre : tout se lit, rien ne déborde, et elle se rend en image deux fois de suite
     const pS = MA.pisteNette({ nom: 'La nuit', typo: 'syne', casse: 'majuscules', monogramme: 'carre', icone: 'accent', direction: 'nocturne', accent: '#8C7BFF', titres: 'schibsted', texte: 'inter', ligne_sceau: 'Écoute de nuit' });
     const bS = { id: 7, nom: 'Nocto', marque: { nom: 'Nocto', slogan: 'Le son, sans réveiller personne.' }, da: {}, produit: { categorie: 'Casque' }, contenu: { titre_produit: 'Le casque de nuit Nocto', puces: ['Arceau souple pour dormir de côté', '30 heures d\'autonomie', 'Bluetooth 5.3, une seule touche'], accroche: 'Écouter sans gêner.' }, offre: { prix: 49.9, livraison: { gratuite: true } }, images: [] };
@@ -1472,18 +1484,19 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     r = await api('GET', { op: 'apercu', id });
     vrai(/class="logo-img"/.test(r.d.html), 'un logo validé va dans l\'en-tête');
   }
-  vrai(/<figure class="vue vue-3d" data-glb="https:\/\/stockage\.test\/b\/\d+\/3d\/[0-9a-f]{8}-fixe-modele\.glb" data-usdz="https:\/\/stockage\.test\/[^"]+-fixe-modele\.usdz"/.test(r.d.html) && /class="ouvrir-3d"/.test(r.d.html) && /class="vignette vignette-3d"/.test(r.d.html) && /op=mv&v=4\.4\.0/.test(r.d.html), 'l\'aperçu montre le produit en 3D en deuxième vue (modèle chargé au toucher, réalité augmentée sur iPhone)');
+  vrai(/<figure class="vue vue-3d" data-glb="https:\/\/stockage\.test\/b\/\d+\/3d\/[0-9a-f]{8}-fixe-modele\.glb" data-usdz="https:\/\/stockage\.test\/[^"]+-fixe-modele\.usdz"/.test(r.d.html) && /class="ouvrir-3d"/.test(r.d.html) && /op=mv&v=4\.4\.0/.test(r.d.html), 'l\'aperçu montre le produit en 3D en deuxième vue (modèle chargé au toucher, réalité augmentée sur iPhone)');
   r = await api('GET', { op: 'mv', v: '4.4.0' });
   vrai(r.code === 200 && /customElements\.define\("model-viewer"|model-viewer/.test(r.txt) && /javascript/.test(r.entetes['content-type']) && /immutable/.test(r.entetes['cache-control']), 'la tour sert model-viewer elle-même (aucun autre site)');
-  // Iris, le studio photo, après les textes (il illustre leurs promesses) : sans le réglage automatique, il attend le
-  // clic de Louis, avec son prix ; rien ne part chez fal
+  // Iris, après les textes : d'abord les plateaux gratuits (ici aucune photo ne s'y prête, la chaîne continue sans eux),
+  // puis les mises en scène par IA, en option : sans le réglage automatique, elles attendent le clic de Louis, avec leur
+  // prix ; rien ne part chez fal
   {
     const falAvant = FALX.appels.length;
     r = await api('POST', { op: 'avancer', id });
     b = await db.one('hq_boutiques', { eq: { id } });
     const mPh = r.d.boutique.chaine.find((x) => x.id === 'photos');
-    egal([b.etape, mPh.etat, /Le studio photo attend ton feu vert : onglet Photos, environ 3,45 \$/.test(mPh.note), b.studio_photo || null, FALX.appels.length - falAvant, r.d.boutique.studio_photo.devis_defaut, r.d.boutique.studio_photo.auto],
-      ['guides', 'fait', true, null, 0, 3.45, false], 'Iris attend le feu vert de Louis : le prix est dit, aucune image n\'est faite, la chaîne continue');
+    egal([b.etape, mPh.etat, /Les mises en scène par IA sont en option : onglet Photos, environ 3,45 \$/.test(mPh.note) && b.plateau.etat === 'impossible', b.studio_photo || null, FALX.appels.length - falAvant, r.d.boutique.studio_photo.devis_defaut, r.d.boutique.studio_photo.auto],
+      ['guides', 'fait', true, null, 0, 3.45, false], 'pas de plateau possible pour ces photos : la chaîne continue ; les mises en scène payantes attendent le clic de Louis, prix dit, aucune image faite');
   }
   r = await api('POST', { op: 'avancer', id });
   b = await db.one('hq_boutiques', { eq: { id } });
@@ -1520,7 +1533,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   vrai(f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(glb3) + '.glb' && f.sha === IM.sha1(glb3)) && f3.some((f) => f.file === 'b/lumo/3d/' + IM.sha1(usdz3) + '.usdz') && f3.some((f) => f.file === '_c/mv.4.4.0.js') && f3.some((f) => f.file === '_c/meshopt.js') &&
     new RegExp('data-glb="/b/lumo/3d/' + IM.sha1(glb3) + '\\.glb" data-usdz="/b/lumo/3d/' + IM.sha1(usdz3) + '\\.usdz"').test(index), 'le produit en 3D est en ligne : le modèle, sa version iPhone, la visionneuse, tout servi par la boutique');
   vrai(VC.deploiements[0].files.some((f) => /^_c\/f\/besley\.woff2$/.test(f.file)), 'les polices de la charte sont servies par la boutique');
-  vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-mot\.svg"/.test(index) && /<footer class="pied">.*<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-mot_inverse\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-mot\.svg$/.test(f.file)) && VC.deploiements[0].files.filter((f) => /^b\/lumo\/marque\//.test(f.file)).length === 7 && !VC.deploiements[0].files.some((f) => /source|planche/.test(f.file)), 'le logo de la piste choisie en en-tête, en pied (version inversée) et en icône d\'onglet, ses sept fichiers déployés, jamais les planches');
+  vrai(/<img class="logo-img" src="\/b\/lumo\/marque\/[0-9a-f]{10}-mot\.svg"/.test(index) && /<footer class="pied s-pied">.*<img src="\/b\/lumo\/marque\/[0-9a-f]{10}-mot_inverse\.svg"/.test(index) && /rel="icon" type="image\/svg\+xml" href="\/b\/lumo\/marque\/[0-9a-f]{10}-monogramme\.svg"/.test(index) && VC.deploiements[0].files.some((f) => /^b\/lumo\/marque\/[0-9a-f]{10}-mot\.svg$/.test(f.file)) && VC.deploiements[0].files.filter((f) => /^b\/lumo\/marque\//.test(f.file)).length === 7 && !VC.deploiements[0].files.some((f) => /source|planche/.test(f.file)), 'le logo de la piste choisie en en-tête, en pied (version inversée) et en icône d\'onglet, ses sept fichiers déployés, jamais les planches');
   vrai(fichierDeploye('b/lumo/guides/' + b.guides[0].slug + '/index.html') !== null && /guides\//.test(fichierDeploye('b/lumo/sitemap.xml')) && /## Guides/.test(fichierDeploye('b/lumo/llms.txt')) && fichierDeploye('b/lumo/flux/google.xml') !== null, 'guides, plan du site, llms.txt et flux Shopping en ligne');
   const vj = JSON.parse(fichierDeploye('vercel.json'));
   vrai(/connect-src 'self' https:\/\/tour\.test blob:/.test(JSON.stringify(vj)) && vj.images.sizes.length > 3, 'la boutique ne parle qu\'à la tour, les images sont optimisées');
@@ -1529,8 +1542,8 @@ async function compte(identifiant, prenom, mdp, avecCle) {
   // le suivi voit le déploiement prêt
   r = await api('POST', { op: 'avancer', id });
   egal([r.d.boutique.chaine.find((x) => x.id === 'mise_en_ligne').etat, !!r.d.boutique.en_ligne, r.d.boutique.url], ['fait', true, 'https://comptoir-boutiques.vercel.app/b/lumo/'], 'la boutique est en ligne');
-  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'concept_creatif', 'jury_concept', 'plateforme', 'naming', 'charte', 'pistes_marque', 'critique_marque', 'vues_3d', 'verdict_3d', 'strategie_seo', 'textes', 'guides', 'relecture'], 'vingt appels à Claude : un par mission qui écrit ou cherche, deux pour le concept (les idées d\'Oscar, le jury), deux pour le studio de marque (les pistes, le jugement des planches), deux pour le studio 3D (choisir les photos, contrôler le modèle)');
-  vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.filter((x) => !x.bientot && !x.apres && ['mise_en_ligne', 'audit', 'photos'].indexOf(x.id) < 0).every((x) => x.cout > 0) && r.d.boutique.chaine.find((x) => x.id === 'photos').cout === 0, 'le coût de chaque mission est noté (le studio photo, qui attend le clic de Louis, n\'a rien coûté)');
+  egal(CLAUDE.appels.slice(debutAppels).map((x) => x.outil), ['fiche_produit', 'fournisseurs', 'etude_marche', 'veille', 'analyse_concurrence', 'voix_client', 'offre', 'concept_creatif', 'jury_concept', 'plateforme', 'naming', 'charte', 'pistes_marque', 'critique_marque', 'vues_3d', 'verdict_3d', 'strategie_seo', 'textes', 'plan_plateaux', 'guides', 'relecture'], 'vingt et un appels à Claude : un par mission qui écrit ou cherche (Iris regarde les photos avant ses plateaux), deux pour le concept (les idées d\'Oscar, le jury), deux pour le studio de marque (les pistes, le jugement des planches), deux pour le studio 3D (choisir les photos, contrôler le modèle)');
+  vrai(r.d.boutique.cout_usd > 0 && r.d.boutique.chaine.filter((x) => !x.bientot && !x.apres && ['mise_en_ligne', 'audit'].indexOf(x.id) < 0).every((x) => x.cout > 0) && r.d.boutique.chaine.find((x) => x.id === 'photos').cout < 0.5, 'le coût de chaque mission est noté (les photos : le seul regard d\'Iris ; les mises en scène payantes, qui attendent le clic de Louis, n\'ont rien coûté)');
   // la croissance, une fois en ligne : Max (Google Ads), Zoé (Meta et TikTok), Margaux (le rapport)
   egal(r.d.boutique.prochaine, 'pub_google', 'la boutique en ligne passe à la croissance');
   r = await api('POST', { op: 'avancer', id });
@@ -2953,7 +2966,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const ctxAv = Object.assign({}, ctxSans, { avis: await AV.publics(db, bq) });
     const avec = VT.rendre(bq, ctxAv), accueilAv = page(avec, 'index.html'), pageAv = page(avec, 'avis/index.html');
     egal([ctxAv.avis.n, ctxAv.avis.moyenne, ctxAv.avis.repartition], [1, 5, [1, 0, 0, 0, 0]], 'les avis publics : un avis, 5 sur 5');
-    vrai(/<section class="section" id="avis">/.test(accueilAv) && /aria-label="5 sur 5"/.test(accueilAv) && />Sam L\.<\/strong>/.test(accueilAv) && /Achat vérifié/.test(accueilAv) && /Publié le \d+ \S+ \d{4} · commande reçue le \d+ \S+ \d{4}/.test(accueilAv) && /1 avis vérifié</.test(accueilAv), 'la page produit montre l\'avis : la note, le nom, « achat vérifié », la date de publication et celle de la réception');
+    vrai(/<section class="s-section" id="avis">/.test(accueilAv) && /aria-label="5 sur 5"/.test(accueilAv) && />Sam L\.<\/strong>/.test(accueilAv) && /Achat vérifié/.test(accueilAv) && /Publié le \d+ \S+ \d{4}, commande reçue le \d+ \S+ \d{4}/.test(accueilAv) && /1 avis vérifié</.test(accueilAv), 'la page produit montre l\'avis : la note, le nom, « achat vérifié », la date de publication et celle de la réception');
     vrai(/Avis classés du plus récent au plus ancien/.test(accueilAv) && /Comment fonctionnent nos avis/.test(accueilAv) && /href="\/b\/lumo\/avis\/#regles"/.test(accueilAv), 'près des avis : le classement, le contrôle, le lien vers les règles');
     vrai(/sans réveiller/.test(accueilAv) && !/<b>sans réveiller<\/b>/.test(accueilAv) && /&lt;b&gt;sans réveiller&lt;\/b&gt;/.test(accueilAv), 'le texte du client est échappé');
     const ld = JSON.parse((accueilAv.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/) || [])[1] || '{}');
@@ -4234,22 +4247,23 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     // la boutique en ligne est republiée avec ses nouvelles images, chacune à sa place
     const ix = fichierDeploye('b/lumo/index.html') || '', fx = fichierDeploye('b/lumo/flux/google.xml') || '', dep = VC.deploiements[VC.deploiements.length - 1];
     const premiereVue = (ix0) => (/<figure class="vue[^"]*"><img src="([^"]+)"/.exec(ix0) || [])[1] || '';
+    const manifeste = (h) => (/<section class="s-mani"[\s\S]*?<\/section>/.exec(h) || [''])[0];
     const large = st.find((i) => i.studio.place === 'large');
-    const ouvertureHtml = (/<section class="ouverture">[\s\S]*?<\/section>/.exec(ix) || [''])[0];
+    const ouvertureHtml = (/<section class="s-ouv" id="ouverture">[\s\S]*?<\/section>/.exec(ix) || [''])[0];
     // (cette boutique s'ouvre plein cadre : l'image large du studio sur ordinateur, l'image d'ouverture sur téléphone ;
     // la galerie ne la répète pas, et le bandeau non plus)
-    vrai(VC.deploiements.length > depsP && b.da.hero === 'immersif' && ouvertureHtml.indexOf(large.sha) >= 0 && /<picture><source media="\(max-width: 720px\)" srcset="[^"]*/.exec(ouvertureHtml)[0].indexOf(ouv.sha) >= 0 && premiereVue(ix).indexOf(r1.sha) >= 0 && !/<section class="bandeau"/.test(ix) && /class="galerie galerie-portrait"/.test(ix) && /Certaines photos sont des mises en scène créées par IA à partir des photos du vrai produit/.test(ix),
-      'une boutique qui s\'ouvre plein cadre : l\'image large du studio sur ordinateur, son image d\'ouverture sur téléphone ; la galerie (en portrait) ne la répète pas et dit que certaines photos sont des mises en scène créées par IA');
-    vrai(/<section class="section" id="moments">/.test(ix) && (ix.match(/<figure class="moment">/g) || []).length === 2 && /<figcaption>Dans le canapé<\/figcaption>/.test(ix) && /<figcaption>Dans le train<\/figcaption>/.test(ix) && !/Au bureau<\/figcaption>/.test(ix) && /class="gros-plans" style="--n:2"/.test(ix) && /<section class="final-plein" id="commander">/.test(ix),
-      'les deux moments gardés avec leur légende (pas celui écarté), les gros plans en grille, l\'appel final posé sur l\'image d\'ouverture');
+    vrai(VC.deploiements.length > depsP && b.da.hero === 'immersif' && ouvertureHtml.indexOf(large.sha) >= 0 && /<picture><source media="\(max-width: 920px\)" srcset="[^"]*/.exec(ouvertureHtml)[0].indexOf(ouv.sha) >= 0 && manifeste(ix).indexOf(large.sha) < 0 && /Certaines photos sont des mises en scène créées par IA à partir des photos du vrai produit/.test(ix),
+      'une boutique qui s\'ouvre plein cadre : l\'image large du studio sur ordinateur, son image d\'ouverture sur téléphone ; elle ne revient pas en grand plus bas ; la galerie dit que certaines photos sont des mises en scène créées par IA');
+    vrai(/<section class="s-section" id="moments">/.test(ix) && (ix.match(/<figure class="moment">/g) || []).length === 2 && /<figcaption>Dans le canapé<\/figcaption>/.test(ix) && /<figcaption>Dans le train<\/figcaption>/.test(ix) && !/Au bureau<\/figcaption>/.test(ix) && dets.every((i) => (/<section class="s-section" id="details">[\s\S]*?<\/section>/.exec(ix) || [''])[0].indexOf(i.sha) >= 0) && /<section class="s-final[^"]*" id="commander"><span class="s-paire/.test(ix),
+      'les deux moments gardés avec leur légende (pas celui écarté), chaque gros plan à côté du détail qu\'il montre, l\'appel final posé sur une grande image');
     {
       // la même boutique, la galerie d'abord : l'ouverture du studio en tête, le bandeau plein écran avec la phrase de la marque
       const bG = Object.assign({}, b, { da: Object.assign({}, b.da, { hero: 'galerie' }) });
       const ixG = VT.rendre(bG, PUB.contexteLive(bG, 'comptoir-boutiques.vercel.app', await PUB.vendeurDe(db, await db.one('hq_createurs', { eq: { id: louis.id } })), { cle: 'sk_test_x', mode: 'test' })).find((f) => f.chemin === 'index.html').contenu;
-      const bandeau = (/<section class="bandeau"[\s\S]*?<\/section>/.exec(ixG) || [''])[0];
-      vrai(premiereVue(ixG).indexOf(ouv.sha) >= 0 && !/<section class="ouverture">/.test(ixG) && bandeau.indexOf(large.sha) >= 0 && /La lumière qui lit avec vous/.test(bandeau), 'la galerie d\'abord : elle s\'ouvre sur l\'image d\'ouverture du studio, et le bandeau plein écran porte la phrase de la marque');
+      const bandeau = manifeste(ixG);
+      vrai(premiereVue(ixG).indexOf(ouv.sha) >= 0 && !/id="ouverture"/.test(ixG) && bandeau.indexOf(large.sha) >= 0 && /Le soir, la lumière devrait éclairer votre livre/.test(bandeau), 'la galerie d\'abord : elle s\'ouvre sur l\'image d\'ouverture du studio, et le bandeau plein écran porte la phrase de la marque');
     }
-    const ligneB = (/<section class="section" id="benefices">[\s\S]*?<\/section>/.exec(ix) || [''])[0];
+    const ligneB = (/<section class="s-section" id="benefices">[\s\S]*?<\/section>/.exec(ix) || [''])[0];
     vrai(ligneB.indexOf(ben.sha) >= 0 && ligneB.indexOf(ben.sha) < ligneB.indexOf('Une lumière sur la page') && /Mises en scène créées par IA/.test(ligneB), 'le premier bénéfice est illustré par l\'image faite pour lui, et la rubrique le dit');
     const jsonld = Array.from(ix.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)).map((m) => JSON.parse(m[1])).find((x) => x['@type'] === 'Product') || {};
     vrai((jsonld.image || [])[0] && jsonld.image[0].indexOf(r1.sha) >= 0 && /<g:image_link>[^<]*/.exec(fx)[0].indexOf(r1.sha) >= 0 && !st.some((i) => i.genere && fx.indexOf(i.sha) >= 0),
@@ -5188,9 +5202,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const flux12 = pages12.find((f) => f.chemin === 'flux/google.xml').contenu;
     egal([(flux12.match(/<item>/g) || []).length, /<g:color>/.test(flux12)], [2, true], 'le flux Google Shopping : un article par couleur (la prise unique n\'en fait plus un produit à deux options)');
     // au panier, une option sans choix se dit avec son nom (« Prise EU », pas « EU » tout court)
-    const srcLib = /function libelle\(c\)\{[\s\S]*?return bouts\.join\(" · "\)\}/.exec(require('../lib/comptoir/vitrine/client').JS)[0];
+    const srcLib = /function libelle\(c\)\{[\s\S]*?return bouts\.join\(", "\)\}/.exec(require('../lib/comptoir/vitrine/client').JS)[0];
     const libelle12 = new Function('D', srcLib + '; return libelle;')(D12);
-    egal([libelle12({ lot: { q: 1 }, v: { Couleur: 'Noir', Prise: 'EU' } }), libelle12({ lot: { q: 2 }, v: { Couleur: 'Crème', Prise: 'EU' } })], ['Noir · Prise EU', 'Lot de 2 · Crème · Prise EU'], 'le panier nomme la prise');
+    egal([libelle12({ lot: { q: 1 }, v: { Couleur: 'Noir', Prise: 'EU' } }), libelle12({ lot: { q: 2 }, v: { Couleur: 'Crème', Prise: 'EU' } })], ['Noir, Prise EU', 'Lot de 2, Crème, Prise EU'], 'le panier nomme la prise');
     // Sami relie deux combinaisons, pas six
     egal(require('../lib/comptoir/equipe/appro').combinaisons(b).map((x) => x.cle), ['Couleur=Noir|Prise=EU', 'Couleur=Crème|Prise=EU'], 'les combinaisons à relier au fournisseur : les deux couleurs en prise européenne');
     // la caisse refuse une prise qui n'est pas vendue, même demandée à la main
@@ -5333,10 +5347,10 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     ctxM.contexteDe = (p) => PUB.contexteLive(p, 'comptoir-boutiques.vercel.app', vendeur13, { cle: 'sk_test_x', mode: 'test' });
     const pagesM = VT.rendre(m13, ctxM), accM = pagesM.find((f) => f.chemin === 'index.html').contenu;
     const DM = JSON.parse(accM.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/)[1]);
-    const eng13 = ((accM.match(/<ul class="m-engagements">([\s\S]*?)<\/ul>/) || [])[1] || '');
-    egal([(accM.match(/class="m-carte"/g) || []).length, (accM.match(/<h1/g) || []).length, /<h1 class="m-titre-xxl">Le feu, sans conduit ni travaux<\/h1>/.test(accM), /Livrés en 30 jours/.test(accM), (eng13.match(/<li>/g) || []).length, /href="\/b\/poele-de-table-en-acier\/"/.test(accM)],
-      [3, 1, true, false, 1, true], 'l\'accueil : trois cartes vers les pages des produits, l\'ouverture sur la scène du studio ; les phrases aux chiffres faux tombent (la livraison en 30 jours, en 2 jours, 14 jours de retour quand la maison en donne 30)');
-    egal([/class="m-collection-nom">Les poêles<\/span>/.test(accM), /Pourquoi Ardenta/.test(accM), /Quand vais-je recevoir ma commande/.test(accM), /Sous 48 h/.test(accM), DM.s, DM.pr, DM.lots.length, /"@type":"ItemList"/.test(accM), /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accM)],
+    const eng13 = ((accM.match(/<ul class="s-faits m-engagements"[^>]*>([\s\S]*?)<\/ul>/) || [])[1] || '');
+    egal([(accM.match(/class="m-carte s-carte/g) || []).length, (accM.match(/<h1/g) || []).length, /<h1 class="s-t1">Le feu, sans conduit ni travaux<\/h1>/.test(accM), /Livrés en 30 jours|2 jours partout|14 jours pour changer/.test(accM), (eng13.match(/<li>/g) || []).length, /href="\/b\/poele-de-table-en-acier\/"/.test(accM)],
+      [3, 1, true, false, 4, true], 'l\'accueil : trois cartes vers les pages des produits, l\'ouverture sur la scène du studio ; les phrases aux chiffres faux tombent (la livraison en 30 jours, en 2 jours, 14 jours de retour quand la maison en donne 30)');
+    egal([/href="\/b\/[a-z0-9-]+\/collections\/poeles\/">Les poêles<\/a>/.test(accM), /Pourquoi Ardenta/.test(accM), /Quand vais-je recevoir ma commande/.test(accM), /Sous 48 h/.test(accM), DM.s, DM.pr, DM.lots.length, /"@type":"ItemList"/.test(accM), /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accM)],
       [true, true, true, false, m13.slug, undefined, 0, true, true], 'les collections, l\'histoire, les questions (les délais écrits par le code), le panier de la maison, la liste des produits pour Google, ses pages communes');
     egal(['merci/index.html', 'suivi/index.html', 'cgv/index.html', 'sitemap.xml', 'llms.txt', 'flux/google.xml'].every((ch) => pagesM.some((f) => f.chemin === ch)), true, 'la maison a ses pages communes, son plan du site, son résumé pour les assistants et son flux Google');
     const flux13 = pagesM.find((f) => f.chemin === 'flux/google.xml').contenu, plan13 = pagesM.find((f) => f.chemin === 'sitemap.xml').contenu;
@@ -5346,7 +5360,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const ctxP = PUB.contexteMaison(PUB.contexteLive(pm13, 'comptoir-boutiques.vercel.app', vendeur13, { cle: 'sk_test_x', mode: 'test' }), m13, ps13, pm13);
     const pagesP = VT.rendre(pm13, ctxP), accP = pagesP.find((f) => f.chemin === 'index.html').contenu;
     const DP = JSON.parse(accP.match(/<script type="application\/json" id="cpt">([\s\S]*?)<\/script>/)[1]);
-    egal([pagesP.map((f) => f.chemin).join(','), DP.s, DP.pr, /De la même collection|Les autres pièces/.test(accP), (accP.match(/class="m-carte"/g) || []).length, /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accP), new RegExp('<a class="marque-nom" href="/b/' + m13.slug + '/"').test(accP), /--f-titre/.test(accP), /<nav class="m-fil cadre"/.test(accP)],
+    egal([pagesP.map((f) => f.chemin).join(','), DP.s, DP.pr, /De la même collection|Les autres pièces/.test(accP), (accP.match(/class="m-carte s-carte/g) || []).length, /href="\/b\/[a-z0-9-]+\/cgv\/"/.test(accP), new RegExp('<a class="marque-nom" href="/b/' + m13.slug + '/"').test(accP), /--f-titre/.test(accP), /<nav class="s-fil m-fil s-cadre"/.test(accP)],
       ['index.html', m13.slug, ps13[1].slug, true, 2, true, true, true, true], 'le produit : sa page seule (les pages communes sont celles de la maison), le panier de la maison, les deux autres produits, la charte de la maison');
     // le panier commun : deux produits, une commande, un paiement
     r = await client({ op: 'commander', boutique: m13.slug, lignes: [{ p: ps13[1].slug, lot: 1, qte: 1, variante: { Couleur: 'Noir' } }, { p: ps13[2].slug, lot: 2, qte: 1, variante: {} }] });
@@ -5383,7 +5397,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const nDep13 = VC.deploiements.length;
     const pub13 = await PUB.publier(db, { raison: 'maison' });
     egal([pub13.publie, VC.deploiements.length - nDep13], [true, 1], 'la publication part');
-    egal([!!fichierDeploye('b/' + m13.slug + '/index.html'), !!fichierDeploye('b/' + m13.slug + '/cgv/index.html'), !!fichierDeploye('b/' + ps13[1].slug + '/index.html'), fichierDeploye('b/' + ps13[1].slug + '/cgv/index.html'), /class="m-carte"/.test(fichierDeploye('b/' + m13.slug + '/index.html')), VC.deploiements[VC.deploiements.length - 1].files.some((x) => x.file.indexOf('b/' + ps13[1].slug + '/img/') === 0)],
+    egal([!!fichierDeploye('b/' + m13.slug + '/index.html'), !!fichierDeploye('b/' + m13.slug + '/cgv/index.html'), !!fichierDeploye('b/' + ps13[1].slug + '/index.html'), fichierDeploye('b/' + ps13[1].slug + '/cgv/index.html'), /class="m-carte s-carte/.test(fichierDeploye('b/' + m13.slug + '/index.html')), VC.deploiements[VC.deploiements.length - 1].files.some((x) => x.file.indexOf('b/' + ps13[1].slug + '/img/') === 0)],
       [true, true, true, null, true, true], 'en ligne : l\'accueil et les pages communes de la maison, la page de chaque produit et ses photos (sans pages communes en double)');
     await db.update('hq_boutiques', { statut: 'pause' }, { eq: { id: mid } });
     await PUB.ecrireEtat(db, { en_cours: null, a_publier: false });
@@ -5397,9 +5411,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     r = await api('GET', { op: 'boutique', id: ps13[1].id });
     egal([r.d.boutique.dans_maison.id, r.d.boutique.dans_maison.nom, r.d.boutique.marque.nom], [mid, 'Ardenta', 'Ardenta'], 'un produit dans le Comptoir : sa maison, avec sa marque');
     r = await api('GET', { op: 'apercu', id: mid });
-    vrai(r.code === 200 && /class="m-carte"/.test(r.d.html || ''), 'l\'aperçu de la maison montre ses produits');
+    vrai(r.code === 200 && /class="m-carte s-carte/.test(r.d.html || ''), 'l\'aperçu de la maison montre ses produits');
     r = await api('GET', { op: 'apercu', id: mid, page: 'pieces' });
-    vrai(r.code === 200 && /<h1 class="m-titre-xxl">Index<\/h1>/.test(r.d.html || '') && (r.d.html.match(/class="m-index-ligne"/g) || []).length === 3, 'l\'aperçu de l\'index des pièces : les trois pièces, comme le tableau d\'un plan');
+    vrai(r.code === 200 && /<h1 class="s-t1">Toute la collection<\/h1>/.test(r.d.html || '') && (r.d.html.match(/class="m-index-ligne"/g) || []).length === 3, 'l\'aperçu de toute la collection : les trois pièces en images, puis côte à côte dans un tableau pour comparer');
     r = await api('GET', { op: 'apercu', id: ps13[1].id });
     vrai(r.code === 200 && /De la même collection|Les autres pièces/.test(r.d.html || '') && /Ardenta/.test(r.d.html || ''), 'l\'aperçu d\'un produit : avec la marque de la maison et les autres produits');
     // le studio photo pour tous les produits prêts, d'un clic : un par passage
@@ -5868,7 +5882,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const pl = (k) => ({ video: { chemin: 'b/9/3d/x-' + k + '-plan.mp4', sha: 'v' + k, taille: 4000 }, poster: { sha: 'f' + k, chemin: 'b/9/f' + k + '.jpg', largeur: 720, hauteur: 1280 }, fond: k === 'revele' ? '#14161b' : '#e6e6e8' });
     const avec3d = Object.assign({}, fixe, { modele3d: { etat: 'pret', web: { plans: { tour: pl('tour'), approche: pl('approche'), revele: pl('revele') } } } });
     const html = VT.rendre(avec3d, ctx).find((f) => f.chemin === 'index.html').contenu;
-    const piste = html.slice(html.indexOf('<div class="galerie-piste"'), html.indexOf('<div class="galerie-vignettes"'));
+    const piste = html.slice(html.indexOf('<div class="galerie-piste"'), html.indexOf('<div class="boite"'));
     const figures = piste.match(/<figure class="[^"]+"/g) || [];
     const angles = html.slice(html.indexOf('id="angles"'), html.indexOf('</section>', html.indexOf('id="angles"')));
     egal([figures.slice(0, 2), /data-src="\/b\/lumo\/v\/vtour\.mp4"/.test(piste), /poster="\/_vercel\/image\?url=%2Fb%2Flumo%2Fimg%2Fftour\.jpg/.test(piste), /--film-fond:#e6e6e8/.test(piste),
@@ -5878,7 +5892,7 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([VT.videosPubliees(avec3d).map((v) => v.sha), VT.imagesPubliees(avec3d).map((i) => i.sha).filter((x) => /^f/.test(x)), VT.videosPubliees(Object.assign({}, avec3d, { modele3d: Object.assign({}, avec3d.modele3d, { etat: 'rejete' }) })).length],
       [['vtour', 'vapproche', 'vrevele'], ['ftour', 'fapproche', 'frevele'], 0], 'la publication emporte les vidéos et leurs affiches ; un modèle écarté, rien');
     const sansUrl = Object.assign({}, ctx); delete sansUrl.urlVideo;
-    vrai(!/vue-film|id="angles"/.test(VT.rendre(avec3d, sansUrl).find((f) => f.chemin === 'index.html').contenu), 'un contexte sans adresse de vidéo n\'écrit pas de lecteur vide');
+    vrai(!/<figure class="vue vue-film"|id="angles"/.test(VT.rendre(avec3d, sansUrl).find((f) => f.chemin === 'index.html').contenu), 'un contexte sans adresse de vidéo n\'écrit pas de lecteur vide');
     const { JS } = require('../lib/comptoir/vitrine/client');
     vrai(/prefers-reduced-motion/.test(JS) && /saveData/.test(JS) && /\.film video/.test(JS) && /\[data-decale\]/.test(JS), 'le programme de la page lit les films à l\'écran, jamais seul pour qui demande moins d\'animations ou économise ses données ; la couleur choisie retrouve sa photo malgré les vidéos glissées');
   }
@@ -6011,20 +6025,20 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const rate = { sha: 'p1', chemin: 'b/9/p1.jpg', largeur: 1600, hauteur: 2000, garde: true, role: 'ambiance', vu: true, genere: true, ordre: 0.2, studio: { place: 'pose' }, film: { etat: 'rejete', video: { chemin: 'b/9/films/vp1.mp4', sha: 'vp1' } } };
     const bv = Object.assign({}, fixe, { images: fixe.images.concat([o1, l1, rate]) });
     const html = VT.rendre(bv, ctx).find((f) => f.chemin === 'index.html').contenu;
-    const piste = html.slice(html.indexOf('<div class="galerie-piste"'), html.indexOf('<div class="galerie-vignettes"'));
-    const bandeau = html.slice(html.indexOf('<section class="bandeau"'), html.indexOf('</section>', html.indexOf('<section class="bandeau"')));
-    egal([/^<div class="galerie-piste"[^>]*><figure class="vue vue-vivante"><img [^>]*alt="[^"]+"[^>]*><div class="film film-fond"><video muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback data-src="\/b\/lumo\/v\/vo1\.mp4" aria-hidden="true"><\/video><button type="button" class="film-bouton" data-film-bouton aria-label="Lire la vidéo" hidden>/.test(piste),
+    const piste = html.slice(html.indexOf('<div class="galerie-piste"'), html.indexOf('<div class="boite"'));
+    const bandeau = html.slice(html.indexOf('<section class="s-mani"'), html.indexOf('</section>', html.indexOf('<section class="s-mani"')));
+    egal([/^<div class="galerie-piste"[^>]*><figure class="vue vue-vivante[^"]*"><img [^>]*alt="[^"]+"[^>]*><div class="film film-fond"><video muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback data-src="\/b\/lumo\/v\/vo1\.mp4" aria-hidden="true"><\/video><button type="button" class="film-bouton" data-film-bouton aria-label="Lire la vidéo" hidden>/.test(piste),
       /data-src="\/b\/lumo\/v\/vl1\.mp4"/.test(bandeau), /poster=/.test(piste.split('vue-vivante')[1].split('</figure>')[0]), /vp1/.test(html), /autoplay/.test(html)],
       [true, true, false, false, false], 'l\'ouverture vit dans la galerie et le bandeau au-dessus de sa phrase, sur leur photo (pas d\'affiche en double) ; un film écarté ne sort pas ; rien ne démarre sans le programme');
     egal(VT.videosPubliees(bv).map((v) => v.sha), ['vo1', 'vl1'], 'la publication emporte les films prêts, pas l\'écarté');
     const imm = Object.assign({}, bv, { da: Object.assign({}, bv.da, { hero: 'immersif' }) });
     const hImm = VT.rendre(imm, ctx).find((f) => f.chemin === 'index.html').contenu;
-    const ouv = hImm.slice(hImm.indexOf('<section class="ouverture">'), hImm.indexOf('</section>', hImm.indexOf('<section class="ouverture">')));
-    egal([/class="film film-fond film-grand sauf-tel"><video [^>]*data-src="\/b\/lumo\/v\/vl1\.mp4"/.test(ouv), /class="film film-fond film-tel"><video [^>]*data-src="\/b\/lumo\/v\/vo1\.mp4"/.test(ouv), ouv.indexOf('<picture>') < ouv.indexOf('film-fond')],
+    const ouv = hImm.slice(hImm.indexOf('<section class="s-ouv"'), hImm.indexOf('</section>', hImm.indexOf('<section class="s-ouv"')));
+    egal([/class="film film-fond sauf-tel"><video [^>]*data-src="\/b\/lumo\/v\/vl1\.mp4"/.test(ouv), /class="film film-fond film-tel"><video [^>]*data-src="\/b\/lumo\/v\/vo1\.mp4"/.test(ouv), ouv.indexOf('<picture>') < ouv.indexOf('film-fond')],
       [true, true, true], 'l\'ouverture plein cadre : le film du bandeau sur grand écran, celui de l\'ouverture sur téléphone, posés sur la photo');
     const { JS } = require('../lib/comptoir/vitrine/client');
     const CSSV = require('../lib/comptoir/vitrine/css');
-    const css = typeof CSSV === 'string' ? CSSV : (CSSV.CSS || CSSV.css || Object.values(CSSV).find((v) => typeof v === 'string' && /\.film/.test(v)) || '');
+    const css = CSSV.cssPour(bv.da, {});
     vrai(/"playing",function\(\)\{v\.classList\.add\("vit"\)\}/.test(JS) && /\.film-fond video\{object-fit:cover;opacity:0/.test(css) && /\.film-fond video\.vit\{opacity:1\}/.test(css) && /\.film-tel\{display:none\}/.test(css),
       'le film reste invisible tant qu\'il ne joue pas : la photo ne disparaît jamais sur un réseau lent');
   }
@@ -6139,7 +6153,9 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     await FI.tick(db, Date.now() + 600000);
     bN = await db.one('hq_boutiques', { eq: { id: lum.id } });
     const auto = bN.images.filter((i) => i.film && i.film.par === 'auto');
-    egal(auto.map((i) => [i.studio.saison, i.studio.place, i.film.etat]).sort(), [['noel', 'large', 'demande'], ['noel', 'ouverture', 'demande']], 'sous le plafond : les scènes du décor du jour (Noël) partent toutes seules, celles qui ne se voient pas attendent');
+    // (le décor du jour où tourne ce test : Noël jusqu'au 25, l'hiver ensuite, les images de toujours le reste de l'année)
+    const duJourS = require('../lib/comptoir/saisons').actives(new Date()).find((x) => ['noel', 'hiver'].indexOf(x) >= 0);
+    egal(auto.map((i) => [i.studio.saison, i.studio.place, i.film.etat]).sort(), [[duJourS, 'large', 'demande'], [duJourS, 'ouverture', 'demande']], 'sous le plafond : les scènes du décor du jour partent toutes seules, celles qui ne se voient pas attendent');
 
     // g. le décor du jour change : les boutiques qui ont des images de saison se republient seules, une fois
     for (let i = 0; i < 4 && (await PUB.lireEtat(db)).en_cours; i++) await PUB.suivre(db);
@@ -6334,22 +6350,22 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const accA = pageA('index.html'), idxA = pageA('pieces/index.html'), colA = pageA('collections/tables/index.html'), artA = pageA('journal/choisir-une-table-basse/index.html');
     egal([['collections/tables/index.html', 'collections/assises/index.html', 'pieces/index.html', 'atelier/index.html', 'journal/index.html', 'journal/choisir-une-table-basse/index.html', 'cgv/index.html', 'sitemap.xml'].every((x) => pagesA.some((f) => f.chemin === x)), pagesA.some((f) => f.chemin === 'robots.txt')],
       [true, false], 'la maison a ses collections, son index, son atelier, son journal et ses pages communes (son fichier robots seulement sur son domaine)');
-    egal([/<html lang="fr" class="d-architecture/.test(accA), (accA.match(/class="m-carte"/g) || []).length, /data-forme="l"/.test(accA), /690\u00a0€/.test(accA), /449,90\u00a0€/.test(accA), /Livré en 2 jours/.test(accA), /L'ensemble<\/span><span>1\u00a0110\u00a0€/.test(accA), /"@type":"OnlineStore"/.test(accA)],
-      [true, 3, true, true, true, false, true, true], 'l\'accueil d\'un studio : trois vignettes en grille de magazine, les prix ronds sans centimes, la composition et le prix de l\'ensemble, une phrase au délai faux qui tombe');
+    egal([/<html lang="fr" class="d-architecture/.test(accA), (accA.match(/class="m-carte s-carte/g) || []).length, (accA.match(/<article class="m-carte s-carte t"/g) || []).length === 3, /690\u00a0€/.test(accA), /449,90\u00a0€/.test(accA), /Livré en 2 jours/.test(accA), /L'ensemble<\/span><span>1\u00a0110\u00a0€/.test(accA), /"@type":"OnlineStore"/.test(accA)],
+      [true, 3, true, true, true, false, true, true], 'l\'accueil d\'un studio : trois pièces, trois cartes égales, les prix ronds sans centimes, la composition et le prix de l\'ensemble, une phrase au délai faux qui tombe');
     // une seule pièce en ligne, avec la seule photo du fournisseur (1 000 pixels) : l'ouverture la cadre au lieu de l'étirer, la
     // carte se centre sur la moitié (Allumo, 22 déc.)
     const psB = [Object.assign({}, psA[0], { images: [ph('v9', null, 1000, 1000)] })];
     const ctxB = PUB.contexteMaison(PUB.contexteLive(mA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psB);
     ctxB.contexteDe = ctxA.contexteDe;
     const accB = (VT.rendre(mA, ctxB).find((f) => f.chemin === 'index.html') || {}).contenu || '';
-    egal([/class="m-ouverture-image[^"]*cadree/.test(accB), /<a class="m-carte" data-forme="centre"/.test(accB), /<a class="m-carte" data-forme="plein"/.test(accB), VMx.assezGrande({ largeur: 1000 }), VMx.assezGrande({ largeur: 1000, studio: { place: 'large' } }), VMx.assezGrande({ largeur: 2000 })],
-      [true, true, false, false, true, true], 'une petite photo n\'est jamais étirée sur tout l\'écran : ouverture cadrée, pièce seule centrée');
+    egal([/<section class="s-ouv partagee"/.test(accB), /<article class="m-carte s-carte seule"/.test(accB), /<section class="s-ouv"/.test(accB), VMx.assezGrande({ largeur: 1000 }), VMx.assezGrande({ largeur: 1000, studio: { place: 'large' } }), VMx.assezGrande({ largeur: 2000 })],
+      [true, true, false, false, true, true], 'une petite photo n\'est jamais étirée sur tout l\'écran : l\'image d\'un côté, la couleur de la marque de l\'autre ; une pièce seule prend toute la rangée');
     // une grande photo carrée (un lampadaire de 1 920 pixels) est cadrée aussi : en pleine largeur elle perdait la tête de
     // la pièce ; une photo en paysage, elle, remplit l'ouverture
     const accDe = (img) => { const psX = [Object.assign({}, psA[0], { images: [img] })]; const cX = PUB.contexteMaison(PUB.contexteLive(mA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psX); cX.contexteDe = ctxA.contexteDe; return (VT.rendre(mA, cX).find((f) => f.chemin === 'index.html') || {}).contenu || ''; };
     const accCarre = accDe(ph('v8', null, 1920, 1920)), accLarge = accDe(ph('v7', null, 2400, 1500));
-    egal([/class="m-ouverture-image[^"]*cadree/.test(accCarre), /data-forme="centre"/.test(accCarre), /class="m-ouverture-image[^"]*cadree/.test(accLarge), /<a class="m-carte" data-forme="plein"/.test(accLarge), VMx.pleineLargeur({ largeur: 1920, hauteur: 1920 }), VMx.pleineLargeur({ largeur: 2400, hauteur: 1500 })],
-      [true, true, false, true, false, true], 'une grande photo carrée est cadrée (la pièce entière) ; une photo en paysage remplit la pleine largeur');
+    egal([/<section class="s-ouv partagee"/.test(accCarre), /<section class="s-ouv"/.test(accCarre), /<section class="s-ouv partagee"/.test(accLarge), /<section class="s-ouv"/.test(accLarge), VMx.pleineLargeur({ largeur: 1920, hauteur: 1920 }), VMx.pleineLargeur({ largeur: 2400, hauteur: 1500 })],
+      [true, false, false, true, false, true], 'une grande photo carrée est cadrée (la pièce entière, à côté de la phrase) ; une photo en paysage remplit la pleine largeur');
     egal(['Allumo, la lampe de table en bois', 'Allumo : le lampadaire', 'Table Dune', 'Allumo'].map((t) => VMx.nomDe({ contenu: { titre_produit: t }, marque: { nom: 'Allumo' } })),
       ['Lampe de table en bois', 'Lampadaire', 'Table Dune', 'Allumo'], 'dans les listes de la maison, une pièce se nomme sans la marque devant');
     // l'élision devant le nom de la marque : « les pièces d'Allumo », « de Moufli »
@@ -6364,21 +6380,28 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     const pagesAd = VT.rendre(mAd, ctxAd), pageAd = (ch) => (pagesAd.find((f) => f.chemin === ch) || {}).contenu || '';
     const renvoiAd = pageAd('collections/tables/index.html'), planAd = pageAd('sitemap.xml');
     const pAd = K.avecMaison(psA[0], mAd), htPAd = VT.rendre(pAd, PUB.contexteMaison(PUB.contexteLive(pAd, 'comptoir-boutiques.vercel.app', vendA, null), mAd, psA, pAd))[0].contenu;
-    egal([/<h1 class="m-titre-xxl">Tables<\/h1>/.test(pageAd('collections/tables-basses-design/index.html')), /http-equiv="refresh" content="0; url=\.\.\/tables-basses-design\/"/.test(renvoiAd), /name="robots" content="noindex"/.test(renvoiAd), /rel="canonical" href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/calme-essai\/collections\/tables-basses-design\/"/.test(renvoiAd),
+    egal([/<h1 class="s-t1">Tables<\/h1>/.test(pageAd('collections/tables-basses-design/index.html')), /http-equiv="refresh" content="0; url=\.\.\/tables-basses-design\/"/.test(renvoiAd), /name="robots" content="noindex"/.test(renvoiAd), /rel="canonical" href="https:\/\/comptoir-boutiques\.vercel\.app\/b\/calme-essai\/collections\/tables-basses-design\/"/.test(renvoiAd),
       !!pageAd('collections/assises/index.html') && !/http-equiv/.test(pageAd('collections/assises/index.html')), /href="\/b\/calme-essai\/collections\/tables-basses-design\/"/.test(pageAd('index.html')), /\/collections\/tables\/"/.test(pageAd('index.html')),
       planAd.indexOf('/b/calme-essai/collections/tables-basses-design/') >= 0, planAd.indexOf('/b/calme-essai/collections/tables/') >= 0, /href="\/b\/calme-essai\/collections\/tables-basses-design\/">Tables<\/a>/.test(htPAd),
-      /<h1 class="m-titre-xxl">Tables<\/h1>/.test(VMx.unePage(mAd, ctxAd, 'collections/tables')), VMx.adresseCollection(mAd, 'tables'), VMx.adresseCollection(mAd, 'assises'), VMx.adresseCollection(mA, 'tables')],
+      /<h1 class="s-t1">Tables<\/h1>/.test(VMx.unePage(mAd, ctxAd, 'collections/tables')), VMx.adresseCollection(mAd, 'tables'), VMx.adresseCollection(mAd, 'assises'), VMx.adresseCollection(mA, 'tables')],
       [true, true, true, true, true, true, false, true, false, true, true, 'tables-basses-design', 'assises', 'tables'], 'une collection a l\'adresse de son mot-clé (liens, plan du site, fil d\'Ariane des pièces) ; sa clé renvoie vers elle sans être indexée ; une adresse mal formée reste la clé');
     egal([SEOx.adresse('Lampes à poser'), SEOx.adresse('Œuvres d’art lumineuses design premium'), SEOx.adresse('x'), SEOx.adresses([{ cle: 'sansfil' }, { cle: 'lampadaires', slug: 'lampadaires-design' }, { cle: 'bureau' }],
       [{ cle: 'sansfil', slug: 'Lampes à poser' }, { cle: 'lampadaires', slug: 'autre-chose' }, { cle: 'bureau', mot_cle: 'lampadaires' }]).map((x) => x.cle + '=' + x.slug).join(',')],
       ['lampes-a-poser', 'oeuvres-d-art-lumineuses', '', 'sansfil=lampes-a-poser,lampadaires=lampadaires-design,bureau=null'], 'Sofia : une adresse en quatre mots sans accent ; celle que la maison a déjà ne change plus ; jamais la clé d\'une autre collection');
-    egal([(idxA.match(/class="m-index-ligne"/g) || []).length, /<span class="m-index-mat">Travertin<\/span><span class="m-index-dim">110 × 60 × 32 cm<\/span>/.test(idxA), /<h1 class="m-titre-xxl">Tables<\/h1>/.test(colA), /<title>Tables basses design \| Calme<\/title>/.test(colA), /"@type":"CollectionPage"/.test(colA), /"@type":"BreadcrumbList"/.test(colA), /"@type":"BlogPosting"/.test(artA), /href="\/b\/table-dune\/"/.test(artA)],
-      [3, true, true, true, true, true, true, true], 'l\'index range chaque pièce (matière, dimensions, prix) ; une collection a ses balises de Sofia ; un article montre les pièces dont il parle');
+    egal([(idxA.match(/class="m-index-ligne"/g) || []).length, /<span class="m-index-mat">Travertin<\/span><span class="m-index-dim">110 × 60 × 32 cm<\/span>/.test(idxA), /<h1 class="s-t1">Tables<\/h1>/.test(colA), /<title>Tables basses design \| Calme<\/title>/.test(colA), /"@type":"CollectionPage"/.test(colA), /"@type":"BreadcrumbList"/.test(colA), /"@type":"BlogPosting"/.test(artA), /href="\/b\/table-dune\/"/.test(artA)],
+      [3, true, true, true, true, true, true, true], 'toute la collection compare chaque pièce (matière, dimensions, prix) ; une collection a ses balises de Sofia ; un article montre les pièces dont il parle');
     const planA = pageA('sitemap.xml');
     egal([['collections/tables/', 'pieces/', 'atelier/', 'journal/choisir-une-table-basse/'].every((x) => planA.indexOf('https://comptoir-boutiques.vercel.app/b/calme-essai/' + x) >= 0), /\/b\/fauteuil-ourse\/<\/loc>/.test(planA)], [true, true], 'le plan du site donne toutes les pages de la maison et toutes ses pièces');
     const pA = K.avecMaison(psA[0], mA), pagesPA = VT.rendre(pA, PUB.contexteMaison(PUB.contexteLive(pA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psA, pA)), htPA = pagesPA[0].contenu;
-    egal([/<nav class="m-fil cadre"/.test(htPA), /href="\/b\/calme-essai\/collections\/tables\/">Tables<\/a>/.test(htPA), /Dans la composition/.test(htPA), /De la même collection/.test(htPA), /"@type":"BreadcrumbList"/.test(htPA), /class="m-panier"/.test(htPA)],
+    egal([/<nav class="s-fil m-fil s-cadre"/.test(htPA), /href="\/b\/calme-essai\/collections\/tables\/">Tables<\/a>/.test(htPA), /Dans la composition/.test(htPA), /De la même collection|Les autres pièces/.test(htPA), /"@type":"BreadcrumbList"/.test(htPA), /<button class="s-panier [^"]*m-panier"/.test(htPA)],
       [true, true, true, true, true, true], 'une pièce : son fil d\'Ariane jusqu\'à sa collection, sa composition, ses voisines, l\'en-tête de la maison');
+    // une pièce dont toutes les photos sont des montages du fournisseur : sa page reste, la maison ne la montre plus (ni
+    // Google) ; si aucune pièce n'a de photo propre, on montre tout plutôt que rien
+    const psM = [psA[0], Object.assign({}, psA[1], { images: psA[1].images.map((i) => Object.assign({}, i, { montage: true })) }), psA[2]];
+    const ctxMo = PUB.contexteMaison(PUB.contexteLive(mA, 'comptoir-boutiques.vercel.app', vendA, null), mA, psM); ctxMo.contexteDe = ctxA.contexteDe;
+    const pagesMo = VT.rendre(mA, ctxMo), toutMo = pagesMo.map((f) => f.contenu).join('');
+    egal([(pagesMo.find((f) => f.chemin === 'index.html').contenu.match(/class="m-carte s-carte/g) || []).length, /fauteuil-ourse/.test(toutMo), K.montrables(psM.map((p) => Object.assign({}, p, { images: p.images.map((i) => Object.assign({}, i, { texte: true })) }))).length, VT.rendre(K.avecMaison(psM[1], mA), PUB.contexteMaison(PUB.contexteLive(psM[1], 'comptoir-boutiques.vercel.app', vendA, null), mA, psM, psM[1]))[0].contenu.indexOf('Fauteuil Ourse') > 0],
+      [2, false, 3, true], 'une pièce qui n\'a que des photos montées du fournisseur sort de la maison (accueil, collections, plan du site, flux Google) ; sa page répond encore');
     // le pied d'une fiche ne liste que les collections qui ont une pièce en ligne (pas une famille retirée, vers une page vide)
     const mVide = Object.assign({}, mA, { contenu: Object.assign({}, mA.contenu, { collections: mA.contenu.collections.concat([{ cle: 'appliques', nom: 'Appliques retirées', texte: 'x' }]) }) });
     const pV = K.avecMaison(psA[0], mVide), htV = VT.rendre(pV, PUB.contexteMaison(PUB.contexteLive(pV, 'comptoir-boutiques.vercel.app', vendA, null), mVide, psA, pV))[0].contenu;
@@ -6665,6 +6688,119 @@ async function compte(identifiant, prenom, mdp, avecCle) {
     egal([a, moitie(a), moitie(b), c, U.court('Top 😀 du jour', 40)], ['x'.repeat(58) + '…', false, false, 'ok fin', 'Top 😀 du jour'], 'une coupe ne tombe plus au milieu d\'un émoji, et une moitié déjà là est retirée');
     const brut = CL.corpsJson({ messages: [{ role: 'user', content: [{ type: 'text', text: 'Légende TikTok coupée : top des lampes \uD83D' }, { type: 'text', text: '\uDE00 suite 😀' }] }] });
     egal([/\\ud[89a-f]/i.test(brut), JSON.parse(brut).messages[0].content.map((x) => x.text), CLAUDE.moities || 0], [false, ['Légende TikTok coupée : top des lampes ', ' suite 😀'], 0], 'une moitié d\'émoji est retirée de la demande avant l\'envoi (Claude ne la refuse plus), et aucune n\'est partie de tous les essais');
+  }
+
+  // 24. Les plateaux (29 décembre, Louis : « les sites sont moches, ils transforment pas ») : le vrai produit détouré,
+  // posé dans un décor aux couleurs de la marque, de jour et le soir pour une lampe ; les photos montées du fournisseur
+  // quittent la page ; de vraies photos d'ambiance, créditées ; rien n'est payé que le regard de Claude
+  {
+    const PL = require('../lib/comptoir/equipe/plateaux'), AM = require('../lib/comptoir/ambiance'), SC = require('../lib/comptoir/vitrine/scene');
+    const cL0 = await db.one('hq_createurs', { eq: { id: louis.id } });
+    const lum0 = await db.one('hq_boutiques', { eq: { slug: 'lumo' } });
+    await db.update('hq_createurs', { statut: 'active', reglages: Object.assign({}, cL0.reglages, { budget_jour: 50 }) }, { eq: { id: louis.id } });
+    const dep = (n, l, h) => { const buf = png(l || 1400, h || 1400, 'plateau-' + n), sha = IM.sha1(buf), ch = 'b/' + lum0.id + '/' + sha + '.png'; STOCK.set(ch, buf); return { sha, chemin: ch, largeur: l || 1400, hauteur: h || 1400, taille: buf.length, garde: true, role: 'produit', ordre: n, source: 'https://ae01.alicdn.com/kf/p' + n + '.png', qualite: 4, vu: true }; };
+    const f0 = dep(0), f1 = dep(1), f2 = dep(2);
+    await db.update('hq_boutiques', { statut: 'en_ligne', images: [f0, f1, f2], plateau: null, studio_photo: null, modele3d: null, da: Object.assign({}, lum0.da, { hero: 'galerie' }), etape: null,
+      reglages: Object.assign({}, lum0.reglages, { ventes: true }),
+      produit: Object.assign({}, lum0.produit, { caracteristiques: [{ nom: 'Hauteur', valeur: '320 mm' }, { nom: 'Dimensions du colis', valeur: '40 x 20 x 20 cm' }], variantes: [{ option: 'Couleur', valeurs: [{ nom: 'Noir', hex: '#1c1c1e' }, { nom: 'Crème', hex: '#e8e4dc' }] }] }) }, { eq: { id: lum0.id } });
+    let b = await db.one('hq_boutiques', { eq: { id: lum0.id } });
+    // a. ce que Claude rend est ramené à ce que l'usine sait faire
+    const brut = { photos: [{ n: 0, propre: true, note: 4 }, { n: 1, propre: true, note: 4 }, { n: 2, propre: false, note: 2, defaut: 'Une flèche et une vignette' }, { n: 9, propre: false, note: 1 }],
+      sources: [{ n: 0, valeur: 'noir', boite: [0.2, 0.1, 0.8, 0.9], point: [0.5, 0.5], angle: 'face', allume: [0.5, 0.2], dominante: 3, trous: [[0.4, 0.4], ['x', 1]], retirer: [[0.1, 0.8, 0.2, 0.9], [0.5, 0.5, 0.4, 0.6]] },
+        { n: 1, valeur: 'Crème', boite: [0.1, 0.1, 0.9, 0.95], point: [0.5, 0.5], angle: 'face', allume: [0.5, 0.2] },
+        { n: 1, valeur: 'Fuchsia', boite: [0.1, 0.1, 0.9, 0.95], point: [0.5, 0.5], angle: 'face' }, { n: 7, boite: [0, 0, 1, 1], point: [0.5, 0.5], angle: 'face' }],
+      lampe: true, pose: 'table', murs: ['#4a6fb0', '#ffffff', '#d98a63', '#c98792', 'rouge'], sol: '#a5784f', decors: ['carton', 'nimporte', 'piece'], mot: 'Fragile <b>!',
+      points: [{ x: 0.5, y: 0.2, titre: 'La tête', texte: 'Elle éclaire la page.' }, { x: 0.05, y: 0.5, titre: 'Hors du produit', texte: 'x' }, { x: 0.5, y: 0.85, titre: 'La pince', texte: 'Quatre centimètres d\'ouverture.' }],
+      cotes: { hauteur_cm: 32, largeur_cm: 40 }, ambiances: [{ usage: 'moment', requete: 'reading in bed night', legende: 'Le chapitre de trop' }, { usage: 'moment', requete: 'open book lamp light', legende: 'Une page, une lumière' }, { usage: 'large', requete: 'quiet bedroom evening', legende: 'La chambre dort' }] };
+    const net = PL.planNet(brut, b, [f0, f1, f2], []);
+    egal([net.sources.map((x) => x.valeur), net.sources[0].jaune, net.sources[0].trous.length, net.sources[0].retirer.length, net.murs.length, net.murs.indexOf('#4a6fb0'), net.murs[0], net.murs.every((h) => /^#[0-9a-f]{6}$/.test(h)), net.decors, net.mot, net.cotes, net.points.length, net.photos.length],
+      [['Noir', 'Crème'], 0.4, 1, 1, 4, -1, '#d98a63', true, ['carton', 'piece'], 'Fragile !', { hauteur_cm: 32, largeur_cm: null, profondeur_cm: null }, 3, 3],
+      'le plan net : une couleur qui n\'est pas vendue, une photo inventée, un mur bleu sous une lampe, un décor inconnu tombent ; la hauteur est dans la fiche, la largeur venait du colis');
+    const vues = PL.vuesDe(net, false), parts = PL.repartir(vues);
+    egal([vues.map((v) => v.cle), vues.filter((v) => v.moment === 'jour').every((v) => v.eteint === true), Object.values(parts).flat().sort().join() === vues.map((v) => v.cle).sort().join(), vues.filter((v) => v.mot).length, PL.vuesDe(net, true).filter((v) => v.id === 'histoire').length, PL.vuesDe(Object.assign({}, net, { lampe: false }), false).filter((v) => v.moment === 'soir').length],
+      [['large-jour', 'large-soir', 'pose-jour', 'pose-soir', 'signature-jour', 'signature-soir', 'variante1-jour', 'variante1-soir'], true, true, 4, 2, 0],
+      'les vues : chaque cadre deux fois pour une lampe (éteinte le jour, allumée le soir), l\'autre couleur aussi ; chaque vue dans une partie et une seule ; pas de soir pour un produit qui n\'éclaire pas');
+    egal([PL.mur('#4a6fb0', true), PL.mur('#f4f1ea', false), PL.mur('#808080', false), PL.planNet(Object.assign({}, brut, { pose: 'sol', decors: ['socle', 'table'] }), b, [f0, f1, f2], ['#d98a63']).decors, PL.planNet(brut, b, [f0, f1, f2], ['#d98a63']).murs[0] !== '#d98a63'],
+      [null, null, null, ['piece', 'carton'], true], 'un mur gris, crème ou bleu (pour une lampe) est refusé ; un meuble au sol n\'a que des décors au sol ; deux pièces d\'une maison n\'ont pas le même mur');
+    // b. un clic : Iris regarde les photos, l'usine part, sans rien chez fal
+    AM.forcer({ chercher: async (q, debout) => [1, 2].map((k) => ({ id: q + k, vue: 'https://images.pexels.com/photos/' + k + '/v.jpeg', grande: 'https://images.pexels.com/photos/' + k + '/g.jpeg', auteur: k === 1 ? 'Ana <Ruiz>' : 'Tom', page: 'https://www.pexels.com/photo/' + k + '/', debout })),
+      importer: async (id, p) => { const buf = jpeg(p.debout ? 1200 : 1800, p.debout ? 1600 : 1200, 'amb' + p.id), img = await IM.ranger(id, buf, 'x'); return img; } });
+    CLAUDE.planPlateau = brut;
+    const falAv = FALX.appels.length, ghAv = GHX.length;
+    r = await api('POST', { op: 'plateau_refaire', id: b.id });
+    b = await db.one('hq_boutiques', { eq: { id: b.id } });
+    egal([r.code, r.d.boutique.plateau.etat, r.d.boutique.plateau.prevues, GHX.slice(ghAv).filter((x) => /comptoir-plateau\.yml\/dispatches$/.test(x.url)).map((x) => x.corps.inputs.boutique), FALX.appels.length - falAv, b.images.map((i) => !!i.montage)],
+      [200, 'usine', 8, [String(b.id)], 0, [false, false, true]], 'les vues demandées : l\'usine est lancée sur GitHub Actions, rien chez fal ; la photo du fournisseur couverte de flèches ne sort plus');
+    egal([(await api('POST', { op: 'plateau_refaire', id: b.id })).code, K.photoPropre(b.images[2])], [409, false], 'pas deux fois en même temps');
+    // c. la porte de l'usine
+    const partDe = (cle) => Number(Object.keys(b.plateau.usine.parts).find((k) => b.plateau.usine.parts[k].indexOf(cle) >= 0));
+    egal([(await porteUsine('GET', { op: 'plateau', boutique: String(b.id), partie: '1' }, 'mauvais')).code, (await porteUsine('GET', { op: 'plateau', boutique: String(b.id), partie: '5' })).code], [401, 400], 'un mauvais secret, une partie inventée : refusés');
+    const cmds = {};
+    for (const n of PL.PARTIES) cmds[n] = (await porteUsine('GET', { op: 'plateau', boutique: String(b.id), partie: String(n) })).d;
+    egal([cmds[1].sources.length, cmds[1].sources.every((x) => /^https:\/\/stockage\.test\/b\//.test(x.url)), cmds[1].modele, Object.values(cmds).reduce((t, c) => t + c.vues.length, 0), Object.values(cmds).some((c) => c.vues.some((v) => 'place' in v || 'moment' in v))], [2, true, 'isnet', 8, false], 'la commande : les photos à détourer par lien signé, chaque partie ses vues');
+    const jeton = cmds[1].jeton;
+    const refus = async (partie, nom, j) => (await porteUsine('POST', { op: 'plateau_televerser', boutique: b.id, jeton: j || jeton, partie, fichiers: [{ nom, taille: 1000 }] })).code;
+    egal([await refus(1, 'script.sh'), await refus(partDe('large-jour') === 1 ? 2 : 1, 'large-jour.jpg'), await refus(2, 'detoure-0.webp'), await refus(1, 'detoure-3.webp'), await refus(1, 'detoure-0.webp', 'f'.repeat(24))], [400, 400, 400, 400, 409], 'un fichier inconnu, la vue d\'une autre partie, un détourage hors de la première, un jeton périmé : refusés');
+    const webp = (l, h, g) => { const x = Buffer.alloc(60); x.write('RIFF', 0); x.writeUInt32LE(52, 4); x.write('WEBP', 8); x.write('VP8X', 12); x.writeUInt32LE(10, 16); x.writeUIntLE(l - 1, 24, 3); x.writeUIntLE(h - 1, 27, 3); crypto.createHash('sha1').update(String(g)).digest().copy(x, 34); return x; };
+    const rendre = async (essai) => {
+      for (const n of PL.PARTIES) {
+        const c = (await porteUsine('GET', { op: 'plateau', boutique: String(b.id), partie: String(n) })).d;
+        const fs0 = c.vues.map((v) => [v.cle + '.jpg', jpeg(v.l, v.h, essai + v.cle)]).concat(n === 1 ? c.sources.map((x) => ['detoure-' + x.n + '.webp', webp(900, 1500, essai + x.n)]) : []);
+        const x = await porteUsine('POST', { op: 'plateau_televerser', boutique: b.id, jeton: c.jeton, partie: n, fichiers: fs0.map(([nom, buf]) => ({ nom, taille: buf.length })) });
+        fs0.forEach(([nom, buf]) => STOCK.set(x.d.chemins[nom], buf));
+        r = await porteUsine('POST', { op: 'plateau_partie', boutique: b.id, jeton: c.jeton, partie: n, ok: true, chemins: Object.assign({}, x.d.chemins, { 'pose-jour.jpg': n === partDe('pose-jour') ? x.d.chemins['pose-jour.jpg'] : 'b/999/ailleurs.jpg' }), detoures: n === 1 ? c.sources.map((y) => ({ n: y.n, l: 900, h: 1500, boite: [0.2, 0.1, 0.8, 0.9] })) : undefined, erreurs: [], secondes: 200 });
+      }
+      return r;
+    };
+    r = await rendre('a');
+    egal([r.code, r.d.etat, (await porteUsine('POST', { op: 'plateau_partie', boutique: b.id, jeton, partie: 1, ok: true, chemins: {} })).code], [200, 'verifier', 409], 'les quatre parties rendues : au contrôle ; un compte rendu en retard est refusé');
+    // d. le contrôle, la pose, les ambiances, la republication
+    await PUB.ecrireEtat(db, { a_publier: false });
+    const depP24 = VC.deploiements.length;
+    r = await api('POST', { op: 'avancer', id: b.id });
+    b = await db.one('hq_boutiques', { eq: { id: b.id } });
+    const pv = b.images.filter((i) => i.plateau), av = b.images.filter((i) => i.ambiance);
+    egal([b.plateau.etat, pv.length, VT.galerie(b)[0].plateau.id, pv.every((i) => i.qualite === 5 && !i.genere), b.plateau.detoures.map((d) => [d.valeur, d.principal, d.largeur]), b.plateau.points.map((x) => [x.titre, x.x, x.y]), b.plateau.cotes.hauteur_cm, av.map((i) => i.ambiance.usage).sort(), VC.deploiements.length > depP24 || (await PUB.lireEtat(db)).a_publier, r.d.boutique.plateau.vues],
+      ['pret', 8, 'pose', true, [['Noir', true, 900], ['Crème', false, 900]], [['La tête', 0.5, 0.125], ['La pince', 0.5, 0.938]], 32, ['large', 'moment', 'moment'], true, 8],
+      'Salomé garde les huit vues : la première ouvre la galerie, deux produits détourés, les détails replacés sur le produit (celui qui tombait à côté disparaît), trois photos d\'ambiance, la boutique se republie');
+    egal([Array.from(STOCK.keys()).filter((k) => k.indexOf('b/' + b.id + '/plateau/') === 0).length, pv.every((i) => STOCK.has(i.chemin)), b.plateau.detoures.every((d) => STOCK.has(d.chemin))], [0, true, true], 'les fichiers de passage sont effacés, les images posées restent');
+    // e. la page : la nuit, la démonstration, les lots en images, les mentions
+    const cx24 = PUB.contexteLive(b, 'comptoir-boutiques.vercel.app', await PUB.vendeurDe(db, cL0), { cle: 'sk_test_x', mode: 'test' }), pages = VT.rendre(b, cx24), ix = pages.find((f) => f.chemin === 'index.html').contenu;
+    const poseJour = pv.find((i) => i.plateau.id === 'pose' && i.plateau.moment === 'jour'), poseSoir = pv.find((i) => i.plateau.id === 'pose' && i.plateau.moment === 'soir');
+    const galerie24 = ix.slice(ix.indexOf('<div class="galerie-piste"'), ix.indexOf('<div class="boite"'));
+    egal([SC.allumable(b), (galerie24.match(/data-inter/g) || []).length, /class="s-soir"/.test(galerie24), galerie24.indexOf(poseJour.sha) < galerie24.indexOf(poseSoir.sha), /<section class="s-demo"/.test(ix) && />La tête<\/h3>/.test(ix), (ix.match(/class="s-lot-images"/g) || []).length > 1, /id="moments"/.test(ix) && /Le chapitre de trop/.test(ix), new RegExp('--mur:' + poseJour.plateau.mur).test(ix) || /--mur:#d98a63/.test(ix), /32 cm/.test(ix), ix.indexOf(f2.sha)],
+      [true, 1, true, true, true, true, true, true, true, -1], 'la page : un interrupteur, la vue du soir sous la vue du jour, les détails montrés du doigt, les lots en images, les moments, le mur de la marque, la vraie hauteur ; la photo aux flèches n\'est nulle part');
+    const ml = pages.find((f) => f.chemin === 'mentions-legales/index.html').contenu, ld24 = Array.from(ix.matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)).map((m) => JSON.parse(m[1])).find((x) => x['@type'] === 'Product') || {};
+    const fx24 = pages.find((f) => f.chemin === 'flux/google.xml').contenu, principales = (fx24.match(/<g:image_link>[^<]+/g) || []).map((x) => (/img\/([0-9a-f]{40})/.exec(x) || [])[1]);
+    egal([/Crédits photos/.test(ml), /Ana &lt;Ruiz&gt;/.test(ml), /ne montrent pas nos produits/.test(ml), (ld24.image || [])[0].indexOf(poseJour.sha) >= 0, principales, av.some((i) => fx24.indexOf(i.sha) >= 0 || JSON.stringify(ld24).indexOf(i.sha) >= 0), pv.concat(av, b.plateau.detoures).every((i) => VT.imagesPubliees(b).some((y) => y.sha === i.sha))],
+      [true, true, true, true, b.plateau.detoures.map((d) => d.sha), false, true], 'les auteurs des photos d\'ambiance dans les mentions légales ; Google Shopping reçoit chaque couleur détourée sur fond transparent, jamais une photo d\'ambiance ; toutes les images partent avec la boutique');
+    r = await api('GET', { op: 'apercu', id: b.id });
+    vrai(r.code === 200 && r.d.html.indexOf('https://stockage.test/' + b.plateau.detoures[0].chemin) >= 0, 'l\'aperçu du Comptoir montre le produit détouré');
+    // f. un détourage raté : une seconde fois, avec sa correction et l'autre modèle ; puis les vraies photos, sans insister
+    CLAUDE.controlePlateau = (prompt) => ({ vues: prompt.split('\n').filter((l) => /^Image \d+ : /.test(l)).map((l, k) => ({ numero: k + 1, entier: false, propre: true, credible: true, note: 3, defaut: 'Le pied manque' })), correction: 'Élargis la boîte vers le bas' });
+    await api('POST', { op: 'plateau_refaire', id: b.id });
+    b = await db.one('hq_boutiques', { eq: { id: b.id } });
+    egal([b.plateau.etat, b.images.filter((i) => i.plateau).length], ['usine', 8], 'refaire : les anciennes vues restent en ligne en attendant');
+    await rendre('b');
+    await api('POST', { op: 'avancer', id: b.id });
+    b = await db.one('hq_boutiques', { eq: { id: b.id } });
+    egal([b.plateau.etat, b.plateau.correction], ['plan', 'Élargis la boîte vers le bas'], 'le pied manque : à refaire, avec la correction de Salomé');
+    await api('POST', { op: 'avancer', id: b.id });
+    b = await db.one('hq_boutiques', { eq: { id: b.id } });
+    const pI = CLAUDE.appels.filter((x) => x.outil === 'plan_plateaux').slice(-1)[0].prompt;
+    egal([b.plateau.etat, /Premier essai raté : Élargis la boîte vers le bas/.test(pI), (await porteUsine('GET', { op: 'plateau', boutique: String(b.id), partie: '1' })).d.modele], ['usine', true, 'birefnet'], 'le second essai : Iris lit la correction, l\'usine prend l\'autre modèle de détourage');
+    await rendre('c');
+    await api('POST', { op: 'avancer', id: b.id });
+    b = await db.one('hq_boutiques', { eq: { id: b.id } });
+    egal([b.plateau.etat, /pied manque|Élargis/.test(b.plateau.raison), PL.aFaire(b)], ['impossible', true, false], 'deux essais, pas trois : la raison est dite, la boutique garde ce qu\'elle a');
+    // g. au passage régulier : une boutique en ligne jamais servie part seule, une à la fois ; une maison jamais
+    CLAUDE.controlePlateau = null; CLAUDE.planPlateau = null;
+    const toutes = await db.select('hq_boutiques', { in: { statut: ['en_ligne'] } });
+    egal([toutes.filter((x) => x.genre === 'maison' && !x.plateau).every((x) => PL.aFaire(x)), PL.aFaire({ statut: 'en_ligne' }), PL.aFaire({ statut: 'brouillon' }), PL.aFaire({ statut: 'en_ligne', plateau: { etat: 'pret' } }), await PL.demander(db, { id: 1, genre: 'maison' }).catch((e) => /prend les images de ses pièces/.test(e.message))],
+      [true, true, false, false, true], 'les boutiques en ligne sans plateau passent au passage régulier ; une maison prend les images de ses pièces');
+    AM.forcer(null);
+    await db.update('hq_boutiques', { statut: lum0.statut, images: lum0.images, plateau: lum0.plateau || null, studio_photo: lum0.studio_photo, modele3d: lum0.modele3d, da: lum0.da, etape: lum0.etape, reglages: lum0.reglages, produit: lum0.produit }, { eq: { id: lum0.id } });
+    await db.update('hq_createurs', { statut: cL0.statut, reglages: cL0.reglages }, { eq: { id: louis.id } });
   }
 
   console.log('Comptoir : ' + OK + ' vérifications passées.');

@@ -1,10 +1,10 @@
 // La porte de l'usine : la seule entrée de la tour ouverte sans session. Elle n'accepte que l'usine (GitHub Actions),
 // qui présente le secret partagé posé par la tour (HQ_USINE_SECRET), et elle ne fait que trois choses : donner la
-// commande d'un travail, donner les liens d'envoi de ses fichiers, recevoir son compte rendu. Cinq usines : le Studio
+// commande d'un travail, donner les liens d'envoi de ses fichiers, recevoir son compte rendu. Six usines : le Studio
 // 3D des vidéos (commande, televerser, fini), le montage du studio des créatrices (montage, montage_televerser,
 // montage_fini), les pubs vidéo du Comptoir (pub, pub_televerser, pub_fini), le studio 3D des produits du Comptoir
 // (rendu3d, rendu3d_televerser, rendu3d_partie) et le dérushage des vraies vidéos du produit (rushes,
-// rushes_televerser, rushes_clip).
+// rushes_televerser, rushes_clip), les plateaux du Comptoir (plateau, plateau_televerser, plateau_partie).
 'use strict';
 const crypto = require('crypto');
 const F = require('../lib/studio/fabrication');
@@ -12,6 +12,7 @@ const FC = require('../lib/createurs/fabrication');
 const VI = require('../lib/comptoir/equipe/videos');
 const M3 = require('../lib/comptoir/equipe/modele3d');
 const RU = require('../lib/comptoir/equipe/rushes');
+const PL = require('../lib/comptoir/equipe/plateaux');
 const { open } = require('../lib/db');
 
 function json(res, code, obj) {
@@ -52,6 +53,11 @@ module.exports = async function (req, res) {
         const c = await M3.commande(db, Number(q.boutique), q.partie);
         return c ? json(res, 200, c) : json(res, 409, { erreur: 'rien à rendre pour cette boutique' });
       }
+      if (q.op === 'plateau') {
+        if (!okId(q.boutique) || PL.PARTIES.indexOf(Number(q.partie)) < 0) return json(res, 400, { erreur: 'demande invalide' });
+        const c = await PL.commande(db, Number(q.boutique), Number(q.partie));
+        return c ? json(res, 200, c) : json(res, 409, { erreur: 'rien à rendre pour cette boutique' });
+      }
       if (['commande', 'montage'].indexOf(q.op) < 0 || !okId(q.video) || !okLangue(q.langue)) return json(res, 400, { erreur: 'demande invalide' });
       const c = q.op === 'montage' ? await FC.commande(db, Number(q.video), q.langue) : await F.commande(db, Number(q.video), q.langue);
       return json(res, c.code, c);
@@ -73,6 +79,11 @@ module.exports = async function (req, res) {
       if (b.op === 'rendu3d_televerser' || b.op === 'rendu3d_partie') {
         if (!okId(b.boutique) || typeof b.jeton !== 'string' || !/^[a-f0-9]{24}$/.test(b.jeton) || M3.PARTIES.indexOf(b.partie) < 0) return json(res, 400, { erreur: 'demande invalide' });
         const r = b.op === 'rendu3d_televerser' ? await M3.liensEnvoi(db, Number(b.boutique), b.jeton, b.partie, b.fichiers) : await M3.partie(db, Number(b.boutique), b.jeton, b);
+        return json(res, r.code, r);
+      }
+      if (b.op === 'plateau_televerser' || b.op === 'plateau_partie') {
+        if (!okId(b.boutique) || typeof b.jeton !== 'string' || !/^[a-f0-9]{24}$/.test(b.jeton) || PL.PARTIES.indexOf(Number(b.partie)) < 0) return json(res, 400, { erreur: 'demande invalide' });
+        const r = b.op === 'plateau_televerser' ? await PL.liensEnvoi(db, Number(b.boutique), b.jeton, Number(b.partie), b.fichiers) : await PL.partie(db, Number(b.boutique), b.jeton, b);
         return json(res, r.code, r);
       }
       if (!okId(b.video) || !okLangue(b.langue) || typeof b.jeton !== 'string') return json(res, 400, { erreur: 'demande invalide' });
