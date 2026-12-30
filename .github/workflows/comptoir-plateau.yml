@@ -60,6 +60,7 @@ jobs:
           key: plateau-modeles-v1
 
       - name: Outils (bibliothèques de Blender, détourage, agrandissement)
+        id: outils
         run: |
           for essai in 1 2 3; do
             sudo apt-get update -qq || true
@@ -76,3 +77,12 @@ jobs:
           HQ_TOUR: ${{ vars.HQ_TOUR }}
           HQ_USINE_SECRET: ${{ secrets.HQ_USINE_SECRET }}
         run: node plateau.js --boutique "$BOUTIQUE" --partie "$PARTIE"
+
+      # tombée avant le rendu (un paquet introuvable, un miroir en panne) : la tour le sait tout de suite
+      - name: Dire la panne à la tour
+        if: failure() && steps.outils.conclusion == 'failure'
+        working-directory: usine
+        env:
+          HQ_TOUR: ${{ vars.HQ_TOUR }}
+          HQ_USINE_SECRET: ${{ secrets.HQ_USINE_SECRET }}
+        run: node plateau.js --boutique "$BOUTIQUE" --partie "$PARTIE" --echec outils

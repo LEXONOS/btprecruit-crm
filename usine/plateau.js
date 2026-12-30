@@ -4,6 +4,7 @@
 // transparent) dont la vitrine se sert. La partie demande sa commande à la tour, télécharge les photos par liens signés,
 // rend, envoie ses fichiers par liens signés et rend compte. Aucun service payant.
 //   node plateau.js --boutique 12 --partie 1
+//   node plateau.js --boutique 12 --partie 1 --echec "outils"   (la tâche est tombée avant de rendre : la tour le sait)
 //   node plateau.js --local commande.json --photos dossier --sortie dossier   (essai, sans la tour)
 'use strict';
 const fs = require('fs');
@@ -62,6 +63,8 @@ async function principal() {
   if (!(partie >= 1 && partie <= 4)) throw new Error('partie inconnue');
   const t0 = Date.now(), cmd = await tour('plateau', { boutique, partie }, 'GET');
   if (!cmd || !cmd.jeton) throw new Error('pas de commande pour cette boutique');
+  // (une panne d'installation, avant tout rendu : la tour n'attend pas une heure un compte rendu qui ne viendra pas)
+  if (arg('echec')) { await tour('plateau_partie', { boutique, jeton: cmd.jeton, partie, ok: false, erreur: 'l\'usine n\'a pas pu s\'installer (' + String(arg('echec')).slice(0, 80) + ')', secondes: 0 }); return journal('échec dit à la tour'); }
   if (!cmd.vues.length && partie !== 1) return journal('rien pour cette partie');
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'plateau-')), photos = path.join(dir, 'photos'), sortie = path.join(dir, 'sortie');
   fs.mkdirSync(photos); fs.mkdirSync(sortie);
